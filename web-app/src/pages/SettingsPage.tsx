@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, type FormEvent, type ChangeEvent } from "react";
-import { useAppStore, type Accent, type Density } from "@/store/useAppStore";
+import { useAppStore, type Accent } from "@/store/useAppStore";
 import { api } from "@/api/client";
 import { usePeopleStore } from "@/store/usePeopleStore";
 import { MembersPanel } from "@/components/settings/MembersPanel";
@@ -29,8 +29,7 @@ type TabId = "general" | "pet" | "members" | "ai" | "integrations" | "about" | "
 
 export function SettingsPage() {
   const t = useT();
-  const { accent, setAccent, density, setDensity, reducedMotion, setReducedMotion, locale, setLocale } =
-    useAppStore();
+  const { accent, setAccent, locale, setLocale } = useAppStore();
   const { people, create: createPerson, update: updatePerson, remove: removePerson } = usePeopleStore();
   const { species, petName, setSpecies, setPetName, visible, toggleVisible, setPos } = usePetStore();
 
@@ -112,19 +111,6 @@ export function SettingsPage() {
                     />
                   ))}
                 </div>
-              </Row>
-              <Row label={t("settings.density")}>
-                <Segmented<Density>
-                  value={density}
-                  options={[
-                    { value: "comfortable", label: t("settings.density.comfy") },
-                    { value: "compact",     label: t("settings.density.compact") },
-                  ]}
-                  onChange={setDensity}
-                />
-              </Row>
-              <Row label={t("settings.reducedMotion")}>
-                <Toggle value={reducedMotion} onChange={setReducedMotion} ariaLabel={t("settings.reducedMotion")} />
               </Row>
               <Row label={t("settings.language")}>
                 <Segmented<Locale>

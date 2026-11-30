@@ -1,4 +1,3 @@
-import { useAppStore } from "@/store/useAppStore";
 import { useT } from "@/i18n/useT";
 
 /**
@@ -7,14 +6,14 @@ import { useT } from "@/i18n/useT";
  * Route-level code splitting means each page arrives as a separate chunk, so a
  * brief load can occur on first navigation to a page. This keeps that moment
  * calm: a centered spinner + label, themed with CSS tokens, announced politely
- * to screen readers, and honoring the user's reduced-motion preference.
+ * to screen readers. The spinner stops under the OS reduce-motion preference
+ * (see `.route-fallback__spinner` in index.css).
  */
 export function RouteFallback() {
   const t = useT();
-  const reducedMotion = useAppStore((s) => s.reducedMotion);
   return (
     <div
-      className={`route-fallback${reducedMotion ? " route-fallback--still" : ""}`}
+      className="route-fallback"
       role="status"
       aria-live="polite"
     >

@@ -39,10 +39,6 @@ vi.mock("@/store/useAppStore", () => ({
   useAppStore: () => ({
     accent: "green",
     setAccent: vi.fn(),
-    density: "comfortable",
-    setDensity: vi.fn(),
-    reducedMotion: false,
-    setReducedMotion: vi.fn(),
     locale: "en",
     setLocale: vi.fn(),
   }),

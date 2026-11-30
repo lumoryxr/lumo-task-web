@@ -183,7 +183,7 @@ Five settings sections, each a card group:
 
 | Section | Contents |
 |---------|----------|
-| **Appearance** | Accent color (4 swatches), layout density (Comfortable / Compact), Reduced motion toggle |
+| **Appearance** | Accent color (4 swatches). Motion follows the OS "reduce motion" preference (no in-app toggle). |
 | **Language** | Locale selector (English / 中文) |
 | **Members** | Add/edit/remove team members; each member has name, email (optional), initials (auto-derived), color (8-swatch palette) |
 | **Data** | Reset demo data button, Replay onboarding button |
@@ -207,8 +207,7 @@ Five-step wizard shown on first launch (or after "Replay onboarding"):
 | 1. Welcome | Brand intro, tagline, "Let's set it up" CTA |
 | 2. Language | Choose English or 中文; applies immediately |
 | 3. Accent color | 4 swatches; live preview via CSS vars |
-| 4. Density | Comfortable vs. Compact; live preview |
-| 5. Done | "All set" confirmation, "Open the matrix" CTA |
+| 4. Done | "All set" confirmation, "Open the matrix" CTA |
 
 - Settings applied immediately on selection (not on final confirm).
 - Progress dots at bottom; Back/Next navigation; Skip available on each step.
@@ -383,7 +382,7 @@ Component → Store action → api.method() → localStorage / HTTP
 Stores and their responsibilities:
 - `useTasksStore` — all task CRUD, completed log, optimistic updates
 - `usePeopleStore` — people CRUD, `byId` selector
-- `useAppStore` — locale, accent, density, reducedMotion, onboarding state
+- `useAppStore` — locale, accent, onboarding state
 - (future) `useAuthStore` — user profile, isSignedIn flag
 
 **Rule:** Components never import from `src/api/` directly. Only stores call API functions.

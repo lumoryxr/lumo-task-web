@@ -575,7 +575,6 @@ describe("Settings persistence", () => {
     assert.equal(status, 200);
     assert.ok("locale" in body, "locale missing");
     assert.ok("accent" in body, "accent missing");
-    assert.ok("density" in body, "density missing");
   });
 
   test("PATCH locale=zh → persists across requests", async () => {

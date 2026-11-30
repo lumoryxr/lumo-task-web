@@ -2372,12 +2372,6 @@
           "accent": {
             "type": "string"
           },
-          "density": {
-            "type": "string"
-          },
-          "reduced_motion": {
-            "type": "boolean"
-          },
           "ai_enabled": {
             "type": "boolean"
           },
@@ -2437,8 +2431,6 @@
         "required": [
           "locale",
           "accent",
-          "density",
-          "reduced_motion",
           "ai_enabled",
           "pomodoro_duration",
           "short_break",
@@ -2471,16 +2463,6 @@
               "amber",
               "graphite"
             ]
-          },
-          "density": {
-            "type": "string",
-            "enum": [
-              "comfortable",
-              "compact"
-            ]
-          },
-          "reduced_motion": {
-            "type": "boolean"
           },
           "ai_enabled": {
             "type": "boolean"

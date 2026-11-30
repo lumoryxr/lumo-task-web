@@ -807,11 +807,6 @@ input[type="number"] { -moz-appearance: textfield; }
   color: var(--text-muted);
 }
 
-.route-fallback--still .route-fallback__spinner {
-  animation: none;
-  border-top-color: var(--accent-primary);
-}
-
 @keyframes routeFallbackSpin {
   to {
     transform: rotate(360deg);
@@ -846,8 +841,7 @@ input[type="number"] { -moz-appearance: textfield; }
    sensitivity. Covers every @keyframes (pet breathing, pulses, floats,
    entrance/shimmer effects) — not just the few previously gated. Decorative
    loops settle to a single static frame; entrance effects snap to their
-   resting state. The in-product reducedMotion setting still gates motion at
-   the component level; this is the OS-level safety net. */
+   resting state. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -857,19 +851,6 @@ input[type="number"] { -moz-appearance: textfield; }
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-/* In-product "Reduce motion" setting. Driven onto <html> from the app store
-   (see useReducedMotionClass) so the toggle works app-wide — including
-   root-level toasts and portals — independently of the OS preference. Mirrors
-   the OS reset above. */
-.reduce-motion *,
-.reduce-motion *::before,
-.reduce-motion *::after {
-  animation-duration: 0.01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
-  scroll-behavior: auto !important;
 }
 
 /* ── Loading skeletons (shimmer placeholders while content fetches) ───── */
@@ -888,11 +869,6 @@ input[type="number"] { -moz-appearance: textfield; }
 }
 
 /* Reduced-motion (in-product setting or OS preference): flat, no shimmer. */
-.skeleton--still {
-  animation: none;
-  background-image: none;
-}
-
 @keyframes skeletonShimmer {
   0%   { background-position: 200% center; }
   100% { background-position: -200% center; }

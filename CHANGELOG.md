@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **Density and Reduced motion settings**, end to end.
+  - **Density** never changed the layout: there was no CSS for a compact mode.
+  - **Reduced motion:** the in-app toggle duplicated the OS accessibility preference, which the app keeps honouring through the global `@media (prefers-reduced-motion: reduce)` reset. A standards test now also pins the spinner and skeleton rules.
+  - **Contract:** `density` and `reduced_motion` are dropped from `SettingsPatchBodySchema` and `SettingsWireSchema`, and OpenAPI is regenerated.
+  - **Backend:** the settings route and data export stop reading and writing them. The DB columns stay; there is no destructive migration.
+  - **Web:**
+    - store fields and setters, `AppSettings` fields, the Settings rows and the onboarding Density step are removed;
+    - onboarding now has 4 steps;
+    - the `useReducedMotionClass` hook, the `.reduce-motion` / `--still` CSS, the root `density-*` wrapper and 8 strings per locale are deleted.
+  - `lumo.app.v1` persisted state is migrated (v1), so old keys are stripped from localStorage.
+  - Docs updated.
+
+### Changed
+- feat(countdown): **Countdown page redesigned**.
+  - **Header:** the shared page header, also now used by Habits (`PageHeader` / `SectionHeading`).
+  - **Next up:** a featured card for the soonest event, with its weekday.
+  - **Upcoming:** equal-height compact cards in a responsive grid.
+  - **Past:** a quiet list instead of a wall of cards.
+  - **Card styling:**
+    - colours are theme tokens mixed with `color-mix()` instead of hard-coded RGBA;
+    - the emoji sits on a tinted tile, with a big day count and its unit;
+    - the motif is fainter;
+    - Edit / Delete is a real `role=menu`;
+    - the constant pulse/glow is gone.
+  - **Form:** the New/Edit dialog uses the shared dialog frame, header and buttons.
+  - New `splitCountdowns` / `nextOccurrence` helpers with tests.
+
 ### Fixed
 - fix(tasks): **progress notes were lost after editing a task**. This was a data-loss bug.
   - **Cause:** the web client's task-update request builder silently dropped `progress_log`. A new note only ever existed on screen and was never stored. The next task edit replaced the task with the server's copy, which had no notes, and a reload lost them too.

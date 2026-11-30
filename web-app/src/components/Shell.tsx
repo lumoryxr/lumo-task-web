@@ -9,7 +9,6 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { FloatingPet } from "@/components/FloatingPet";
 import { VerifyEmailBanner } from "@/components/VerifyEmailBanner";
 import { useT } from "@/i18n/useT";
-import { useAppStore } from "@/store/useAppStore";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
 /**
@@ -40,7 +39,6 @@ export function Shell() {
   const navigate = useNavigate();
   const location = useLocation();
   const t = useT();
-  const density = useAppStore((s) => s.density);
   const isMobile = useIsMobile();
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickPreset, setQuickPreset] = useState<QuickCreatePreset>({});
@@ -79,7 +77,7 @@ export function Shell() {
   const isFocus = location.pathname === "/focus";
 
   return (
-    <div className={`density-${density}`}>
+    <>
       <div className="fixed inset-0 flex bg-base app-stage">
         {/* Decorative living-aurora backdrop (ported from the marketing landing).
             Purely ambient, aria-hidden, painted behind all content; its drift is
@@ -170,6 +168,6 @@ export function Shell() {
       )}
 
       <FloatingPet />
-    </div>
+    </>
   );
 }

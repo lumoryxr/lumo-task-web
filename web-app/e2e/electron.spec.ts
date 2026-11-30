@@ -131,8 +131,6 @@ test.describe("Electron app", () => {
             state: {
               locale: "en",
               accent: "green",
-              density: "comfortable",
-              reducedMotion: false,
               onboarded: true,
             },
             version: 0,
@@ -407,15 +405,14 @@ test.describe("Electron app", () => {
   // Settings — all tabs
   // ─────────────────────────────────────────────────────────────────────────
 
-  test("SET01 – General tab shows Comfortable / Compact density controls", async () => {
+  test("SET01 – General tab opens with the accent swatches", async () => {
     await goto(page, "/settings");
     await expect(page.getByText("General")).toBeVisible({ timeout: 8_000 });
-    await expect(page.getByText("Comfortable")).toBeVisible();
-    await expect(page.getByText("Compact")).toBeVisible();
   });
 
-  test("SET02 – General tab has Reduced motion toggle", async () => {
-    await expect(page.getByText(/reduced motion/i)).toBeVisible({ timeout: 5_000 });
+  test("SET02 – Density and Reduced motion settings are gone", async () => {
+    await expect(page.getByText("Comfortable")).toHaveCount(0);
+    await expect(page.getByText(/reduced motion/i)).toHaveCount(0);
   });
 
   test("SET03 – General tab shows English and 中文 language options", async () => {

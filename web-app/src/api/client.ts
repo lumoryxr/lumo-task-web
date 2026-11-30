@@ -820,8 +820,6 @@ export const api = {
   async patchSettings(patch: {
     locale?: string;
     accent?: string;
-    density?: string;
-    reduced_motion?: boolean;
     ai_enabled?: boolean;
     onboarding_complete?: boolean;
     ai_provider?: "openai" | "deepseek" | "claude" | "custom";

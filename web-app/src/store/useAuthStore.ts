@@ -104,9 +104,9 @@ export const useAuthStore = create<AuthState>()(
           // account existed. Adopt those local choices into the new account so
           // the sign-in hydration (loadAppearance) doesn't reset them to server
           // defaults. Best-effort — never block account creation on it.
-          const { locale, accent, density, reducedMotion } = useAppStore.getState();
+          const { locale, accent } = useAppStore.getState();
           await api
-            .patchSettings({ locale, accent, density, reduced_motion: reducedMotion })
+            .patchSettings({ locale, accent })
             .catch(() => {});
           set({ user, loading: false });
           // Surface the one-time recovery code so the page can present it before

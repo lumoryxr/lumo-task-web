@@ -44,7 +44,7 @@ src/
 │                           Swap this file for `fetch()` to wire a real backend
 │
 ├── store/
-│   ├── useAppStore.ts    ← UI state: locale, accent, density, reducedMotion, onboarded
+│   ├── useAppStore.ts    ← UI state: locale, accent, onboarded
 │   └── useTasksStore.ts  ← Task cache + actions (load/create/update/complete)
 │
 ├── i18n/

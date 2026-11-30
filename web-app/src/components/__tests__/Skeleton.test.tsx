@@ -1,12 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-
-// Drive the reduced-motion branch from a mutable store stub (mirrors RouteFallback).
-let mockReducedMotion = false;
-vi.mock("@/store/useAppStore", () => ({
-  useAppStore: (sel: (s: { reducedMotion: boolean }) => unknown) =>
-    sel({ reducedMotion: mockReducedMotion }),
-}));
 
 vi.mock("@/i18n/useT", () => ({
   useT: () => (k: string) => (k === "app.loading" ? "Loading…" : k),
@@ -15,10 +8,6 @@ vi.mock("@/i18n/useT", () => ({
 import { Skeleton, SkeletonScreen } from "../Skeleton";
 
 describe("Skeleton", () => {
-  beforeEach(() => {
-    mockReducedMotion = false;
-  });
-
   it("renders a decorative shimmer block hidden from assistive tech", () => {
     const { container } = render(<Skeleton />);
     const bar = container.querySelector(".skeleton");
@@ -26,15 +15,9 @@ describe("Skeleton", () => {
     expect(bar).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("animates by default (no --still modifier)", () => {
+  it("renders the shimmer bar", () => {
     const { container } = render(<Skeleton />);
-    expect(container.querySelector(".skeleton")).not.toHaveClass("skeleton--still");
-  });
-
-  it("disables the shimmer when reduced motion is preferred", () => {
-    mockReducedMotion = true;
-    const { container } = render(<Skeleton />);
-    expect(container.querySelector(".skeleton")).toHaveClass("skeleton--still");
+    expect(container.querySelector(".skeleton")).not.toBeNull();
   });
 
   it("forwards className and style for sizing", () => {
@@ -48,10 +31,6 @@ describe("Skeleton", () => {
 });
 
 describe("SkeletonScreen", () => {
-  beforeEach(() => {
-    mockReducedMotion = false;
-  });
-
   it("exposes a polite, busy status region for screen readers", () => {
     render(
       <SkeletonScreen>

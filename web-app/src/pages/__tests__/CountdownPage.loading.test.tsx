@@ -28,8 +28,7 @@ vi.mock("@/store/useAuthStore", () => ({
 }));
 
 vi.mock("@/store/useAppStore", () => ({
-  useAppStore: (sel: (s: { locale: string; reducedMotion: boolean }) => unknown) =>
-    sel({ locale: "en", reducedMotion: false }),
+  useAppStore: (sel: (s: { locale: string }) => unknown) => sel({ locale: "en" }),
 }));
 
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));

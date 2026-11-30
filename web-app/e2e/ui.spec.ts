@@ -6,7 +6,7 @@
  * state before the first React render.
  *
  * Coverage:
- *   TC01–TC11  Onboarding wizard (5-step flow, each step's content)
+ *   TC01–TC11  Onboarding wizard (4-step flow, each step's content)
  *   TC12–TC18  Auth pages (login, register, validation)
  *   TC19–TC27  Today page (conviction card, plan, quick-add modal)
  *   TC28–TC34  Matrix page (quadrants, task cards, calendar view)
@@ -37,8 +37,6 @@ async function skipOnboarding(page: Page) {
         state: {
           locale: "en",
           accent: "green",
-          density: "comfortable",
-          reducedMotion: false,
           onboarded: true,
         },
         version: 0,
@@ -55,8 +53,6 @@ async function skipOnboardingAndSignIn(page: Page) {
         state: {
           locale: "en",
           accent: "green",
-          density: "comfortable",
-          reducedMotion: false,
           onboarded: true,
         },
         version: 0,
@@ -221,7 +217,7 @@ async function mockAPI(page: Page) {
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ locale: "en", accent: "green", density: "comfortable" }),
+        body: JSON.stringify({ locale: "en", accent: "green" }),
       });
     }
     if (url.includes("/v1/completed")) {
@@ -441,7 +437,7 @@ async function mockAPIWithData(page: Page) {
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ locale: "en", accent: "green", density: "comfortable" }),
+        body: JSON.stringify({ locale: "en", accent: "green" }),
       });
     }
     if (url.includes("/v1/user")) {
@@ -483,19 +479,19 @@ async function mockAPIWithData(page: Page) {
 // TC01–TC11  Onboarding wizard
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("TC01 – Onboarding: complete full 5-step flow → lands on login", async ({ page }) => {
+test("TC01 – Onboarding: complete full 4-step flow → lands on login", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/#\/onboarding/);
 
-  await expect(page.getByText("1 / 5")).toBeVisible();
+  await expect(page.getByText("1 / 4")).toBeVisible();
   await page.locator("footer .btn-primary").click();
 
-  for (let step = 2; step <= 4; step++) {
-    await expect(page.getByText(`${step} / 5`)).toBeVisible();
+  for (let step = 2; step <= 3; step++) {
+    await expect(page.getByText(`${step} / 4`)).toBeVisible();
     await page.locator("footer .btn-primary").click();
   }
 
-  await expect(page.getByText("5 / 5")).toBeVisible();
+  await expect(page.getByText("4 / 4")).toBeVisible();
   await page.locator("footer .btn-primary").click();
 
   await expect(page).toHaveURL(/login/);
@@ -529,20 +525,20 @@ test("TC05 – Onboarding: step 3 shows accent color picker", async ({ page }) =
   await expect(page.getByText("Pick an accent")).toBeVisible({ timeout: 10_000 });
 });
 
-test("TC06 – Onboarding: step 4 shows Comfortable / Compact density options", async ({ page }) => {
+test("TC06 – Onboarding: no density step — accent goes straight to the finish", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /let's set it up/i }).click();
   await page.getByRole("button", { name: /continue/i }).click();
+  await expect(page.getByText("Pick an accent")).toBeVisible({ timeout: 10_000 });
   await page.getByRole("button", { name: /continue/i }).click();
-  await expect(page.getByText("Density")).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText("Comfortable")).toBeVisible();
-  await expect(page.getByText("Compact")).toBeVisible();
+  await expect(page.getByText("All set")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Density")).toHaveCount(0);
+  await expect(page.getByText("Compact")).toHaveCount(0);
 });
 
-test("TC07 – Onboarding: step 5 shows 'All set' and 'Open the matrix' CTA", async ({ page }) => {
+test("TC07 – Onboarding: step 4 shows 'All set' and 'Open the matrix' CTA", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /let's set it up/i }).click();
-  await page.getByRole("button", { name: /continue/i }).click();
   await page.getByRole("button", { name: /continue/i }).click();
   await page.getByRole("button", { name: /continue/i }).click();
   await expect(page.getByText("All set")).toBeVisible({ timeout: 10_000 });
@@ -567,24 +563,13 @@ test("TC09 – Onboarding: selecting 中文 does not break navigation", async ({
   await expect(page.getByText("Pick an accent").or(page.getByText("选一种强调色")).first()).toBeVisible({ timeout: 8_000 });
 });
 
-test("TC10 – Onboarding: selecting Compact density and continuing works", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("button", { name: /let's set it up/i }).click();
-  await page.getByRole("button", { name: /continue/i }).click();
-  await page.getByRole("button", { name: /continue/i }).click();
-  await expect(page.getByText("Density")).toBeVisible({ timeout: 10_000 });
-  await page.getByText("Compact").click();
-  await page.getByRole("button", { name: /continue/i }).click();
-  await expect(page.getByText("All set")).toBeVisible({ timeout: 10_000 });
-});
-
 test("TC11 – Onboarding: step counter advances correctly 1→2→3", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("1 / 5")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("1 / 4")).toBeVisible({ timeout: 10_000 });
   await page.getByRole("button", { name: /let's set it up/i }).click();
-  await expect(page.getByText("2 / 5")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("2 / 4")).toBeVisible({ timeout: 10_000 });
   await page.getByRole("button", { name: /continue/i }).click();
-  await expect(page.getByText("3 / 5")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("3 / 4")).toBeVisible({ timeout: 10_000 });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -896,21 +881,23 @@ test("TC40 – Focus: 'Round N of M' label present", async ({ page }) => {
 // TC41–TC53  Settings page — all tabs
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("TC41 – Settings: General tab shows accent swatch area and density controls", async ({ page }) => {
+test("TC41 – Settings: General tab shows accent and language", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockAPI(page);
   await page.goto("/#/settings");
   await expect(page.getByText("General").first()).toBeVisible({ timeout: 8_000 });
-  await expect(page.getByText("Comfortable").first()).toBeVisible();
-  await expect(page.getByText("Compact").first()).toBeVisible();
+  await expect(page.getByText("English").first()).toBeVisible();
+  await expect(page.getByText("中文").first()).toBeVisible();
 });
 
-test("TC42 – Settings: General tab has Reduced motion toggle", async ({ page }) => {
+test("TC42 – Settings: Density and Reduced motion are gone", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockAPI(page);
   await page.goto("/#/settings");
-  await expect(page.getByText("General").first()).toBeVisible({ timeout: 8_000 });
-  await expect(page.getByText(/reduced motion/i)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("English").first()).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByText("Density")).toHaveCount(0);
+  await expect(page.getByText("Comfortable")).toHaveCount(0);
+  await expect(page.getByText(/reduced motion/i)).toHaveCount(0);
 });
 
 test("TC43 – Settings: General tab shows English / 中文 language options", async ({ page }) => {

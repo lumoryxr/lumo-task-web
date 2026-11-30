@@ -36,7 +36,7 @@ async function setOnboarded(page: Page) {
     localStorage.setItem(
       "lumo.app.v1",
       JSON.stringify({
-        state: { locale: "en", accent: "green", density: "comfortable", reducedMotion: false, onboarded: true },
+        state: { locale: "en", accent: "green", onboarded: true },
         version: 0,
       })
     );
@@ -50,7 +50,7 @@ async function loginAs(page: Page, token: string, user: object) {
       localStorage.setItem(
         "lumo.app.v1",
         JSON.stringify({
-          state: { locale: "en", accent: "green", density: "comfortable", reducedMotion: false, onboarded: true },
+          state: { locale: "en", accent: "green", onboarded: true },
           version: 0,
         })
       );

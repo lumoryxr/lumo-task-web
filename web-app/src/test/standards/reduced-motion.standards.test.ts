@@ -48,4 +48,9 @@ describe("global reduced-motion reset", () => {
     expect(universal).toMatch(/animation-duration:\s*0\.01ms\s*!important/);
     expect(universal).toMatch(/transition-duration:\s*0\.01ms\s*!important/);
   });
+
+  it("stops the loading spinner and skeleton shimmer outright", () => {
+    expect(blocks.some((b) => /\.route-fallback__spinner\s*\{[^}]*animation:\s*none/.test(b))).toBe(true);
+    expect(blocks.some((b) => /\.skeleton\s*\{[^}]*animation:\s*none/.test(b))).toBe(true);
+  });
 });

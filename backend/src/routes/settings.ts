@@ -51,8 +51,6 @@ function rowToSettings(row: SettingsRow) {
   return {
     locale: row.locale,
     accent: row.accent,
-    density: row.density,
-    reduced_motion: Boolean(row.reduced_motion),
     ai_enabled: Boolean(row.ai_enabled),
     pomodoro_duration: row.pomodoro_duration,
     short_break: row.short_break,
@@ -89,7 +87,7 @@ app.patch("/", validate("json", SettingsPatchBodySchema), async (c) => {
   const { ai_configs_update, ...rest } = body;
 
   const ALLOWED_COLUMNS = new Set([
-    "locale", "accent", "density", "reduced_motion", "ai_enabled",
+    "locale", "accent", "ai_enabled",
     "pomodoro_duration", "short_break", "long_break", "long_break_interval",
     "auto_start_breaks", "onboarding_complete", "ai_provider",
   ]);

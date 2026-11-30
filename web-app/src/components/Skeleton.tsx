@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from "react";
-import { useAppStore } from "@/store/useAppStore";
 import { useT } from "@/i18n/useT";
 
 /**
@@ -10,8 +9,7 @@ import { useT } from "@/i18n/useT";
  * Sizing/shape come from `className` (Tailwind) or `style`; colors are driven
  * by CSS tokens (see `.skeleton` in index.css) so it themes automatically.
  *
- * The shimmer animation honors both the OS `prefers-reduced-motion` media query
- * and the app's in-product `reducedMotion` setting (mirrors `RouteFallback`).
+ * The shimmer stops under the OS `prefers-reduced-motion` preference (CSS).
  */
 export function Skeleton({
   className = "",
@@ -20,11 +18,10 @@ export function Skeleton({
   className?: string;
   style?: CSSProperties;
 }) {
-  const reducedMotion = useAppStore((s) => s.reducedMotion);
   return (
     <span
       aria-hidden="true"
-      className={`skeleton${reducedMotion ? " skeleton--still" : ""} ${className}`}
+      className={`skeleton ${className}`}
       style={style}
     />
   );

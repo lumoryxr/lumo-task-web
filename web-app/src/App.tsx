@@ -77,7 +77,6 @@ import { useProjectsStore } from "@/store/useProjectsStore";
 import { useHabitsStore } from "@/store/useHabitsStore";
 import { selectIsSignedIn, useAuthStore } from "@/store/useAuthStore";
 import { useSyncEngine } from "@/hooks/useSyncEngine";
-import { useReducedMotionClass } from "@/hooks/useReducedMotionClass";
 import { useDocumentLang } from "@/hooks/useDocumentLang";
 import { ToastStack } from "@/components/ToastStack";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -94,7 +93,6 @@ import { t } from "@/i18n/useT";
 export default function App() {
   const accent = useAppStore((s) => s.accent);
   const onboarded = useAppStore((s) => s.onboarded);
-  useReducedMotionClass();
   useDocumentLang();
   const loadTasks = useTasksStore((s) => s.load);
   const clearTasks = useTasksStore((s) => s.clear);

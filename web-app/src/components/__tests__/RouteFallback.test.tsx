@@ -1,12 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-
-// Drive the reduced-motion branch from a mutable store stub.
-let mockReducedMotion = false;
-vi.mock("@/store/useAppStore", () => ({
-  useAppStore: (sel: (s: { reducedMotion: boolean }) => unknown) =>
-    sel({ reducedMotion: mockReducedMotion }),
-}));
 
 vi.mock("@/i18n/useT", () => ({
   useT: () => (k: string) => (k === "app.loading" ? "Loading…" : k),
@@ -15,10 +8,6 @@ vi.mock("@/i18n/useT", () => ({
 import { RouteFallback } from "../RouteFallback";
 
 describe("RouteFallback", () => {
-  beforeEach(() => {
-    mockReducedMotion = false;
-  });
-
   it("renders the localized loading label", () => {
     render(<RouteFallback />);
     expect(screen.getByText("Loading…")).toBeInTheDocument();
@@ -30,21 +19,8 @@ describe("RouteFallback", () => {
     expect(status).toHaveAttribute("aria-live", "polite");
   });
 
-  it("animates by default (no --still modifier)", () => {
-    const { container } = render(<RouteFallback />);
-    const root = container.querySelector(".route-fallback");
-    expect(root).not.toBeNull();
-    expect(root).not.toHaveClass("route-fallback--still");
-  });
-
-  it("disables the spinner animation when reduced motion is preferred", () => {
-    mockReducedMotion = true;
-    const { container } = render(<RouteFallback />);
-    expect(container.querySelector(".route-fallback")).toHaveClass(
-      "route-fallback--still"
-    );
-  });
-
+  // Reduced motion follows the OS preference via CSS — see the
+  // reduced-motion standards test for the `.route-fallback__spinner` rule.
   it("hides the decorative spinner from assistive tech", () => {
     const { container } = render(<RouteFallback />);
     expect(container.querySelector(".route-fallback__spinner")).toHaveAttribute(

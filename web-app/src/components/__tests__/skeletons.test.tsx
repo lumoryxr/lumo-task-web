@@ -1,11 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-// Skeleton reads reducedMotion from the app store and the loading label from i18n.
-vi.mock("@/store/useAppStore", () => ({
-  useAppStore: (sel: (s: { reducedMotion: boolean }) => unknown) =>
-    sel({ reducedMotion: false }),
-}));
+// Skeleton reads the loading label from i18n.
 vi.mock("@/i18n/useT", () => ({
   useT: () => (k: string) => (k === "app.loading" ? "Loading…" : k),
 }));
