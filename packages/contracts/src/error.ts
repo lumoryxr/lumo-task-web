@@ -29,6 +29,7 @@ export const ERROR_CODES = {
   INVALID_PROJECT: { status: 400, about: "Referenced project does not exist or is not owned by the caller" },
   INVALID_SECTION: { status: 400, about: "Referenced group does not exist in the task's project" },
   INVALID_STAGE: { status: 400, about: "Referenced stage does not exist in the task's project" },
+  PROGRESS_LOG_FULL: { status: 400, about: "The task already holds the maximum number of progress notes" },
   NO_CLOUD_BASE: { status: 400, about: "Cloud API base URL is not configured" },
   // 401 — auth
   UNAUTHORIZED: { status: 401, about: "Missing, invalid, or revoked access token" },
@@ -50,6 +51,7 @@ export const ERROR_CODES = {
   USERNAME_TAKEN: { status: 409, about: "Username is already registered" },
   NOT_ENABLED: { status: 409, about: "Operation requires a feature that is not enabled" },
   GITHUB_ALREADY_LINKED: { status: 409, about: "That GitHub identity is already bound to a different account" },
+  WRITE_CONFLICT: { status: 409, about: "The record kept changing while saving; retry the request" },
   // 500 — server
   INTERNAL_ERROR: { status: 500, about: "Unspecified server fault" },
   SYNC_FAILED: { status: 500, about: "A sync operation failed server-side" },
