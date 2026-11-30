@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
 import { IconClose, IconCalendar, IconClock, IconArrowRight, IconCheck, IconChevronRight, IconEdit, IconNote, IconProject, IconRepeat } from "@/components/icons";
 import { TaskTitle } from "@/components/TaskTitle";
 import { useT, useLocaleString } from "@/i18n/useT";
@@ -19,6 +18,7 @@ import { clampProgress } from "@/lib/progress";
 import { fmtDuration, fmtScheduledStart, getDueLabel, getDueColor } from "@/lib/format";
 import { toast } from "@/store/useToastStore";
 import type { Person, Subtask, Task } from "@/types/task";
+import { useFocusStore } from "@/store/useFocusStore";
 
 const Q_COLOR: Record<string, string> = {
   Q1: "var(--q1-color)",
@@ -52,7 +52,6 @@ interface Props {
 export function TaskDetailModal({ task, onClose }: Props) {
   const t = useT();
   const ls = useLocaleString();
-  const navigate = useNavigate();
   const locale = useAppStore((s) => s.locale);
   const complete = useTasksStore((s) => s.complete);
   const addSubtask = useTasksStore((s) => s.addSubtask);
@@ -103,7 +102,7 @@ export function TaskDetailModal({ task, onClose }: Props) {
   const currentStageId = projectStages.some((s) => s.id === liveTask.stage_id) ? liveTask.stage_id ?? null : null;
   const [stageSaving, setStageSaving] = useState(false);
 
-  async function commitStage(stageId: string | null) {
+  async function commitStage(stageId: string) {
     if (stageId === currentStageId || stageSaving) return;
     setStageSaving(true);
     try {
@@ -385,16 +384,6 @@ export function TaskDetailModal({ task, onClose }: Props) {
                     </span>
                   )}
                 </span>
-                {currentStageId && (
-                  <button
-                    type="button"
-                    disabled={stageSaving}
-                    onClick={() => commitStage(null)}
-                    className="text-[11px] text-text-faint hover:text-text-primary transition-colors disabled:opacity-50"
-                  >
-                    {t("stage.clear")}
-                  </button>
-                )}
               </div>
               {!currentStageId && (
                 <p className="text-[11.5px] mb-2" style={{ color: "var(--text-faint)" }}>{t("stage.none")}</p>
@@ -670,7 +659,7 @@ export function TaskDetailModal({ task, onClose }: Props) {
 
           <button
             className="btn btn-primary flex items-center gap-2"
-            onClick={() => { onClose(); navigate("/focus", { state: { taskId: task.id } }); }}
+            onClick={() => { onClose(); useFocusStore.getState().start(task.id); }}
           >
             {t("detail.start")}
             <IconArrowRight size={13} />

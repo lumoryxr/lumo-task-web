@@ -159,10 +159,10 @@ describe("TaskDetailModal · stage", () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith("t1", { stage_id: "ship" }));
   });
 
-  it("can clear the stage", async () => {
+  it("offers no separate Clear stage button (stages are moved, not cleared, from here)", () => {
     setup({ ...TASK, project_id: "p1", stage_id: "plan" });
-    fireEvent.click(screen.getByRole("button", { name: "Clear stage" }));
-    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith("t1", { stage_id: null }));
+    expect(screen.queryByRole("button", { name: "Clear stage" })).toBeNull();
+    expect(screen.queryByText("Clear stage")).toBeNull();
   });
 
   it("hides the stage track when the task's project has no stages", () => {

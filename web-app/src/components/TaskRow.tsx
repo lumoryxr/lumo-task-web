@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import type { Task } from "@/types/task";
 import { useT, useLocaleString } from "@/i18n/useT";
 import { useAppStore } from "@/store/useAppStore";
-import { useNavigate } from "react-router-dom";
 import { useCoarsePointer } from "@/hooks/useCoarsePointer";
 import { fmtDuration, getDueLabel, getDueColor } from "@/lib/format";
 import { getStagnationTag, getStagnationLevel, getStagnationColor, getStagnationDays } from "@/lib/stagnation";
@@ -21,6 +20,7 @@ import { TaskTitle } from "@/components/TaskTitle";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useDragSettleStore } from "@/store/useDragSettleStore";
 import { makeDragProps } from "@/lib/taskDnd";
+import { useFocusStore } from "@/store/useFocusStore";
 
 interface TaskRowProps {
   task: Task;
@@ -52,7 +52,6 @@ export function TaskRow({ task, compact = false, selectable = false, variant = "
   const t = useT();
   const ls = useLocaleString();
   const locale = useAppStore((s) => s.locale);
-  const navigate = useNavigate();
   const byId = usePeopleStore((s) => s.byId);
   const complete = useTasksStore((s) => s.complete);
   const remove = useTasksStore((s) => s.remove);
@@ -287,7 +286,7 @@ export function TaskRow({ task, compact = false, selectable = false, variant = "
 
           {/* Start focus — labeled accent pill */}
           <button
-            onClick={(e) => { e.stopPropagation(); navigate("/focus", { state: { taskId: task.id } }); }}
+            onClick={(e) => { e.stopPropagation(); useFocusStore.getState().start(task.id); }}
             title={t("row.startfocus")}
             aria-label={t("row.startfocus")}
             className={`hidden sm:flex items-center gap-1.5 rounded-md py-1 text-[12px] font-medium transition-colors ${card ? "px-1.5" : "px-2.5"}`}

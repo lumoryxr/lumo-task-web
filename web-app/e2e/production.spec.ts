@@ -358,12 +358,12 @@ test("AC-7 — Full task CRUD (create → list → complete → delete)", async 
 // AC-8  Focus / Pomodoro
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("AC-8.1 — Focus empty state shows 'Nothing to focus on' + Today CTA", async ({ page, request }) => {
+test("AC-8.1 — Focus is opened from a task, not a page: /focus lands on Today", async ({ page, request }) => {
   const { token, user } = await registerViaApi(request);
   await seedAuthInLocalStorage(page, token, user);
   await page.goto("/#/focus");
-  await expect(page.getByText(/nothing to focus on/i)).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("button", { name: /go to today/i })).toBeVisible();
+  await expect(page).toHaveURL(/#\/today/, { timeout: 20_000 });
+  await expect(page.getByRole("dialog", { name: "Focus" })).toHaveCount(0);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

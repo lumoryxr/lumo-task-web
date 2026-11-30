@@ -202,9 +202,16 @@ test.describe("Focus — real API", () => {
     user = data.user;
   });
 
-  test("focus page renders timer", async ({ page }) => {
+  test("focus opens as a full-screen timer from a task", async ({ page }) => {
     await loginAs(page, token, user);
-    await page.goto("/#/focus");
+    await fetch(`${BACKEND}/v1/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ title: { en: "Focus here" }, quadrant: "Q1", today: true }),
+    });
+    await page.goto("/#/today");
+    await page.getByRole("button", { name: /start focus/i }).first().click();
+    await expect(page.getByRole("dialog", { name: "Focus" })).toBeVisible({ timeout: 8_000 });
     await expect(page.getByText(/\d{1,2}:\d{2}/).first()).toBeVisible({ timeout: 8_000 });
   });
 });

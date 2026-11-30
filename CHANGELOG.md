@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- feat(focus): **Focus is now a full-screen overlay, opened from a task**, instead of a page in the sidebar.
+  - **Where it opens:** a task's Focus / Start focus button on a task row, in task details or on Today's recommendation card. The sidebar item and the mobile tab are gone, and old `/focus` links land on Today.
+  - **Locked while open:**
+    - it covers the whole window, sidebar and topbar included;
+    - the app behind it is `inert` (no clicks, Tab or screen-reader reach), ⌘K is ignored and the floating pet hides;
+    - Escape does nothing, and only **Exit** leaves; once the timer has run, Exit asks "End this focus session?".
+  - **Redesigned view:**
+    - a header with the task and its next step;
+    - a responsive timer ring with Pause/Resume and Mark complete;
+    - a **time's-up** state with **+5 min**;
+    - the task's **steps (subtasks)**, which can be ticked off in place.
+  - **Fix:** the desktop-pet compact mode's "Exit focus" used to *complete* the task. It now just ends the session.
+  - New `useFocusStore` and `components/focus/FocusOverlay.tsx`, with tests. `pages/FocusPage.tsx` and its now-unused strings are removed.
+  - E2E and docs updated.
+
+### Fixed
+- fix(stats): Stats showed two stacked scrollbars on a long page. The page made its own root scrollable inside the Shell's scroll area; it now uses the Shell's scroller like every other page. E2E TC92 walks the main pages with plenty of data and fails on any nested scroll area.
+
+### Removed
+- Task detail: the **Clear stage** button next to the stage track. The stage is set by clicking a step, and the extra button only added noise. The `stage.clear` string is removed too.
+
 ### Removed
 - **Settings → Integrations**, end to end: the private iCal subscription feed and the `.ics` calendar import.
   - **Contract:**

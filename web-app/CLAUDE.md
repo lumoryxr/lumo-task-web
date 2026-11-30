@@ -43,8 +43,10 @@ shapes are defined once in `@lumo/contracts` and shared by both sides.
 - Modals are dismissable via a real **close button (X)** in the header,
   not a keyboard-hint chip. `Esc` is a convenience but never the only
   affordance.
-- Sidebar is 220px fixed; topbar is 56px fixed; Focus page hides the
-  topbar to give the timer the full canvas.
+- Sidebar is 220px fixed; topbar is 56px fixed. Focus is not a page: it is
+  a full-screen overlay (`components/focus/FocusOverlay.tsx`) opened from a
+  task's Focus action. It covers the whole window, makes the app behind it
+  `inert`, ignores Escape, and closes only from its Exit button.
 
 ## When adding a feature
 

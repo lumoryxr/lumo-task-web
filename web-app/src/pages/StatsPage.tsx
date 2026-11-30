@@ -180,7 +180,7 @@ export function StatsPage() {
   }
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
+    <div className="flex flex-col">
       {streakMilestone !== null && (
         <StreakMilestoneCard
           milestone={streakMilestone}

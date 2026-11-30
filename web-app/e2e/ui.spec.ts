@@ -816,22 +816,23 @@ test("TC34 – Matrix: Eisenhower subtitle is present", async ({ page }) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// TC35–TC40  Focus page
+// TC35–TC40  Focus — a full-screen overlay opened from a task (not a page)
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("TC35 – Focus: empty state with 'Nothing to focus on' and CTA", async ({ page }) => {
+test("TC35 – Focus: not a page any more — no sidebar entry, /focus lands on Today", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
-  await mockAPI(page);
+  await mockAPIWithData(page);
   await page.goto("/#/focus");
-  await expect(page.getByText("Nothing to focus on")).toBeVisible({ timeout: 8_000 });
-  await expect(page.getByRole("button", { name: /go to today/i })).toBeVisible();
+  await expect(page).toHaveURL(/#\/today/);
+  await expect(page.getByRole("link", { name: /^Focus$/i })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Focus" })).toHaveCount(0);
 });
 
-/** Navigate to focus page with an active task by going through Today → Start focus. */
+/** Open the focus overlay on a task by going through Today → Start focus. */
 async function navigateToFocusWithTask(page: Page) {
   await page.goto("/#/today");
   await page.getByRole("button", { name: /start focus/i }).first().click();
-  await page.waitForURL(/#\/focus/);
+  await expect(page.getByRole("dialog", { name: "Focus" })).toBeVisible({ timeout: 8_000 });
 }
 
 test("TC36 – Focus: timer renders in MM:SS format", async ({ page }) => {
@@ -851,30 +852,37 @@ test("TC37 – Focus: 'Do not disturb' label is visible", async ({ page }) => {
 test("TC38 – Focus: 'Mark complete' button present when a task is active", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockAPIWithData(page);
-  await page.goto("/#/focus");
-  await expect(
-    page.getByRole("button", { name: /mark complete/i })
-      .or(page.getByText("Nothing to focus on"))
-  ).toBeVisible({ timeout: 8_000 });
+  await navigateToFocusWithTask(page);
+  await expect(page.getByRole("button", { name: /mark complete/i })).toBeVisible({ timeout: 8_000 });
 });
 
 test("TC39 – Focus: pause or resume button visible", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockAPIWithData(page);
-  await page.goto("/#/focus");
-  await expect(
-    page.getByRole("button", { name: /pause|resume/i })
-      .or(page.getByText("Nothing to focus on"))
-  ).toBeVisible({ timeout: 8_000 });
+  await navigateToFocusWithTask(page);
+  await expect(page.getByRole("button", { name: /pause|resume/i })).toBeVisible({ timeout: 8_000 });
 });
 
-test("TC40 – Focus: 'Round N of M' label present", async ({ page }) => {
+test("TC40 – Focus: covers the app, locks it, and only Exit leaves", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockAPIWithData(page);
-  await page.goto("/#/focus");
-  await expect(
-    page.getByText(/round/i).or(page.getByText("Nothing to focus on"))
-  ).toBeVisible({ timeout: 8_000 });
+  await navigateToFocusWithTask(page);
+  const overlay = page.getByRole("dialog", { name: "Focus" });
+  // Full-window cover.
+  const box = await overlay.boundingBox();
+  const vp = page.viewportSize();
+  expect(box?.width).toBe(vp?.width);
+  expect(box?.height).toBe(vp?.height);
+  // The app behind is inert: the sidebar can't be clicked and Esc doesn't close.
+  expect(await page.locator("#root").getAttribute("inert")).not.toBeNull();
+  await page.keyboard.press("Escape");
+  await expect(overlay).toBeVisible();
+  // Exit asks first once the timer has run, then returns to the app.
+  await page.waitForTimeout(1500);
+  await page.getByRole("button", { name: "Exit" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "End session" }).click();
+  await expect(overlay).toHaveCount(0);
+  expect(await page.locator("#root").getAttribute("inert")).toBeNull();
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1262,7 +1270,7 @@ test("TC71 – Navigation: Today → Matrix → Settings updates URL correctly",
   await expect(page).toHaveURL(/today/);
 });
 
-test("TC72 – Navigation: all five shell nav links load their pages", async ({ page }) => {
+test("TC72 – Navigation: the shell nav links load their pages (Focus is not one)", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockAPIWithData(page);
   await page.goto("/#/today");
@@ -1270,7 +1278,6 @@ test("TC72 – Navigation: all five shell nav links load their pages", async ({ 
   const routes: [RegExp, RegExp][] = [
     [/^Today\b/i,    /nothing planned|recommended|today's plan/i],
     [/^Matrix\b/i,   /do first/i],
-    [/^Focus$/i,     /\d{1,2}:\d{2}|nothing to focus/i],
     [/^Stats$/i,     /this week|stats|focus report/i],
     [/^Settings$/i,  /appearance/i],
   ];
@@ -1279,6 +1286,7 @@ test("TC72 – Navigation: all five shell nav links load their pages", async ({ 
     await page.getByRole("link", { name: navLabel }).click();
     await expect(page.getByText(expectedText).first()).toBeVisible({ timeout: 8_000 });
   }
+  await expect(page.getByRole("link", { name: /^Focus$/i })).toHaveCount(0);
 });
 
 test("TC73 – Navigation: unknown hash route redirects to Today", async ({ page }) => {
@@ -1288,15 +1296,15 @@ test("TC73 – Navigation: unknown hash route redirects to Today", async ({ page
   await expect(page).toHaveURL(/#\/today/);
 });
 
-test("TC74 – Navigation: Focus nav link navigates to Focus page", async ({ page }) => {
+test("TC74 – Navigation: a task row's Focus button opens the focus overlay", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockAPIWithData(page);
-  await page.goto("/#/today");
-  await page.getByRole("link", { name: /^Focus$/i }).click();
-  await expect(page).toHaveURL(/focus/);
-  await expect(
-    page.getByText(/\d{1,2}:\d{2}/).or(page.getByText("Nothing to focus on")).first()
-  ).toBeVisible({ timeout: 8_000 });
+  await page.goto("/#/matrix");
+  const row = page.getByText("Write integration tests").first();
+  await row.hover();
+  await page.locator('button[aria-label="Start focus"]:visible').first().click();
+  await expect(page.getByRole("dialog", { name: "Focus" })).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByText(/\d{1,2}:\d{2}/).first()).toBeVisible();
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1827,4 +1835,51 @@ test("TC90 – Matrix: a crowded quadrant scrolls its own task list", async ({ p
   await page.mouse.wheel(0, 2000);
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await expect(last).toBeInViewport();
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TC92  One scrollbar per page
+//
+// The Shell's content area is the page scroller. A page that also makes its own
+// root scrollable shows two stacked scrollbars once the content is long (Stats
+// did). Walk the main pages with plenty of data and fail if any scrolling
+// element sits inside another scrolling element (Matrix quadrant lists are
+// intentional inner scrollers and are excluded).
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("TC92 – pages have a single scroll area (no nested scrollbars)", async ({ page }) => {
+  await skipOnboardingAndSignIn(page);
+  await mockAPIWithData(page);
+  const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+  const habits = Array.from({ length: 12 }, (_, i) => ({ id: `h${i}`, title: `Habit ${i}`, emoji: "🏃", color: "green", frequency: "daily", createdAt: "2026-09-01T00:00:00.000Z" }));
+  const completed = Array.from({ length: 90 }, (_, i) => ({
+    id: `e${i}`, title: { en: `Task ${i}` }, duration: 30, quadrant: "Q1", completedAt: `${day(i % 30)}T10:00:00.000Z`,
+  }));
+  await page.route("**/v1/**", (route) => {
+    const url = route.request().url();
+    if (url.includes("/v1/habits/logs")) return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+    if (url.includes("/v1/habits")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: habits, nextCursor: null }) });
+    if (url.includes("/v1/completed")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(url.includes("date=") ? completed : { items: completed, nextCursor: null }) });
+    return route.fallback();
+  });
+
+  for (const route of ["/stats", "/today", "/habits", "/countdown", "/projects", "/settings"]) {
+    await page.goto(`/#${route}`);
+    await page.waitForLoadState("networkidle");
+    const ok = page.getByRole("button", { name: "Awesome!" });
+    if (await ok.isVisible().catch(() => false)) await ok.click();
+    await page.waitForTimeout(300);
+    const nested = await page.evaluate(() => {
+      const scrolls = (el: Element) =>
+        /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+      return [...document.querySelectorAll("*")]
+        .filter((el) => scrolls(el) && !el.classList.contains("quadrant-list"))
+        .filter((el) => {
+          for (let p = el.parentElement; p; p = p.parentElement) if (scrolls(p)) return true;
+          return false;
+        })
+        .map((el) => `${el.tagName}.${String(el.className).slice(0, 60)}`);
+    });
+    expect(nested, `${route} has a scroll area nested inside another`).toEqual([]);
+  }
 });

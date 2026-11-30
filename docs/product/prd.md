@@ -64,14 +64,14 @@ The product sits at the intersection of a task manager and a focus coach:
 - Lumo AI selects the top task based on quadrant, due date, and conviction score.
 - Displays: task title, quadrant chip, confidence bar (0–100%), AI reasoning text (1–2 sentences).
 - "Not now" section lists deprioritized tasks with brief reasons.
-- User can **Start focus** (goes to Focus page) or **Skip** (removes from today's recommendation).
+- User can **Start focus** (opens the full-screen Focus overlay) or **Skip** (removes from today's recommendation).
 
 #### Today Task List
 - Tasks with `today: true`, ordered by quadrant priority (Q1 → Q2 → Q3 → Q4).
 - Each row layout (left → right): **complete circle** | quadrant dot | title + meta | *(hover: Start Focus icon · Edit icon)* | assignee avatar | quadrant chip.
 - **Left circle** — click directly completes the task (no intermediate popup). Hover shows a green ✓ checkmark preview.
 - **Center content area** — click opens the **Task Detail Modal** (see below).
-- **Right hover actions** — revealed on row hover: `→` Start Focus (navigates to Focus page), `✏` Edit (opens Edit modal). Assignee avatar and quadrant chip are always visible.
+- **Right hover actions** — revealed on row hover: `→` Start Focus (opens the Focus overlay), `✏` Edit (opens Edit modal). Assignee avatar and quadrant chip are always visible.
 - Completed tasks appear in a "Completed today" timeline at the bottom with timestamps and a reopen button.
 
 #### Task Detail Modal
@@ -79,7 +79,7 @@ The product sits at the intersection of a task manager and a focus coach:
 - Header: 3px quadrant accent color bar, quadrant code + label, full task title, X close button.
 - Body grid: Due date, Estimate, Pomodoro progress (n/total), Assignee (with avatar), Next step text (when set by AI).
 - **No "Today" toggle** — today assignment is managed at creation or via AI recommendation; removing from today is out of scope in v1.
-- Footer: **Start Focus** (primary, navigates to `/focus`), **Complete** (secondary, marks done + closes), **Edit** (ghost, right side, opens Edit modal).
+- Footer: **Start Focus** (primary, opens the Focus overlay), **Complete** (secondary, marks done + closes), **Edit** (ghost, right side, opens Edit modal).
 - Dismissible via X button, backdrop click, or `Escape`.
 
 #### Task Edit Modal
@@ -126,7 +126,7 @@ Matrix cards use the **same interaction model as the Today task row**:
 |------|-------------|
 | **Complete circle** (left, 16px) | Hover → shows checkmark; click → marks complete |
 | **Content area** (center) | Click → opens Task Detail Modal |
-| **Start Focus pill** (hover, right) | Navigates to `/focus` |
+| **Start Focus pill** (hover, right) | Opens the Focus overlay |
 | **··· more button** (hover, right) | Dropdown: Edit → Task Edit modal, Delete → removes task |
 | **Assignee avatar** (right, always) | Always visible when set |
 
@@ -147,12 +147,12 @@ Cards are draggable (HTML5 DnD, `cursor: grab`, `opacity: 0.4` while dragging). 
 
 ---
 
-### 3.3 Focus Page
+### 3.3 Focus (full-screen overlay)
 
-**Purpose:** Distraction-free Pomodoro timer for the current task.
+**Purpose:** Distraction-free Pomodoro timer for the current task. Focus is not a page or sidebar item: it opens only from a task's Focus action, covers the whole window and locks the app behind it until the user exits (Exit asks first once the timer has run; Escape does nothing).
 
 #### Timer Experience
-- Full-viewport canvas. Topbar hidden; sidebar visible.
+- Whole-window overlay over sidebar and topbar.
 - Ambient radial gradient background (subtle accent glow).
 - Top strip: quadrant chip, task title, next step text, "Do not disturb" indicator, Exit button.
 - SVG progress ring (380px): gradient arc from `--accent-primary` to `--accent-dim`; rotating dot at leading edge.

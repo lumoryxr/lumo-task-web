@@ -8,6 +8,8 @@ import { topbarTitle } from "@/lib/topbarTitle";
 import { CommandPalette } from "@/components/CommandPalette";
 import { FloatingPet } from "@/components/FloatingPet";
 import { VerifyEmailBanner } from "@/components/VerifyEmailBanner";
+import { FocusOverlay } from "@/components/focus/FocusOverlay";
+import { useFocusStore } from "@/store/useFocusStore";
 import { useT } from "@/i18n/useT";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
@@ -20,7 +22,6 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 const TAB_ITEMS = [
   { to: "/today",    labelKey: "nav.today",    icon: "today"    },
   { to: "/matrix",   labelKey: "nav.matrix",   icon: "matrix"   },
-  { to: "/focus",    labelKey: "focus.title",  icon: "focus"    },
   { to: "/stats",    labelKey: "nav.stats",    icon: "stats"    },
   { to: "/settings", labelKey: "nav.settings", icon: "settings" },
 ] as const;
@@ -28,7 +29,6 @@ const TAB_ITEMS = [
 function TabBarIcon({ icon }: { icon: string }) {
   if (icon === "today")    return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>;
   if (icon === "matrix")   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>;
-  if (icon === "focus")    return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>;
   if (icon === "stats")    return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>;
   if (icon === "settings") return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>;
   if (icon === "search")   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>;
@@ -64,6 +64,8 @@ export function Shell() {
   // Register ⌘K / Ctrl+K global shortcut
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // The focus overlay locks the app: no shortcuts reach it while it's open.
+      if (useFocusStore.getState().taskId) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
@@ -74,7 +76,6 @@ export function Shell() {
   }, []);
 
   const meta = topbarTitle(location.pathname, t);
-  const isFocus = location.pathname === "/focus";
 
   return (
     <>
@@ -91,17 +92,15 @@ export function Shell() {
         <div className="lumo-pulse" />
         {!isMobile && <Sidebar />}
         <main className="relative flex flex-1 flex-col min-w-0 min-h-0">
-          {!isFocus && (
-            <Topbar
-              title={meta.title}
-              subtitle={meta.sub}
-              onOpenSearch={openSearch}
-            />
-          )}
-          {!isFocus && <VerifyEmailBanner />}
+          <Topbar
+            title={meta.title}
+            subtitle={meta.sub}
+            onOpenSearch={openSearch}
+          />
+          <VerifyEmailBanner />
           <div
             className="relative flex-1 min-h-0 scroll-y"
-            style={{ paddingBottom: isMobile && !isFocus ? "calc(64px + env(safe-area-inset-bottom))" : 0 }}
+            style={{ paddingBottom: isMobile ? "calc(64px + env(safe-area-inset-bottom))" : 0 }}
           >
             {outlet}
           </div>
@@ -126,7 +125,7 @@ export function Shell() {
       </div>
 
       {/* Mobile bottom tab bar */}
-      {isMobile && !isFocus && (
+      {isMobile && (
         <nav
           aria-label={t("nav.tabbar")}
           style={{
@@ -168,6 +167,8 @@ export function Shell() {
       )}
 
       <FloatingPet />
+      {/* Focus mode: a full-screen overlay over everything above. */}
+      <FocusOverlay />
     </>
   );
 }
