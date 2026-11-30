@@ -34,12 +34,12 @@
 | Zone | Size | Notes |
 |------|------|-------|
 | Sidebar | 220px fixed width | Never collapses. Contains nav + brand + user footer. |
-| Topbar | 56px fixed height | Search, quick-add, user avatar. Hidden on Focus page. |
+| Topbar | 56px fixed height | Search, quick-add, user avatar. Covered by the Focus overlay. |
 | Content | Remaining viewport | Scrollable per-page. No inner max-width. |
-| Focus overlay | Full content area | `position: absolute; inset: 56px 0 0 0`. Hides sidebar entirely. |
+| Focus overlay | Whole window | `position: fixed; inset: 0` over sidebar and topbar; the app behind is `inert`. |
 
-### Focus Page Exception
-The Focus screen hides the topbar and covers the full canvas from `top: 0` to give the timer undivided visual attention.
+### Focus Overlay
+Focus is a full-screen modal overlay, not a page or a sidebar item. It opens from a task's Focus action, covers the whole window (sidebar and topbar included), locks the app behind it (`inert`, no shortcuts, Escape ignored) and closes only from Exit, which asks for confirmation once a session is under way.
 
 ---
 
@@ -291,8 +291,9 @@ never changed the layout and was removed.)
 - Quadrant boxes: equal flex weight in Classic; Q1 gets `flex: 2` in Hybrid.
 - Drag-and-drop indicator: 2px accent-primary dashed border on target quadrant.
 
-### Focus Page
-- Full viewport canvas (topbar hidden, sidebar hidden).
+### Focus Overlay
+- Whole-window overlay over the app (see Layout → Focus Overlay); header with the task and an Exit button.
+- Time's up offers "+5 min" next to Mark complete; the task's steps (subtasks) can be ticked off below the timer.
 - SVG progress ring centered, 240px diameter, 8px stroke.
 - Ring stroke: `--accent-primary`. Track: `--border-subtle`.
 - Timer in JetBrains Mono 64px below ring.

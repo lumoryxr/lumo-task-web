@@ -232,9 +232,9 @@ test.describe("Electron app", () => {
     await expect(page.getByText("Drop")).toBeVisible();
   });
 
-  test("NAV03 – Focus page loads with timer", async () => {
+  test("NAV03 – Focus is not a page: /focus lands on Today", async () => {
     await goto(page, "/focus");
-    await expect(page.getByText(/\d{1,2}:\d{2}/).first()).toBeVisible({ timeout: 8_000 });
+    await expect(page.getByRole("dialog", { name: "Focus" })).toHaveCount(0);
   });
 
   test("NAV04 – Settings page loads with General heading", async () => {
@@ -378,8 +378,21 @@ test.describe("Electron app", () => {
   // Focus
   // ─────────────────────────────────────────────────────────────────────────
 
-  test("FOCUS01 – focus page shows timer in MM:SS format", async () => {
-    await goto(page, "/focus");
+  test("FOCUS01 – starting focus on a task opens the full-screen timer", async () => {
+    const token = await page.evaluate(() => localStorage.getItem("lumo.token")) as string;
+    await page.evaluate(
+      async ({ port, token }: { port: number; token: string }) => {
+        await fetch(`http://127.0.0.1:${port}/v1/tasks`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ title: { en: `Focus me ${Date.now()}` }, quadrant: "Q1", today: true }),
+        });
+      },
+      { port: backendPort, token }
+    );
+    await goto(page, "/today");
+    await page.getByRole("button", { name: /start focus/i }).first().click();
+    await expect(page.getByRole("dialog", { name: "Focus" })).toBeVisible({ timeout: 8_000 });
     await expect(page.getByText(/\d{1,2}:\d{2}/).first()).toBeVisible({ timeout: 8_000 });
   });
 
@@ -387,18 +400,16 @@ test.describe("Electron app", () => {
     await expect(page.getByText("Do not disturb")).toBeVisible({ timeout: 5_000 });
   });
 
-  test("FOCUS03 – pause / resume or empty-state message renders", async () => {
-    await expect(
-      page.getByRole("button", { name: /pause|resume|mark complete/i })
-        .or(page.getByText("Nothing to focus on"))
-    ).toBeVisible({ timeout: 8_000 });
+  test("FOCUS03 – pause / resume renders", async () => {
+    await expect(page.getByRole("button", { name: /pause|resume/i })).toBeVisible({ timeout: 8_000 });
   });
 
-  test("FOCUS04 – 'Mark complete' button or empty state present", async () => {
-    await expect(
-      page.getByRole("button", { name: /mark complete/i })
-        .or(page.getByText("Nothing to focus on"))
-    ).toBeVisible({ timeout: 5_000 });
+  test("FOCUS04 – 'Mark complete' is present, and Exit leaves the overlay", async () => {
+    await expect(page.getByRole("button", { name: /mark complete/i })).toBeVisible({ timeout: 5_000 });
+    await page.getByRole("button", { name: "Exit" }).click();
+    const confirm = page.getByRole("alertdialog");
+    if (await confirm.isVisible().catch(() => false)) await confirm.getByRole("button", { name: "End session" }).click();
+    await expect(page.getByRole("dialog", { name: "Focus" })).toHaveCount(0);
   });
 
   // ─────────────────────────────────────────────────────────────────────────

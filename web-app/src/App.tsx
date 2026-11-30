@@ -13,9 +13,6 @@ const TodayPage = lazy(() =>
 const MatrixPage = lazy(() =>
   import("@/pages/MatrixPage").then((m) => ({ default: m.MatrixPage }))
 );
-const FocusPage = lazy(() =>
-  import("@/pages/FocusPage").then((m) => ({ default: m.FocusPage }))
-);
 const SettingsPage = lazy(() =>
   import("@/pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
 );
@@ -172,7 +169,8 @@ export default function App() {
         <Route index element={<Navigate to="/today" replace />} />
         <Route path="/today" element={<TodayPage />} />
         <Route path="/matrix" element={<MatrixPage />} />
-        <Route path="/focus" element={<FocusPage />} />
+        {/* Focus is a full-screen overlay opened from a task, not a page; old links land on Today. */}
+        <Route path="/focus" element={<Navigate to="/today" replace />} />
         <Route path="/habits" element={<HabitsPage />} />
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/projects/:id" element={<ProjectDetailPage />} />

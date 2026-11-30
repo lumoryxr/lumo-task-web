@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
 import { IconClose, IconCalendar, IconClock, IconArrowRight, IconCheck, IconChevronRight, IconEdit, IconNote, IconProject, IconRepeat } from "@/components/icons";
 import { TaskTitle } from "@/components/TaskTitle";
 import { useT, useLocaleString } from "@/i18n/useT";
@@ -19,6 +18,7 @@ import { clampProgress } from "@/lib/progress";
 import { fmtDuration, fmtScheduledStart, getDueLabel, getDueColor } from "@/lib/format";
 import { toast } from "@/store/useToastStore";
 import type { Person, Subtask, Task } from "@/types/task";
+import { useFocusStore } from "@/store/useFocusStore";
 
 const Q_COLOR: Record<string, string> = {
   Q1: "var(--q1-color)",
@@ -52,7 +52,6 @@ interface Props {
 export function TaskDetailModal({ task, onClose }: Props) {
   const t = useT();
   const ls = useLocaleString();
-  const navigate = useNavigate();
   const locale = useAppStore((s) => s.locale);
   const complete = useTasksStore((s) => s.complete);
   const addSubtask = useTasksStore((s) => s.addSubtask);
@@ -660,7 +659,7 @@ export function TaskDetailModal({ task, onClose }: Props) {
 
           <button
             className="btn btn-primary flex items-center gap-2"
-            onClick={() => { onClose(); navigate("/focus", { state: { taskId: task.id } }); }}
+            onClick={() => { onClose(); useFocusStore.getState().start(task.id); }}
           >
             {t("detail.start")}
             <IconArrowRight size={13} />

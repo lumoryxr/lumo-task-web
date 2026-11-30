@@ -23,6 +23,7 @@ import { derivePlanProjects, derivePlanTags, resolveActiveFilter, filterPlanTask
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { fmtDuration, toISODate } from "@/lib/format";
 import type { Locale, Task } from "@/types/task";
+import { useFocusStore } from "@/store/useFocusStore";
 
 function getPlanningDoneDate(): string | null {
   try {
@@ -65,7 +66,6 @@ interface ConvictionCardProps {
 }
 
 function ConvictionCard({ task, tasks, locale }: ConvictionCardProps) {
-  const navigate = useNavigate();
   const t = useT();
   const ls = useLocaleString();
   const isMobile = useIsMobile();
@@ -209,7 +209,7 @@ function ConvictionCard({ task, tasks, locale }: ConvictionCardProps) {
 
         {/* Actions */}
         <div className="flex items-center gap-2.5 mt-auto">
-          <button className="btn btn-primary btn-lg" onClick={() => navigate("/focus", { state: { taskId: task.id } })}>
+          <button className="btn btn-primary btn-lg" onClick={() => useFocusStore.getState().start(task.id)}>
             {t("today.start")} <IconArrowRight size={14} />
           </button>
         </div>

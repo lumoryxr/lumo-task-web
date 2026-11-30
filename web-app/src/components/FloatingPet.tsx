@@ -11,6 +11,7 @@ import { PetSvg } from "@/components/PetSvg";
 import { DogLevelUpModal } from "@/components/DogLevelUpModal";
 import { useDogStore } from "@/store/useDogStore";
 import { computeAllTimeStats } from "@/utils/stats";
+import { useFocusStore } from "@/store/useFocusStore";
 
 // ── Message pool ──────────────────────────────────────────────────────────────
 
@@ -112,6 +113,7 @@ function getMorningBriefKey(userId: string): string {
 }
 
 export function FloatingPet() {
+  const focusing = useFocusStore((st) => st.taskId !== null);
   const t = useT();
   const { pos, visible, activeMsg, mood, species, petName, setPos, setMsg, setMood } = usePetStore();
   const { chatOpen, toggleChat, loadConfig, configLoaded } = useAIStore();
@@ -270,7 +272,8 @@ export function FloatingPet() {
     ? hoverMsg
     : null;
 
-  if (!visible) return null;
+  // Hidden during a focus session: focus mode is "do not disturb".
+  if (!visible || focusing) return null;
 
   return (
     <>
