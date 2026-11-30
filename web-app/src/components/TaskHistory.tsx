@@ -11,7 +11,7 @@ import { useCoarsePointer } from "@/hooks/useCoarsePointer";
 import { TaskTitle } from "@/components/TaskTitle";
 import { IconCheck, IconChevronRight, IconClock, IconClose, IconProject, IconSearch, IconUndo } from "@/components/icons";
 import { fmtDuration } from "@/lib/format";
-import { CompletedEntryDetail } from "@/components/history/CompletedEntryDetail";
+import { HistoryTaskDetail } from "@/components/history/HistoryTaskDetail";
 import type { CompletedEntry, Locale } from "@/types/task";
 
 const Q_CHIP: Record<string, string> = {
@@ -384,7 +384,7 @@ function HistoryItem({ entry, isLast, projectName, locale }: {
         )}
       </div>
       {detailOpen && (
-        <CompletedEntryDetail entry={entry} onClose={() => setDetailOpen(false)} onReopen={() => reopen(entry.id)} />
+        <HistoryTaskDetail entry={entry} onClose={() => setDetailOpen(false)} onReopen={() => reopen(entry.id)} />
       )}
     </li>
   );

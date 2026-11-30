@@ -17,11 +17,12 @@ import { QuadrantPicker } from "@/components/taskForm/QuadrantPicker";
 import { DuePicker } from "@/components/taskForm/DuePicker";
 import { DurationStepper } from "@/components/taskForm/DurationStepper";
 import { RecurrencePicker } from "@/components/taskForm/RecurrencePicker";
+import { RiskLevelPicker, SuccessRateField } from "@/components/taskForm/AssessmentFields";
 import { DraftExitDialog } from "@/components/DraftExitDialog";
 import { useTaskDraftsStore, type EditDraftFields } from "@/store/useTaskDraftsStore";
 import { ProjectSelect } from "@/components/ProjectSelect";
 import { toISODate } from "@/lib/format";
-import type { Quadrant, Task, TaskRecurrence } from "@/types/task";
+import type { Quadrant, Task, TaskRecurrence, TaskRiskLevel } from "@/types/task";
 
 interface Props {
   task: Task;
@@ -66,6 +67,8 @@ export function TaskEditModal({ task, onClose }: Props) {
     progress: clampProgress(task.progress),
     sectionId: task.section_id ?? null,
     stageId: task.stage_id ?? null,
+    successRate: typeof task.success_rate === "number" ? task.success_rate : null,
+    riskLevel: task.risk_level ?? null,
   };
   const baseKey = JSON.stringify(base);
   const saveEditDraft = useTaskDraftsStore((s) => s.saveEditDraft);
@@ -95,6 +98,8 @@ export function TaskEditModal({ task, onClose }: Props) {
   const projectSections = projects.find((p) => p.id === projectId)?.sections ?? [];
   const effectiveSectionId = projectSections.some((s) => s.id === sectionId) ? sectionId : null;
   const [stageId, setStageId] = useState<string | null>(start.stageId);
+  const [successRate, setSuccessRate] = useState<number | null>(start.successRate ?? null);
+  const [riskLevel, setRiskLevel] = useState<TaskRiskLevel | null>(start.riskLevel ?? null);
   const projectStages = projects.find((p) => p.id === projectId)?.stages ?? [];
   const effectiveStageId = projectStages.some((s) => s.id === stageId) ? stageId : null;
   const [busy, setBusy] = useState(false);
@@ -103,7 +108,7 @@ export function TaskEditModal({ task, onClose }: Props) {
 
   const snapshot: EditDraftFields = {
     title, desc, quadrant, duration, dueDate, scheduledStart, recurrence,
-    assigneeIds, tags, projectId, progress, sectionId, stageId,
+    assigneeIds, tags, projectId, progress, sectionId, stageId, successRate, riskLevel,
   };
   const snapshotKey = JSON.stringify(snapshot);
   const dirty = snapshotKey !== baseKey;
@@ -158,6 +163,8 @@ export function TaskEditModal({ task, onClose }: Props) {
     setProgress(base.progress);
     setSectionId(base.sectionId);
     setStageId(base.stageId);
+    setSuccessRate(base.successRate);
+    setRiskLevel(base.riskLevel);
     forgetDraft();
     setRestored(null);
   }
@@ -199,6 +206,8 @@ export function TaskEditModal({ task, onClose }: Props) {
         project_id: projectId,
         section_id: effectiveSectionId,
         stage_id: effectiveStageId,
+        success_rate: successRate,
+        risk_level: riskLevel,
         // Completion is adjusted from the task view, not here.
       });
       forgetDraft();
@@ -300,6 +309,11 @@ export function TaskEditModal({ task, onClose }: Props) {
           {people.length > 0 && (
             <AssigneePicker people={people} value={assigneeIds} onChange={setAssigneeIds} />
           )}
+
+          {/* ── Assessment: 成功率 + 风险等级 (both optional) ── */}
+          <FormGroupTitle>{t("edit.group.assessment")}</FormGroupTitle>
+          <SuccessRateField value={successRate} onChange={setSuccessRate} />
+          <RiskLevelPicker value={riskLevel} onChange={setRiskLevel} />
 
           {/* ── Schedule ── */}
           <FormGroupTitle>{t("edit.group.schedule")}</FormGroupTitle>

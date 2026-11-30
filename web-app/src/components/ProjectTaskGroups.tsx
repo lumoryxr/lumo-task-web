@@ -1,9 +1,12 @@
 import { useState, type DragEvent, type KeyboardEvent } from "react";
 import { MAX_SECTIONS_PER_PROJECT } from "@lumo/contracts";
-import { useT } from "@/i18n/useT";
+import { useLocaleString, useT } from "@/i18n/useT";
 import { useProjectsStore } from "@/store/useProjectsStore";
 import { useTasksStore } from "@/store/useTasksStore";
 import { TaskRow } from "@/components/TaskRow";
+import { TaskSortMenu } from "@/components/TaskSortMenu";
+import { sortTasks } from "@/lib/taskSort";
+import { readSort, sortScope, useTaskSortStore } from "@/store/useTaskSortStore";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { IconChevronRight, IconGrip, IconMore, IconPlus } from "@/components/icons";
 import { DND_MIME } from "@/lib/taskDnd";
@@ -34,9 +37,14 @@ function newSectionId(): string {
  */
 export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGroupsProps) {
   const t = useT();
+  const ls = useLocaleString();
   const updateProject = useProjectsStore((s) => s.update);
   const updateTask = useTasksStore((s) => s.update);
   const sections = project.sections ?? [];
+  // Each group's own sort (manual unless the user picked one).
+  const sorts = useTaskSortStore((s) => s.sorts);
+  const setSortKey = useTaskSortStore((s) => s.setKey);
+  const setSortDir = useTaskSortStore((s) => s.setDir);
 
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [menuFor, setMenuFor] = useState<string | null>(null);
@@ -112,9 +120,21 @@ export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGrou
     }
   }
 
-  const taskList = (list: Task[]) => (
+  /** The sort that applies to one group (null = Ungrouped, or the plain list). */
+  const sortOf = (sectionId: string | null) => readSort(sorts, sortScope(project.id, sectionId));
+
+  const sortMenu = (sectionId: string | null, groupName: string) => (
+    <TaskSortMenu
+      groupName={groupName}
+      sort={sortOf(sectionId)}
+      onKey={(key) => setSortKey(sortScope(project.id, sectionId), key)}
+      onDir={(dir) => setSortDir(sortScope(project.id, sectionId), dir)}
+    />
+  );
+
+  const taskList = (list: Task[], sectionId: string | null) => (
     <div className="flex flex-col gap-1.5">
-      {list.map((task) => (
+      {sortTasks(list, sortOf(sectionId), (tk) => ls(tk.title)).map((task) => (
         <TaskRow key={task.id} task={task} compact draggable />
       ))}
     </div>
@@ -149,7 +169,8 @@ export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGrou
   if (sections.length === 0) {
     return (
       <div className="flex flex-col gap-2.5">
-        {tasks.length > 0 && taskList(tasks)}
+        {tasks.length > 1 && <div className="flex justify-end -mb-1">{sortMenu(null, project.name)}</div>}
+        {tasks.length > 0 && taskList(tasks, null)}
         <div>{newGroupControl}</div>
       </div>
     );
@@ -166,8 +187,9 @@ export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGrou
           onToggle={() => toggle("__ungrouped")}
           onDropTask={(id) => moveTaskTo(id, null)}
           muted
+          actions={ungrouped.length > 1 ? sortMenu(null, t("project.groups.ungrouped")) : undefined}
         >
-          {taskList(ungrouped)}
+          {taskList(ungrouped, null)}
         </TaskGroup>
       )}
 
@@ -212,6 +234,7 @@ export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGrou
             }
             actions={
               <>
+                {list.length > 1 && sortMenu(section.id, section.name)}
                 <button
                   type="button"
                   onClick={() => onAddTask(section.id)}
@@ -264,7 +287,7 @@ export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGrou
             }
           >
             {list.length > 0 ? (
-              taskList(list)
+              taskList(list, section.id)
             ) : (
               <p className="text-[12px] text-text-faint px-1 py-1.5">{t("project.groups.empty")}</p>
             )}

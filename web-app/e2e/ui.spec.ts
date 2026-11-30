@@ -1903,7 +1903,7 @@ async function mockHistoryDetail(page: Page) {
     },
   ];
   const task = {
-    ...MOCK_TASKS[0], id: "t9", title: { en: "Ship the Q4 report" }, completed: true,
+    ...MOCK_TASKS[0], id: "t9", title: { en: "Ship the Q4 report" }, completed: true, success_rate: 70, risk_level: "medium",
     desc: { en: "The quarterly summary for the board meeting on Friday." },
     next_step: { en: "Send to the finance team" }, due: now.toISOString().slice(0, 10),
     progress_log: [
@@ -1918,7 +1918,7 @@ async function mockHistoryDetail(page: Page) {
   });
 }
 
-test("TC93 – a completed task on Today opens its history details", async ({ page }) => {
+test("TC93 – a completed task on Today opens in the normal task view, read-only", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockAPIWithData(page);
   await mockHistoryDetail(page);
@@ -1926,9 +1926,72 @@ test("TC93 – a completed task on Today opens its history details", async ({ pa
   await page.getByRole("button", { name: "Ship the Q4 report" }).click();
   const detail = page.getByRole("dialog", { name: "Ship the Q4 report" });
   await expect(detail).toBeVisible({ timeout: 8_000 });
-  await expect(detail.getByText("Proofread")).toBeVisible();
+  // The same view as any task: description, assessment, steps, progress updates.
   await expect(detail.getByText("The quarterly summary for the board meeting on Friday.")).toBeVisible();
+  await expect(detail.getByRole("region", { name: "Assessment" })).toContainText("70%");
+  await expect(detail.getByText("Proofread")).toBeVisible();
   await expect(detail.getByText("Summary drafted, waiting on final numbers")).toBeVisible();
-  await detail.getByRole("button", { name: "Close" }).click();
+  // Read-only: no editing from here — reopen first.
+  await expect(detail.getByRole("status")).toContainText("Read only");
+  for (const name of ["Edit", "Mark complete", "Start focus", "Adjust"]) {
+    await expect(detail.getByRole("button", { name, exact: true })).toHaveCount(0);
+  }
+  await expect(detail.getByRole("button", { name: /Reopen/ })).toBeVisible();
+  await detail.getByRole("button", { name: "Done", exact: true }).click();
   await expect(detail).toHaveCount(0);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TC94  Success rate / risk level stand out; project groups sort by them
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("TC94 – project tasks show success rate and risk, and a group sorts by success rate", async ({ page }) => {
+  await skipOnboardingAndSignIn(page);
+  await mockAPIWithData(page);
+  const base = {
+    ...MOCK_TASKS[0], desc: null, week_focus: false, due: null, next_step: null, reason: null, ai_suggest: null,
+    not_now: [], recurrence: "none", subtasks: [], tags: [], scheduled_start: null, progress: 0, progress_log: [],
+    stage_id: null, project_id: "prj_x", section_id: "sec_a", completed: false, today: false,
+    created_at: "2026-11-01T00:00:00.000Z", updated_at: "2026-11-01T00:00:00.000Z",
+  };
+  const tasks = [
+    { ...base, id: "ta", title: { en: "Pilot rollout" }, success_rate: 35, risk_level: "high", progress: 20 },
+    { ...base, id: "tb", title: { en: "Billing migration" }, success_rate: 85, risk_level: "low", progress: 60 },
+    { ...base, id: "tc", title: { en: "Customer interviews" }, success_rate: null, risk_level: null, progress: 90 },
+  ];
+  const project = {
+    id: "prj_x", name: "Expansion", category: null, color: "green", emoji: null, goals: [], content: null,
+    status: "active", pinned: false, stages: [], sections: [{ id: "sec_a", name: "Now" }],
+    createdAt: "2026-06-30T00:00:00.000Z", updatedAt: "2026-06-30T00:00:00.000Z",
+  };
+  await page.route("**/v1/**", (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (req.method() === "GET" && url.pathname.endsWith("/v1/tasks")) return json({ items: tasks, nextCursor: null });
+    if (req.method() === "GET" && url.pathname.endsWith("/v1/projects")) return json({ items: [project], nextCursor: null });
+    if (req.method() === "GET" && url.pathname.endsWith("/v1/projects/prj_x")) return json(project);
+    return route.fallback();
+  });
+
+  await page.goto("/#/projects/prj_x");
+  const group = page.getByRole("region", { name: "Now" });
+  await expect(group.getByText("Pilot rollout")).toBeVisible({ timeout: 10_000 });
+  await expect(group.getByTestId("badge-risk").first()).toHaveText("High risk");
+  await expect(group.getByTestId("badge-success-rate").first()).toHaveText("35% success");
+
+  const order = () => group.getByText(/^(Pilot rollout|Billing migration|Customer interviews)$/).allTextContents();
+  await expect.poll(order).toEqual(["Pilot rollout", "Billing migration", "Customer interviews"]);
+
+  await group.getByRole("button", { name: "Sort tasks in Now" }).click();
+  await page.getByRole("menuitemradio", { name: "Success rate" }).click();
+  await expect.poll(order).toEqual(["Billing migration", "Pilot rollout", "Customer interviews"]);
+
+  await group.getByRole("button", { name: "Sort tasks in Now" }).click();
+  await page.getByRole("menuitemradio", { name: "Completion" }).click();
+  await expect.poll(order).toEqual(["Customer interviews", "Billing migration", "Pilot rollout"]);
+
+  // The choice is remembered.
+  await page.reload();
+  await expect.poll(order, { timeout: 10_000 }).toEqual(["Customer interviews", "Billing migration", "Pilot rollout"]);
 });

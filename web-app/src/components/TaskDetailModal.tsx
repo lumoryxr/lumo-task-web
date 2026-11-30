@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { IconClose, IconCalendar, IconClock, IconArrowRight, IconCheck, IconChevronRight, IconEdit, IconNote, IconProject, IconRepeat } from "@/components/icons";
+import { IconClose, IconCalendar, IconClock, IconArrowRight, IconCheck, IconChevronRight, IconEdit, IconNote, IconProject, IconRepeat, IconUndo } from "@/components/icons";
 import { TaskTitle } from "@/components/TaskTitle";
+import { AssessmentPanel } from "@/components/TaskAssessment";
 import { useT, useLocaleString } from "@/i18n/useT";
 import { useModalA11y } from "@/hooks/useModalA11y";
 import { useAppStore } from "@/store/useAppStore";
@@ -44,12 +45,30 @@ const Q_LABEL_ZH: Record<string, string> = {
   unclassified: "未分类",
 };
 
+/**
+ * Opening a task from history (a completed task): the same view, read-only.
+ * Nothing can be changed here — the way to edit is to reopen the task.
+ */
+export interface TaskHistoryView {
+  /** ISO time the task was completed. */
+  completedAt?: string;
+  /** Minutes actually spent, as recorded at completion. */
+  spent?: number;
+  /** Offered only where the list allows reopening; the view closes after it. */
+  onReopen?: () => Promise<void>;
+  /** A line under the banner, e.g. "loading…" or "the original task is gone". */
+  notice?: string;
+}
+
 interface Props {
   task: Task;
   onClose: () => void;
+  /** Set when viewing a completed task from a history list → read-only. */
+  history?: TaskHistoryView;
 }
 
-export function TaskDetailModal({ task, onClose }: Props) {
+export function TaskDetailModal({ task, onClose, history }: Props) {
+  const readOnly = history !== undefined;
   const t = useT();
   const ls = useLocaleString();
   const locale = useAppStore((s) => s.locale);
@@ -72,6 +91,7 @@ export function TaskDetailModal({ task, onClose }: Props) {
   const [pendingSubtaskRemove, setPendingSubtaskRemove] = useState<Subtask | null>(null);
   const [progressOpen, setProgressOpen] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
+  const [reopening, setReopening] = useState(false);
   // Deactivated while a nested modal/confirm is open so only one focus-trap runs.
   const dialogRef = useModalA11y<HTMLDivElement>(onClose, !editOpen && pendingSubtaskRemove === null && !progressOpen);
 
@@ -140,6 +160,29 @@ export function TaskDetailModal({ task, onClose }: Props) {
     }
   }
 
+  async function handleReopen() {
+    if (!history?.onReopen || reopening) return;
+    setReopening(true);
+    try {
+      await history.onReopen();
+      onClose();
+    } catch {
+      // The store already surfaced the error; stay on the task.
+    } finally {
+      setReopening(false);
+    }
+  }
+
+  const spent = history?.spent ?? 0;
+  const completedAtLabel = history?.completedAt
+    ? new Date(history.completedAt).toLocaleString(locale === "zh" ? "zh-CN" : "en-US", {
+        weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+      })
+    : null;
+  const notesNewestFirst = [...progressLog].sort((a, b) =>
+    a.date === b.date ? b.created_at.localeCompare(a.created_at) : b.date.localeCompare(a.date),
+  );
+
   async function handleComplete() {
     await complete(task.id);
     onClose();
@@ -185,12 +228,14 @@ export function TaskDetailModal({ task, onClose }: Props) {
   return createPortal(
     <div
       onClick={onClose}
-      className="task-dialog-backdrop fade-in z-[200]"
+      // From history it opens over the History drawer, so it sits one layer up.
+      className={`task-dialog-backdrop fade-in ${readOnly ? "z-[260]" : "z-[200]"}`}
       style={{ background: "rgba(8,11,10,0.6)", backdropFilter: "blur(6px)" }}
     >
       <div
         role="dialog"
         aria-modal="true"
+        aria-label={ls(liveTask.title)}
         ref={dialogRef}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
@@ -225,6 +270,7 @@ export function TaskDetailModal({ task, onClose }: Props) {
               <TaskTitle text={ls(liveTask.title)} />
             </h2>
           </div>
+          {!readOnly && (
           <button
             type="button"
             onClick={() => setEditOpen(true)}
@@ -235,6 +281,7 @@ export function TaskDetailModal({ task, onClose }: Props) {
             <IconEdit size={12} />
             <span className="hidden sm:inline">{t("detail.edit")}</span>
           </button>
+          )}
           <button
             onClick={onClose}
             className="flex-shrink-0 flex items-center justify-center w-7 h-7 rounded-lg text-text-muted border border-border-default bg-transparent hover:bg-subtle hover:text-text-primary transition-colors mt-0.5"
@@ -247,12 +294,41 @@ export function TaskDetailModal({ task, onClose }: Props) {
         {/* Body — the only part that scrolls */}
         <div className="task-dialog__body">
 
+        {/* From history: completed, read-only — reopen to change anything */}
+        {readOnly && (
+          <div
+            role="status"
+            className="mx-5 mb-4 flex items-start gap-2.5 rounded-xl px-3.5 py-2.5"
+            style={{ background: "var(--accent-fog)", boxShadow: "inset 0 0 0 1px var(--accent-edge)" }}
+          >
+            <span
+              aria-hidden="true"
+              className="mt-px flex-shrink-0 flex items-center justify-center w-5 h-5 rounded-full"
+              style={{ background: "var(--accent-primary)", color: "var(--text-inverse)" }}
+            >
+              <IconCheck size={11} strokeWidth={3} />
+            </span>
+            <div className="min-w-0 text-[12.5px] leading-relaxed">
+              {completedAtLabel && (
+                <div className="font-semibold text-text-primary">
+                  {t("history.detail.completedAt").replace("{when}", completedAtLabel)}
+                </div>
+              )}
+              <div className="text-text-secondary">{t("history.readonly")}</div>
+              {history?.notice && <div className="mt-1 text-text-muted" aria-live="polite">{history.notice}</div>}
+            </div>
+          </div>
+        )}
+
         {/* Description */}
         {liveTask.desc && ls(liveTask.desc).trim() && (
           <p className="mx-5 mb-4 mt-0 whitespace-pre-wrap break-words text-[13px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
             {ls(liveTask.desc)}
           </p>
         )}
+
+        {/* Assessment (成功率 / 风险等级) — spotlighted when set */}
+        <AssessmentPanel task={liveTask} className="mx-5 mb-4" />
 
         {/* Properties — label / value pairs, two columns where there is room */}
         <div className="px-5 pb-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
@@ -276,11 +352,18 @@ export function TaskDetailModal({ task, onClose }: Props) {
           )}
 
           {/* Duration */}
-          <MetaRow
-            icon={<IconClock size={13} />}
-            label={t("detail.estimate")}
-            value={fmtDuration(liveTask.duration, locale)}
-          />
+          {(!readOnly || liveTask.duration > 0) && (
+            <MetaRow
+              icon={<IconClock size={13} />}
+              label={t("detail.estimate")}
+              value={fmtDuration(liveTask.duration, locale)}
+            />
+          )}
+
+          {/* Time actually spent (history) */}
+          {readOnly && spent > 0 && (
+            <MetaRow icon={<IconClock size={13} />} label={t("history.detail.spent")} value={fmtDuration(spent, locale)} />
+          )}
 
           {/* Repeat */}
           {liveTask.recurrence && liveTask.recurrence !== "none" && (
@@ -391,7 +474,7 @@ export function TaskDetailModal({ task, onClose }: Props) {
               <StageTrack
                 stages={projectStages}
                 currentId={currentStageId}
-                onSelect={commitStage}
+                onSelect={readOnly ? undefined : commitStage}
                 busy={stageSaving}
               />
             </div>
@@ -403,6 +486,7 @@ export function TaskDetailModal({ task, onClose }: Props) {
             <div className="flex-1 min-w-0">
               {!adjusting && <TaskProgressBar value={progressDraft} size="md" />}
             </div>
+            {!readOnly && (
             <button
               type="button"
               onClick={() => setAdjusting((v) => !v)}
@@ -412,8 +496,9 @@ export function TaskDetailModal({ task, onClose }: Props) {
             >
               {adjusting ? t("progress.adjustDone") : t("progress.adjust")}
             </button>
+            )}
           </div>
-          {adjusting && (
+          {adjusting && !readOnly && (
             <div className="mt-3">
               <TaskProgressEditor
                 value={progressDraft}
@@ -426,7 +511,30 @@ export function TaskDetailModal({ task, onClose }: Props) {
           )}
         </section>
 
-        {/* Progress updates (进展记录): one line here; the full log is its own panel */}
+        {/* Progress updates (进展记录). Read-only: listed in full here.
+            Otherwise: one line here; the full log is its own panel. */}
+        {readOnly ? (
+          notesNewestFirst.length > 0 && (
+            <section className="mx-5 mb-5">
+              <div className="flex items-center gap-2 mb-2 text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-faint)" }}>
+                {t("progressLog.title")}
+                <span className="font-normal normal-case tracking-normal tabular-nums">{notesNewestFirst.length}</span>
+              </div>
+              <ol
+                aria-label={t("progressLog.title")}
+                className="m-0 ml-1 p-0 list-none flex flex-col gap-2 border-l pl-3"
+                style={{ borderColor: "var(--accent-edge)" }}
+              >
+                {notesNewestFirst.map((n) => (
+                  <li key={n.id} className="text-[12.5px] leading-relaxed">
+                    <span className="block text-[11px] font-medium text-text-faint tabular-nums">{n.date.slice(5).replace("-", "/")}</span>
+                    <span className="text-text-secondary whitespace-pre-wrap break-words">{n.text}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )
+        ) : (
         <button
           type="button"
           onClick={() => setProgressOpen(true)}
@@ -449,8 +557,24 @@ export function TaskDetailModal({ task, onClose }: Props) {
             <IconChevronRight size={12} />
           </span>
         </button>
+        )}
 
-        {/* Subtasks */}
+        {/* Subtasks (read-only: listed as they are, only when there are any) */}
+        {readOnly ? (
+          subtasks.length > 0 && (
+            <div className="mx-5 mb-4">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em]" style={{ color: "var(--text-faint)" }}>
+                {t("detail.subtasks")}
+                <span className="ml-1.5 font-normal" style={{ color: "var(--text-muted)" }}>{subtasksDone}/{subtasks.length}</span>
+              </div>
+              <ul aria-label={t("detail.subtasks")} className="m-0 p-0 list-none flex flex-col">
+                {subtasks.map((sub) => (
+                  <ReadOnlySubtask key={sub.id} subtask={sub} assignee={sub.assignee_id ? byId(sub.assignee_id) : undefined} />
+                ))}
+              </ul>
+            </div>
+          )
+        ) : (
         <div className="mx-5 mb-4">
             {/* Header */}
             <div className="flex items-center justify-between mb-2">
@@ -625,6 +749,7 @@ export function TaskDetailModal({ task, onClose }: Props) {
               )}
             </div>
           </div>
+        )}
 
         {/* Next step */}
         {liveTask.next_step && (
@@ -647,6 +772,27 @@ export function TaskDetailModal({ task, onClose }: Props) {
 
         {/* Footer actions — always in view; the main action sits on the right */}
         <footer className="flex items-center gap-2 px-5 py-3 border-t border-border-faint">
+          {readOnly ? (
+            <>
+              {history?.onReopen && (
+                <button
+                  type="button"
+                  className="btn btn-secondary flex items-center gap-1.5"
+                  onClick={handleReopen}
+                  disabled={reopening}
+                  aria-busy={reopening}
+                >
+                  <IconUndo size={12} />
+                  {t("today.reopen")}
+                </button>
+              )}
+              <div style={{ flex: 1 }} />
+              <button type="button" className="btn btn-primary" onClick={onClose}>
+                {t("history.detail.done")}
+              </button>
+            </>
+          ) : (
+          <>
           <button
             className="btn btn-secondary flex items-center gap-1.5"
             onClick={handleComplete}
@@ -664,6 +810,8 @@ export function TaskDetailModal({ task, onClose }: Props) {
             {t("detail.start")}
             <IconArrowRight size={13} />
           </button>
+          </>
+          )}
         </footer>
       </div>
       {progressOpen && <TaskProgressDrawer task={liveTask} onClose={() => setProgressOpen(false)} />}
@@ -695,6 +843,39 @@ function MetaRow({ icon, label, value, valueColor }: { icon: React.ReactNode; la
       <span className="text-[11px] font-medium" style={{ color: "var(--text-faint)", minWidth: 40 }}>{label}</span>
       <span className="text-[12px] font-medium" style={{ color: valueColor ?? "var(--text-secondary)" }}>{value}</span>
     </div>
+  );
+}
+
+/** A step as it stands, without controls (viewing a completed task). */
+function ReadOnlySubtask({ subtask, assignee }: { subtask: Subtask; assignee: Person | undefined }) {
+  return (
+    <li data-done={subtask.completed ? "true" : "false"} className="flex items-center gap-2 py-1.5">
+      <span
+        aria-hidden="true"
+        className="flex-shrink-0 flex items-center justify-center w-[16px] h-[16px] rounded-full border-[1.5px]"
+        style={{
+          borderColor: subtask.completed ? "var(--accent-primary)" : "var(--border-strong)",
+          background: subtask.completed ? "var(--accent-fog)" : "transparent",
+        }}
+      >
+        {subtask.completed && <IconCheck size={9} strokeWidth={2.5} style={{ color: "var(--accent-primary)" }} />}
+      </span>
+      <span
+        className="flex-1 min-w-0 text-[13px] leading-snug"
+        style={{
+          color: subtask.completed ? "var(--text-faint)" : "var(--text-secondary)",
+          textDecoration: subtask.completed ? "line-through" : "none",
+        }}
+      >
+        {subtask.title}
+      </span>
+      {assignee && (
+        <span className="flex-shrink-0 inline-flex items-center gap-1 text-[11px] text-text-muted">
+          <PersonAvatar person={assignee} size={16} />
+          {assignee.name}
+        </span>
+      )}
+    </li>
   );
 }
 

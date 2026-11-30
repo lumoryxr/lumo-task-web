@@ -7,7 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- feat(tasks): **success rate (成功率) and risk level (风险等级) on tasks, highlighted wherever they are set.**
+  - **Contract first:**
+    - `success_rate` (whole number 0–100) and `risk_level` (`low` | `medium` | `high`) are added to the task create/update bodies and to `TaskWireSchema`. Both are optional and nullable.
+    - New exports `RISK_LEVELS` and `TaskRiskLevelSchema`.
+    - OpenAPI regenerated.
+  - **Backend:**
+    - `tasks.success_rate` and `tasks.risk_level` columns are added (an additive migration; existing tasks stay unset).
+    - Create, PATCH and the wire mapping handle both fields; PATCH leaves them alone unless they are sent, and `null` clears them.
+    - Sync carries both, and rejects out-of-range values with 400 INVALID_ROW.
+  - **Web:**
+    - Edit form: a new "Assessment" group with a success-rate input plus presets, and a low/medium/high risk picker.
+    - Task rows and cards: coloured pills (green, amber, red) beside the title.
+    - Task view: a spotlight panel with the rate as a big number with a meter and a verdict, and the risk as a three-step gauge.
+    - The request-body guard now covers both fields.
+- feat(projects): **sort the tasks inside each project group.**
+  - Options: manual order, task name, success rate, completion, due date or risk level, ascending or descending.
+  - Tasks without a value always go last, and ties keep the manual order.
+  - The choice is per group, remembered in this browser (`useTaskSortStore`), and shown on the group header while active.
+  - A project without groups can sort its plain list.
+  - Dragging a task between groups still works.
+
 ### Changed
+- feat(history): **a completed task opens in the same task view used everywhere else, read-only.**
+  - `TaskDetailModal` takes a `history` prop: completion time and time spent, a "read only — reopen to make changes" banner, and no edit, complete, focus, progress, stage or step controls.
+  - Reopen is the way to edit; otherwise Done closes the view.
+  - `HistoryTaskDetail` shows the view at once from the entry's record, then fills it from the task. The steps are kept as they were at completion.
+  - `CompletedEntryDetail` is removed.
+  - The task view dialog is now named by the task title.
+  - E2E TC93 is updated, and TC94 (assessment pills and per-group sorting) is added.
 - feat(history): **every history list now opens a completed task's details on click**. This covers the Today "Completed today" timeline, the History drawer and the Evening Review results.
   - **What the detail dialog shows:**
     - what was recorded when the task was closed: completion time, time spent, quadrant, project, tags, and the steps (subtasks) with their owners as they were;

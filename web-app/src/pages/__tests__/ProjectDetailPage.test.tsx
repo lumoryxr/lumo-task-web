@@ -49,7 +49,10 @@ vi.mock("@/store/useAuthStore", () => ({
   useAuthStore: (sel: any) => sel({ user: { name: "Jalen" } }),
 }));
 
-vi.mock("@/i18n/useT", () => ({ useT: () => (key: string) => key }));
+vi.mock("@/i18n/useT", () => ({
+  useT: () => (key: string) => key,
+  useLocaleString: () => (s: { en?: string } | string | undefined) => (typeof s === "string" ? s : s?.en ?? ""),
+}));
 
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual("react-router-dom");

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Spinner } from "@/components/Spinner";
 import { createPortal } from "react-dom";
 import { useT, useLocaleString } from "@/i18n/useT";
-import { CompletedEntryDetail } from "@/components/history/CompletedEntryDetail";
+import { HistoryTaskDetail } from "@/components/history/HistoryTaskDetail";
 import { TaskTitle } from "@/components/TaskTitle";
 import { useModalA11y } from "@/hooks/useModalA11y";
 import { useTasksStore } from "@/store/useTasksStore";
@@ -157,7 +157,7 @@ function ResultsStep({ completed, allTodayDone, totalFocusMin, totalPomos, stagn
         </div>
       )}
 
-      {openEntry && <CompletedEntryDetail entry={openEntry} onClose={() => setOpenEntry(null)} />}
+      {openEntry && <HistoryTaskDetail entry={openEntry} onClose={() => setOpenEntry(null)} />}
 
       {/* Q2 stagnation nudge (#187) — gentle, not nagging */}
       {stagnantQ2Count >= 2 && (

@@ -7,6 +7,8 @@ import {
   TaskCompleteResponseSchema,
   primaryAssigneeId,
   MAX_PROGRESS_NOTES,
+  RISK_LEVELS,
+  TaskRiskLevelSchema,
   MAX_PROGRESS_NOTE_LENGTH,
   TaskProgressNoteCreateBodySchema,
   TaskProgressNoteUpdateBodySchema,
@@ -38,6 +40,8 @@ const wireTask = {
   progress: 40,
   section_id: null,
   stage_id: null,
+  success_rate: null,
+  risk_level: null,
   created_at: "2026-06-20T10:00:00.000Z",
   updated_at: "2026-06-20T10:00:00.000Z",
 };
@@ -307,5 +311,55 @@ describe("progress log (dated progress notes)", () => {
     assert.deepEqual(TaskWireSchema.parse({ ...wireTask, progress_log: [note] }).progress_log, [note]);
     const { progress_log: _omit, ...old } = { ...wireTask, progress_log: [] };
     assert.deepEqual(TaskWireSchema.parse(old).progress_log, []);
+  });
+});
+
+describe("success rate and risk level (成功率 / 风险等级)", () => {
+  test("the wire task carries a nullable success_rate and risk_level", () => {
+    const parsed = TaskWireSchema.parse(wireTask);
+    assert.equal(parsed.success_rate, null);
+    assert.equal(parsed.risk_level, null);
+    const set = TaskWireSchema.parse({ ...wireTask, success_rate: 70, risk_level: "high" });
+    assert.equal(set.success_rate, 70);
+    assert.equal(set.risk_level, "high");
+    const { success_rate: _s, ...noRate } = wireTask;
+    assert.throws(() => TaskWireSchema.parse(noRate));
+    const { risk_level: _r, ...noRisk } = wireTask;
+    assert.throws(() => TaskWireSchema.parse(noRisk));
+  });
+
+  test("risk levels are low, medium and high, in that order", () => {
+    assert.deepEqual([...RISK_LEVELS], ["low", "medium", "high"]);
+    assert.equal(TaskRiskLevelSchema.safeParse("critical").success, false);
+  });
+
+  test("a created task leaves both unset by default", () => {
+    const body = TaskCreateBodySchema.parse({ title: { en: "x" } });
+    assert.equal(body.success_rate, undefined);
+    assert.equal(body.risk_level, undefined);
+  });
+
+  test("create accepts a whole-number success rate 0..100 and rejects anything else", () => {
+    assert.equal(TaskCreateBodySchema.parse({ title: { en: "x" }, success_rate: 0 }).success_rate, 0);
+    assert.equal(TaskCreateBodySchema.parse({ title: { en: "x" }, success_rate: 100 }).success_rate, 100);
+    assert.equal(TaskCreateBodySchema.parse({ title: { en: "x" }, success_rate: null }).success_rate, null);
+    for (const bad of [-1, 101, 55.5, "80"]) {
+      assert.equal(TaskCreateBodySchema.safeParse({ title: { en: "x" }, success_rate: bad }).success, false, String(bad));
+    }
+  });
+
+  test("create accepts a known risk level or null and rejects an unknown one", () => {
+    assert.equal(TaskCreateBodySchema.parse({ title: { en: "x" }, risk_level: "medium" }).risk_level, "medium");
+    assert.equal(TaskCreateBodySchema.parse({ title: { en: "x" }, risk_level: null }).risk_level, null);
+    assert.equal(TaskCreateBodySchema.safeParse({ title: { en: "x" }, risk_level: "HIGH" }).success, false);
+  });
+
+  test("a patch can set or clear either, and omitting them leaves them alone", () => {
+    assert.deepEqual(TaskUpdateBodySchema.parse({ success_rate: 40 }), { success_rate: 40 });
+    assert.deepEqual(TaskUpdateBodySchema.parse({ success_rate: null, risk_level: null }), { success_rate: null, risk_level: null });
+    assert.deepEqual(TaskUpdateBodySchema.parse({ risk_level: "low" }), { risk_level: "low" });
+    const other = TaskUpdateBodySchema.parse({ today: true });
+    assert.equal("success_rate" in other, false);
+    assert.equal("risk_level" in other, false);
   });
 });

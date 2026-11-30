@@ -39,8 +39,8 @@ vi.mock("@/lib/format", () => ({
   fmtDuration: (mins: number, _locale: string) => `${mins}m`,
 }));
 
-vi.mock("@/components/history/CompletedEntryDetail", () => ({
-  CompletedEntryDetail: ({ entry, onReopen }: { entry: { title: { en: string } }; onReopen?: unknown }) => (
+vi.mock("@/components/history/HistoryTaskDetail", () => ({
+  HistoryTaskDetail: ({ entry, onReopen }: { entry: { title: { en: string } }; onReopen?: unknown }) => (
     <div role="dialog" aria-label={`detail:${entry.title.en}`} data-can-reopen={onReopen ? "yes" : "no"} />
   ),
 }));

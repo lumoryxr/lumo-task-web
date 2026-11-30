@@ -9,6 +9,8 @@ import {
   TaskProgressNoteCreateBodySchema,
   TaskProgressNoteUpdateBodySchema,
   MAX_PROGRESS_NOTES,
+  RISK_LEVELS,
+  type TaskRiskLevel,
   type TaskWire,
   type TaskCompleteResponse,
   type TaskProgressNote,
@@ -86,9 +88,21 @@ export function rowToTask(row: TaskRow): TaskWire {
     progress_log: safeParse<unknown[]>(row.progress_log_json, []),
     section_id: row.section_id ?? null,
     stage_id: row.stage_id ?? null,
+    success_rate: cleanSuccessRate(row.success_rate),
+    risk_level: cleanRiskLevel(row.risk_level),
     created_at: row.created_at,
     updated_at: row.updated_at,
   });
+}
+
+// Stored values reach here from REST (validated) and sync (validated by the
+// manifest); anything else (a hand-edited DB) reads as "not set" rather than
+// failing the whole response.
+function cleanSuccessRate(v: number | null | undefined): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 100 ? v : null;
+}
+function cleanRiskLevel(v: string | null | undefined): TaskRiskLevel | null {
+  return (RISK_LEVELS as readonly string[]).includes(v ?? "") ? (v as TaskRiskLevel) : null;
 }
 
 // A task may only reference a project the caller owns. Returns true when the
@@ -219,12 +233,12 @@ app.post("/", taskMutateLimit, validate("json", TaskCreateBodySchema), async (c)
       id, user_id, assignee_ids, title_en, title_zh, desc_en, desc_zh,
       quadrant, today, week_focus, due, duration, pomos_done, pomos_total, conviction,
       next_step_en, next_step_zh, reason_en, reason_zh, ai_suggest, not_now_json,
-      recurrence, subtasks_json, tags_json, project_id, section_id, stage_id, scheduled_start, progress, progress_log_json, created_at, updated_at
+      recurrence, subtasks_json, tags_json, project_id, section_id, stage_id, scheduled_start, progress, success_rate, risk_level, progress_log_json, created_at, updated_at
     ) VALUES (
       :id, :user_id, :assignee_ids, :title_en, :title_zh, :desc_en, :desc_zh,
       :quadrant, :today, :week_focus, :due, :duration, 0, :pomos_total, :conviction,
       :next_step_en, :next_step_zh, :reason_en, :reason_zh, :ai_suggest, :not_now_json,
-      :recurrence, :subtasks_json, :tags_json, :project_id, :section_id, :stage_id, :scheduled_start, :progress, :progress_log_json, :now, :sync_ts
+      :recurrence, :subtasks_json, :tags_json, :project_id, :section_id, :stage_id, :scheduled_start, :progress, :success_rate, :risk_level, :progress_log_json, :now, :sync_ts
     )
   `, {
     id, user_id: userId,
@@ -252,6 +266,8 @@ app.post("/", taskMutateLimit, validate("json", TaskCreateBodySchema), async (c)
     stage_id: body.stage_id ?? null,
     scheduled_start: body.scheduled_start ?? null,
     progress: body.progress ?? 0,
+    success_rate: body.success_rate ?? null,
+    risk_level: body.risk_level ?? null,
     now, sync_ts: syncTs,
   });
 
@@ -334,6 +350,8 @@ app.patch("/:id", taskMutateLimit, validate("param", IdParam), validate("json", 
     stage_id: nextStageId,
     scheduled_start: "scheduled_start" in body ? (body.scheduled_start ?? null) : existing.scheduled_start,
     progress: body.progress ?? existing.progress ?? 0,
+    success_rate: "success_rate" in body ? (body.success_rate ?? null) : (existing.success_rate ?? null),
+    risk_level: "risk_level" in body ? (body.risk_level ?? null) : (existing.risk_level ?? null),
   };
 
   await execute(`
@@ -344,7 +362,7 @@ app.patch("/:id", taskMutateLimit, validate("param", IdParam), validate("json", 
       conviction = :conviction, next_step_en = :next_step_en, next_step_zh = :next_step_zh,
       reason_en = :reason_en, reason_zh = :reason_zh, ai_suggest = :ai_suggest,
       not_now_json = :not_now_json, recurrence = :recurrence,
-      subtasks_json = :subtasks_json, tags_json = :tags_json, project_id = :project_id, section_id = :section_id, stage_id = :stage_id, scheduled_start = :scheduled_start, progress = :progress, updated_at = :now
+      subtasks_json = :subtasks_json, tags_json = :tags_json, project_id = :project_id, section_id = :section_id, stage_id = :stage_id, scheduled_start = :scheduled_start, progress = :progress, success_rate = :success_rate, risk_level = :risk_level, updated_at = :now
     WHERE id = :id AND user_id = :uid
   `, { ...merged, id: taskId, uid: userId, now });
 

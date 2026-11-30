@@ -28,8 +28,8 @@ vi.mock("@/store/useTasksStore", () => ({
 
 // The detail dialog itself is tested on its own; here we only check that each
 // entry opens it and that Reopen is wired to this list's action.
-vi.mock("@/components/history/CompletedEntryDetail", () => ({
-  CompletedEntryDetail: ({ entry, onClose, onReopen }: { entry: { title: { en: string } }; onClose: () => void; onReopen?: () => Promise<void> }) => (
+vi.mock("@/components/history/HistoryTaskDetail", () => ({
+  HistoryTaskDetail: ({ entry, onClose, onReopen }: { entry: { title: { en: string } }; onClose: () => void; onReopen?: () => Promise<void> }) => (
     <div role="dialog" aria-label={`detail:${entry.title.en}`}>
       {onReopen && <button onClick={() => void onReopen()}>detail-reopen</button>}
       <button onClick={onClose}>detail-close</button>

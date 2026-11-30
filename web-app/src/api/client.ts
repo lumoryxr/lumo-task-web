@@ -316,6 +316,8 @@ export function buildTaskUpdateBody(patch: TaskUpdateInput) {
     ...(patch.progress !== undefined && { progress: patch.progress }),
     ...(patch.section_id !== undefined && { section_id: patch.section_id }),
     ...(patch.stage_id !== undefined && { stage_id: patch.stage_id }),
+    ...(patch.success_rate !== undefined && { success_rate: patch.success_rate }),
+    ...(patch.risk_level !== undefined && { risk_level: patch.risk_level }),
   };
 }
 
@@ -373,6 +375,8 @@ export function buildTaskCreateBody(input: TaskCreateInput, id?: string) {
     ...(input.stage_id !== undefined && { stage_id: input.stage_id }),
     scheduled_start: input.scheduled_start ?? null,
     progress: input.progress ?? 0,
+    success_rate: input.success_rate ?? null,
+    risk_level: input.risk_level ?? null,
   };
 }
 
@@ -404,6 +408,8 @@ function adaptTask(raw: any): Task {
     progress_log: raw.progress_log ?? [],
     section_id: raw.section_id ?? null,
     stage_id: raw.stage_id ?? null,
+    success_rate: raw.success_rate ?? null,
+    risk_level: raw.risk_level ?? null,
     created_at: raw.created_at ?? undefined,
     updated_at: raw.updated_at ?? undefined,
   };

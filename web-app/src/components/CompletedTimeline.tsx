@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { IconUndo } from "@/components/icons";
-import { CompletedEntryDetail } from "@/components/history/CompletedEntryDetail";
+import { HistoryTaskDetail } from "@/components/history/HistoryTaskDetail";
 import { useT, useLocaleString } from "@/i18n/useT";
 import { TaskTitle } from "@/components/TaskTitle";
 import { useTasksStore } from "@/store/useTasksStore";
@@ -131,7 +131,7 @@ export function CompletedTimeline({ entries, locale }: Props) {
       </div>
 
       {openEntry && (
-        <CompletedEntryDetail
+        <HistoryTaskDetail
           entry={openEntry}
           onClose={() => setOpenEntry(null)}
           onReopen={() => reopen(openEntry.id)}

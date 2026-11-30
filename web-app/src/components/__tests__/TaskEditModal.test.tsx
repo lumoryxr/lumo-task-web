@@ -518,4 +518,31 @@ describe("responsive dialog frame", () => {
     expect(footer).not.toBeNull();
     expect(body?.contains(footer)).toBe(false);
   });
+
+  describe("success rate and risk level", () => {
+    it("pre-fills both from the task", () => {
+      setup({ ...TASK, success_rate: 60, risk_level: "medium" });
+      expect(screen.getByRole("spinbutton", { name: "task.successRate" })).toHaveValue(60);
+      expect(screen.getByRole("button", { name: "task.risk.medium" })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("saves what was picked", async () => {
+      setup();
+      fireEvent.change(screen.getByRole("spinbutton", { name: "task.successRate" }), { target: { value: "35" } });
+      fireEvent.click(screen.getByRole("button", { name: "task.risk.high" }));
+      fireEvent.click(getSaveBtn());
+      await waitFor(() =>
+        expect(mockUpdate).toHaveBeenCalledWith("t1", expect.objectContaining({ success_rate: 35, risk_level: "high" })),
+      );
+    });
+
+    it("saves null for both when left unset or cleared", async () => {
+      setup({ ...TASK, success_rate: 20, risk_level: "low" });
+      for (const btn of screen.getAllByRole("button", { name: "edit.clearField" })) fireEvent.click(btn);
+      fireEvent.click(getSaveBtn());
+      await waitFor(() =>
+        expect(mockUpdate).toHaveBeenCalledWith("t1", expect.objectContaining({ success_rate: null, risk_level: null })),
+      );
+    });
+  });
 });

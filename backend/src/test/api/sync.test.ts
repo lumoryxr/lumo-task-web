@@ -383,3 +383,35 @@ describe("engine binds only present columns (omitted defaulted column → defaul
     assert.ok(got.completed_at, "omitted completed_at fell to its DB default, not NULL");
   });
 });
+
+// ── Task success rate / risk level over sync ───────────────────────────────────
+describe("task success rate and risk level over sync", () => {
+  test("pushed values round-trip on pull", async () => {
+    const res = await push({ tasks: [taskRow("risk-rt", "Risk", now(), { success_rate: 55, risk_level: "medium" })] });
+    assert.equal(res.status, 200);
+    const { body } = await pull();
+    const row = body.entities.tasks.find((r: any) => r.id === "risk-rt");
+    assert.equal(row?.success_rate, 55);
+    assert.equal(row?.risk_level, "medium");
+  });
+
+  test("an older client that omits them leaves them null", async () => {
+    await push({ tasks: [taskRow("risk-legacy", "Legacy", now())] });
+    const { body } = await pull();
+    const row = body.entities.tasks.find((r: any) => r.id === "risk-legacy");
+    assert.equal(row?.success_rate ?? null, null);
+    assert.equal(row?.risk_level ?? null, null);
+  });
+
+  test("an out-of-range rate or unknown level → 400 INVALID_ROW", async () => {
+    for (const [id, extra] of [
+      ["risk-big", { success_rate: 150 }],
+      ["risk-frac", { success_rate: 2.5 }],
+      ["risk-bad", { risk_level: "extreme" }],
+    ] as const) {
+      const res = await push({ tasks: [taskRow(id, "Bad", now(), extra)] });
+      assert.equal(res.status, 400, id);
+      assert.equal(res.body.error.code, "INVALID_ROW");
+    }
+  });
+});
