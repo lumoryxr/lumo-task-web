@@ -1883,3 +1883,52 @@ test("TC92 – pages have a single scroll area (no nested scrollbars)", async ({
     expect(nested, `${route} has a scroll area nested inside another`).toEqual([]);
   }
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TC93  History entries open their details
+// ─────────────────────────────────────────────────────────────────────────────
+
+async function mockHistoryDetail(page: Page) {
+  const now = new Date();
+  const at = (h: number) => { const d = new Date(now); d.setHours(h, 20, 0, 0); return d.toISOString(); };
+  const entries = [
+    {
+      id: "e1", task_id: "t9", title: { en: "Ship the Q4 report" }, duration: 45, quadrant: "Q1",
+      startedAt: at(9), completedAt: at(10), project_id: null, tags: ["writing", "board"],
+      subtasks: [
+        { id: "s1", title: "Collect the numbers", completed: true },
+        { id: "s2", title: "Write the summary", completed: true },
+        { id: "s3", title: "Proofread", completed: false },
+      ],
+    },
+  ];
+  const task = {
+    ...MOCK_TASKS[0], id: "t9", title: { en: "Ship the Q4 report" }, completed: true,
+    desc: { en: "The quarterly summary for the board meeting on Friday." },
+    next_step: { en: "Send to the finance team" }, due: now.toISOString().slice(0, 10),
+    progress_log: [
+      { id: "n1", date: now.toISOString().slice(0, 10), text: "Summary drafted, waiting on final numbers", created_at: at(9) },
+    ],
+  };
+  await page.route("**/v1/**", (route) => {
+    const url = route.request().url();
+    if (url.includes("/v1/completed")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(url.includes("date=") ? entries : { items: entries, nextCursor: null }) });
+    if (url.endsWith("/v1/tasks/t9")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(task) });
+    return route.fallback();
+  });
+}
+
+test("TC93 – a completed task on Today opens its history details", async ({ page }) => {
+  await skipOnboardingAndSignIn(page);
+  await mockAPIWithData(page);
+  await mockHistoryDetail(page);
+  await page.goto("/#/today");
+  await page.getByRole("button", { name: "Ship the Q4 report" }).click();
+  const detail = page.getByRole("dialog", { name: "Ship the Q4 report" });
+  await expect(detail).toBeVisible({ timeout: 8_000 });
+  await expect(detail.getByText("Proofread")).toBeVisible();
+  await expect(detail.getByText("The quarterly summary for the board meeting on Friday.")).toBeVisible();
+  await expect(detail.getByText("Summary drafted, waiting on final numbers")).toBeVisible();
+  await detail.getByRole("button", { name: "Close" }).click();
+  await expect(detail).toHaveCount(0);
+});

@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- feat(history): **every history list now opens a completed task's details on click**. This covers the Today "Completed today" timeline, the History drawer and the Evening Review results.
+  - **What the detail dialog shows:**
+    - what was recorded when the task was closed: completion time, time spent, quadrant, project, tags, and the steps (subtasks) with their owners as they were;
+    - from the original task, which is kept on the server when closed: the description, owner, due date, next step and progress updates (newest first);
+    - if that task was deleted, the recorded details still show, with a note.
+  - **Reopen** is offered where the list already allowed it (Today, History). Evening Review is read-only.
+  - New `api.getTask` (GET /v1/tasks/:id, already in the contract) and `useHistoryStore.fetchTask`.
+  - Tests: unit tests for the dialog and each list, and E2E TC93.
+
+### Changed
 - feat(focus): **Focus is now a full-screen overlay, opened from a task**, instead of a page in the sidebar.
   - **Where it opens:** a task's Focus / Start focus button on a task row, in task details or on Today's recommendation card. The sidebar item and the mobile tab are gone, and old `/focus` links land on Today.
   - **Locked while open:**

@@ -704,6 +704,12 @@ export const api = {
     return adaptTask(raw);
   },
 
+  /** One task by id — including a completed one (its row is kept when it's closed). */
+  async getTask(id: string): Promise<Task> {
+    const raw = await req<unknown>("GET", `/tasks/${encodeURIComponent(id)}`);
+    return adaptTask(raw);
+  },
+
   async updateTask(id: string, patch: TaskUpdateInput): Promise<Task> {
     const raw = await req<any>("PATCH", `/tasks/${id}`, buildTaskUpdateBody(patch));
     return adaptTask(raw);

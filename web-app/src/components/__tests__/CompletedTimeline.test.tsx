@@ -26,6 +26,17 @@ vi.mock("@/store/useTasksStore", () => ({
     sel({ reopen: mockReopen }),
 }));
 
+// The detail dialog itself is tested on its own; here we only check that each
+// entry opens it and that Reopen is wired to this list's action.
+vi.mock("@/components/history/CompletedEntryDetail", () => ({
+  CompletedEntryDetail: ({ entry, onClose, onReopen }: { entry: { title: { en: string } }; onClose: () => void; onReopen?: () => Promise<void> }) => (
+    <div role="dialog" aria-label={`detail:${entry.title.en}`}>
+      {onReopen && <button onClick={() => void onReopen()}>detail-reopen</button>}
+      <button onClick={onClose}>detail-close</button>
+    </div>
+  ),
+}));
+
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 function isoToday(h: number, m: number) {
@@ -161,5 +172,15 @@ describe("CompletedTimeline", () => {
   it("leaves the full history to the project page", () => {
     render(<CompletedTimeline entries={[ENTRY_1]} locale="en" />);
     expect(screen.queryByRole("button", { name: "History" })).toBeNull();
+  });
+
+  it("opens a completed task's details when it is clicked, with Reopen wired", () => {
+    render(<CompletedTimeline entries={[ENTRY_1]} locale="en" />);
+    fireEvent.click(screen.getByRole("button", { name: "Reply to design feedback" }));
+    expect(screen.getByRole("dialog", { name: "detail:Reply to design feedback" })).toBeInTheDocument();
+    fireEvent.click(screen.getByText("detail-reopen"));
+    expect(mockReopen).toHaveBeenCalledWith("c1");
+    fireEvent.click(screen.getByText("detail-close"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

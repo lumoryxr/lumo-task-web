@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { IconUndo } from "@/components/icons";
+import { CompletedEntryDetail } from "@/components/history/CompletedEntryDetail";
 import { useT, useLocaleString } from "@/i18n/useT";
 import { TaskTitle } from "@/components/TaskTitle";
 import { useTasksStore } from "@/store/useTasksStore";
@@ -29,6 +31,7 @@ export function CompletedTimeline({ entries, locale }: Props) {
   const ls = useLocaleString();
   const t = useT();
   const reopen = useTasksStore((s) => s.reopen);
+  const [openEntry, setOpenEntry] = useState<CompletedEntry | null>(null);
 
   const total = entries.reduce((s, c) => s + c.duration, 0);
   const totalLabel =
@@ -93,9 +96,15 @@ export function CompletedTimeline({ entries, locale }: Props) {
 
               <div className="timeline-card flex-1" style={{ paddingBottom: isLast ? 0 : 16 }}>
                 <div className="flex items-start gap-2">
-                  <span className="timeline-task-title flex-1 text-sm font-medium leading-snug">
+                  <button
+                    type="button"
+                    onClick={() => setOpenEntry(entry)}
+                    aria-label={ls(entry.title)}
+                    title={t("history.detail.open")}
+                    className="timeline-task-title flex-1 min-w-0 text-left text-sm font-medium leading-snug hover:underline underline-offset-2 decoration-text-faint"
+                  >
                     <TaskTitle text={ls(entry.title)} />
-                  </span>
+                  </button>
                   <button
                     onClick={() => reopen(entry.id)}
                     title={t("today.reopen")}
@@ -120,6 +129,14 @@ export function CompletedTimeline({ entries, locale }: Props) {
           );
         })}
       </div>
+
+      {openEntry && (
+        <CompletedEntryDetail
+          entry={openEntry}
+          onClose={() => setOpenEntry(null)}
+          onReopen={() => reopen(openEntry.id)}
+        />
+      )}
     </section>
   );
 }

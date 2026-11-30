@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { api } from "@/api/client";
 import { useTasksStore } from "@/store/useTasksStore";
-import type { CompletedEntry } from "@/types/task";
+import type { CompletedEntry, Task } from "@/types/task";
 
 /** Entries per history page — small enough that opening the drawer is quick. */
 const PAGE_SIZE = 50;
@@ -28,6 +28,12 @@ interface HistoryState {
   loadMore: () => Promise<void>;
   /** Reopen a closed task and drop its entry from the history. */
   reopen: (entryId: string) => Promise<void>;
+  /**
+   * The original task behind a history entry (its row is kept when it is
+   * closed), for the entry's detail view. Null when it was deleted or the
+   * fetch fails — the view then shows only what the entry recorded.
+   */
+  fetchTask: (taskId: string) => Promise<Task | null>;
 }
 
 /**
@@ -89,6 +95,14 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
       set((s) => ({ entries: s.entries.filter((e) => e.id !== entryId) }));
     } catch {
       // Keep the entry: the reopen did not happen.
+    }
+  },
+
+  async fetchTask(taskId) {
+    try {
+      return await api.getTask(taskId);
+    } catch {
+      return null;
     }
   },
 }));

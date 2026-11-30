@@ -39,6 +39,12 @@ vi.mock("@/lib/format", () => ({
   fmtDuration: (mins: number, _locale: string) => `${mins}m`,
 }));
 
+vi.mock("@/components/history/CompletedEntryDetail", () => ({
+  CompletedEntryDetail: ({ entry, onReopen }: { entry: { title: { en: string } }; onReopen?: unknown }) => (
+    <div role="dialog" aria-label={`detail:${entry.title.en}`} data-can-reopen={onReopen ? "yes" : "no"} />
+  ),
+}));
+
 vi.mock("react-dom", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-dom")>();
   return { ...actual, createPortal: (node: unknown) => node };
@@ -294,5 +300,14 @@ describe("EveningReviewModal", () => {
   it("shows step progress dots", () => {
     render(<EveningReviewModal onClose={vi.fn()} />);
     expect(screen.getByText("review.progress")).not.toBeNull();
+  });
+
+  it("opens a finished task's details from the results list (read-only: no reopen here)", () => {
+    TASKS = [];
+    COMPLETED = [makeCompleted()];
+    render(<EveningReviewModal onClose={vi.fn()} />);
+    const title = (COMPLETED[0].title as { en: string }).en;
+    fireEvent.click(screen.getByRole("button", { name: title }));
+    expect(screen.getByRole("dialog", { name: `detail:${title}` }).getAttribute("data-can-reopen")).toBe("no");
   });
 });

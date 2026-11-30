@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { listCompletedPage, reopen } = vi.hoisted(() => ({
+const { listCompletedPage, reopen, getTask } = vi.hoisted(() => ({
   listCompletedPage: vi.fn(),
   reopen: vi.fn(),
+  getTask: vi.fn(),
 }));
 
-vi.mock("@/api/client", () => ({ api: { listCompletedPage } }));
+vi.mock("@/api/client", () => ({ api: { listCompletedPage, getTask } }));
 vi.mock("@/store/useTasksStore", () => ({ useTasksStore: { getState: () => ({ reopen }) } }));
 vi.mock("@/store/useToastStore", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/i18n/useT", () => ({ t: (k: string) => k }));
@@ -98,5 +99,14 @@ describe("useHistoryStore", () => {
     await first;
     expect(useHistoryStore.getState().entries.map((e) => e.id)).toEqual(["new"]);
     expect(useHistoryStore.getState().projectId).toBe("p2");
+  });
+});
+
+describe("useHistoryStore · fetchTask", () => {
+  it("returns the original task behind a history entry, or null when it's gone", async () => {
+    getTask.mockResolvedValueOnce({ id: "t1" } as never);
+    await expect(useHistoryStore.getState().fetchTask("t1")).resolves.toEqual({ id: "t1" });
+    getTask.mockRejectedValueOnce(new Error("404"));
+    await expect(useHistoryStore.getState().fetchTask("gone")).resolves.toBeNull();
   });
 });
