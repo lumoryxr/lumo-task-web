@@ -72,3 +72,25 @@ export function fmtDate(
   if (repeat === "none") opts.year = "numeric";
   return d.toLocaleDateString(locale === "zh" ? "zh-CN" : "en-US", opts);
 }
+
+/** The day a countdown next reaches zero (today, or its next yearly occurrence). */
+export function nextOccurrence(event: Pick<CountdownEvent, "date" | "repeat" | "calendar">): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + daysUntil(event.date, event.repeat, event.calendar));
+  return d;
+}
+
+/**
+ * Splits countdowns into upcoming (today first, then soonest) and past (most
+ * recent first) — the order the Countdown page shows them in.
+ */
+export function splitCountdowns<T extends Pick<CountdownEvent, "date" | "repeat" | "calendar">>(
+  events: T[],
+): { upcoming: T[]; past: T[] } {
+  const withDays = events.map((e) => ({ e, d: daysUntil(e.date, e.repeat, e.calendar) }));
+  return {
+    upcoming: withDays.filter((x) => x.d >= 0).sort((a, b) => a.d - b.d).map((x) => x.e),
+    past: withDays.filter((x) => x.d < 0).sort((a, b) => b.d - a.d).map((x) => x.e),
+  };
+}

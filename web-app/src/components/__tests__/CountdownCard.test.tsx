@@ -21,12 +21,17 @@ const BASE: CountdownEvent = {
   createdAt: "2026-01-01T00:00:00Z",
 };
 
-function setup(overrides: Partial<CountdownEvent> = {}) {
+function setup(overrides: Partial<CountdownEvent> = {}, variant?: "card" | "featured" | "row") {
   const ev = { ...BASE, ...overrides };
   const onEdit = vi.fn();
   const onDelete = vi.fn();
-  render(<CountdownCard event={ev} locale="en" onEdit={onEdit} onDelete={onDelete} />);
+  render(<CountdownCard event={ev} locale="en" onEdit={onEdit} onDelete={onDelete} variant={variant} />);
   return { onEdit, onDelete };
+}
+
+function at(day: string) {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(`${day}T09:00:00`));
 }
 
 describe("CountdownCard", () => {
@@ -108,5 +113,46 @@ describe("CountdownCard", () => {
   it("does not show the 农历 badge for a solar event", () => {
     setup({ calendar: "solar" });
     expect(screen.queryByText("countdown.badge.lunar")).toBeNull();
+  });
+
+  it("offers Edit and Delete as a real menu", () => {
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: "countdown.menu.open" }));
+    const menu = screen.getByRole("menu");
+    expect(menu).toBeTruthy();
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["countdown.menu.edit", "countdown.menu.delete"]);
+  });
+
+  it("card: a big day count with its unit, and the date under the title", () => {
+    at("2026-11-30");
+    setup({ repeat: "none", date: "2026-12-05" });
+    expect(screen.getByTestId("cd-days").textContent).toBe("5");
+    expect(screen.getByText("countdown.days.left")).toBeTruthy();
+    expect(screen.getByText("Dec 5, 2026")).toBeTruthy();
+  });
+
+  it("card: tomorrow reads as 1 · Tomorrow", () => {
+    at("2026-11-30");
+    setup({ repeat: "none", date: "2026-12-01" });
+    expect(screen.getByTestId("cd-days").textContent).toBe("1");
+    expect(screen.getByText("countdown.tomorrow")).toBeTruthy();
+  });
+
+  it("featured: labelled Next up, shows the weekday of the day it lands on", () => {
+    at("2026-11-30");
+    setup({ repeat: "none", date: "2026-12-05" }, "featured");
+    const region = screen.getByRole("region", { name: "countdown.next" });
+    expect(region).toBeTruthy();
+    expect(region.textContent).toContain("Saturday");
+    expect(screen.getByTestId("cd-days").textContent).toBe("5");
+  });
+
+  it("row: a compact past entry with how long ago it was", () => {
+    at("2026-11-30");
+    setup({ repeat: "none", date: "2026-11-10", title: "Final exam" }, "row");
+    const row = screen.getByRole("listitem");
+    expect(row.textContent).toContain("Final exam");
+    expect(row.textContent).toContain("20");
+    expect(row.textContent).toContain("countdown.days.ago");
   });
 });
