@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { daysUntil, fmtDate } from "../countdown";
+import { daysUntil, fmtDate, nextOccurrence, splitCountdowns } from "../countdown";
 
 function setToday(dateStr: string) {
   const fixed = new Date(dateStr + "T00:00:00");
@@ -120,5 +120,37 @@ describe("fmtDate", () => {
   it("falls back to the solar label when lunar conversion is unavailable", () => {
     const result = fmtDate("1800-12-25", "none", "en", "lunar");
     expect(result).toMatch(/1800/);
+  });
+});
+
+describe("splitCountdowns", () => {
+  afterEach(() => vi.useRealTimers());
+  const mk = (id: string, date: string, repeat: "none" | "yearly" = "none") =>
+    ({ id, title: id, date, color: "green" as const, repeat, calendar: "solar" as const, createdAt: "" });
+
+  it("upcoming soonest first (today included), past most recent first", () => {
+    setToday("2026-11-30");
+    const { upcoming, past } = splitCountdowns([
+      mk("later", "2027-01-01"),
+      mk("old", "2026-10-01"),
+      mk("today", "2026-11-30"),
+      mk("recent", "2026-11-20"),
+      mk("soon", "2026-12-02"),
+      mk("bday", "1990-12-01", "yearly"),
+    ]);
+    expect(upcoming.map((e) => e.id)).toEqual(["today", "bday", "soon", "later"]);
+    expect(past.map((e) => e.id)).toEqual(["recent", "old"]);
+  });
+});
+
+describe("nextOccurrence", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("is the date the countdown reaches zero (yearly rolls to next year)", () => {
+    setToday("2026-11-30");
+    expect(nextOccurrence({ date: "2026-12-05", repeat: "none", calendar: "solar" }).toDateString())
+      .toBe(new Date("2026-12-05T00:00:00").toDateString());
+    expect(nextOccurrence({ date: "1990-03-01", repeat: "yearly", calendar: "solar" }).toDateString())
+      .toBe(new Date("2027-03-01T00:00:00").toDateString());
   });
 });

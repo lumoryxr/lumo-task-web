@@ -93,8 +93,6 @@ async function seedAuthInLocalStorage(page: Page, token: string, user: any) {
           state: {
             locale: "en",
             accent: "green",
-            density: "comfortable",
-            reducedMotion: false,
             onboarded: true,
           },
           version: 0,
@@ -118,8 +116,6 @@ async function skipOnboarding(page: Page) {
         state: {
           locale: "en",
           accent: "green",
-          density: "comfortable",
-          reducedMotion: false,
           onboarded: true,
         },
         version: 0,
@@ -178,21 +174,21 @@ test("AC-1.3 — Onboarding page loads with no JS errors", async ({ page }) => {
 // AC-2  Onboarding
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("AC-2.1 — First visit lands on onboarding step 1 / 5", async ({ page }) => {
+test("AC-2.1 — First visit lands on onboarding step 1 / 4", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/#\/onboarding/, { timeout: 15_000 });
-  await expect(page.getByText("1 / 5")).toBeVisible();
+  await expect(page.getByText("1 / 4")).toBeVisible();
 });
 
 test("AC-2.2 — Primary CTA advances to step 2", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /let's set it up/i }).click();
-  await expect(page.getByText("2 / 5")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("2 / 4")).toBeVisible({ timeout: 10_000 });
 });
 
 test("AC-2.3 — Skip button exits onboarding to /login", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("1 / 5")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("1 / 4")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: /skip/i }).click();
   await expect(page).toHaveURL(/#\/login/, { timeout: 10_000 });
 });
@@ -501,7 +497,7 @@ test("AC-API.2 — GET /v1/settings returns user preferences", async ({ request 
   });
   expect(res.status()).toBe(200);
   const body = await res.json();
-  // Sane defaults: locale + accent + density at minimum
+  // Sane defaults: locale + accent at minimum
   expect(body).toHaveProperty("locale");
   expect(body).toHaveProperty("accent");
 });

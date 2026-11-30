@@ -85,7 +85,6 @@ import {
   ChatRequestSchema,
   ChatResponseSchema,
 } from "./ai.js";
-import { CalendarFeedResponseSchema } from "./calendar.js";
 import {
   SyncPullRequestSchema,
   SyncPullResponseSchema,
@@ -141,10 +140,8 @@ export type HttpMethod = "get" | "post" | "patch" | "put" | "delete";
  *  • `public` — no credential (health, sign-in, OAuth handshake).
  *  • `bearer` — `Authorization: Bearer <JWT>`, enforced by `authMiddleware`.
  *  • `admin`  — `bearer` plus the admin allow-list (`requireAdmin`).
- *  • `feed-token` — an unguessable per-user token in the query string, used by
- *    calendar subscribers (Google/Apple Calendar cannot send an auth header).
  */
-export type AuthMode = "public" | "bearer" | "admin" | "feed-token";
+export type AuthMode = "public" | "bearer" | "admin";
 
 export interface ResponseDef {
   status: number;
@@ -509,7 +506,7 @@ const userRoutes: RouteDef[] = [
     summary: "Export all of the caller's data (GDPR/CCPA)",
     description:
       "Secret-bearing fields are never exported: AI keys and sync tokens are replaced by a " +
-      "boolean flag, and the identity block omits the password hash and calendar-feed tokens.",
+      "boolean flag, and the identity block omits the password hash and any stored tokens.",
     auth: "bearer",
     responses: [
       ok("Complete data bundle", DataExportWireSchema),
@@ -957,42 +954,6 @@ const aiRoutes: RouteDef[] = [
   },
 ];
 
-const calendarRoutes: RouteDef[] = [
-  {
-    method: "get",
-    path: "/v1/calendar/feed",
-    tag: "Calendar",
-    summary: "Get the caller's private iCal feed URL",
-    auth: "bearer",
-    responses: [ok("Feed URL and token metadata", CalendarFeedResponseSchema)],
-  },
-  {
-    method: "post",
-    path: "/v1/calendar/feed/rotate",
-    tag: "Calendar",
-    summary: "Rotate the iCal feed token",
-    description: "Invalidates the previous URL — use after accidentally sharing it.",
-    auth: "bearer",
-    responses: [ok("The new feed URL", CalendarFeedResponseSchema)],
-  },
-  {
-    method: "get",
-    path: "/v1/calendar/feed.ics",
-    tag: "Calendar",
-    summary: "Subscribe to the iCal feed",
-    description:
-      "Authenticated by an unguessable per-user token in the query string, because calendar " +
-      "clients (Google/Apple) cannot send an Authorization header. Rate-limited, and the " +
-      "token is rotatable.",
-    auth: "feed-token",
-    responses: [
-      { status: 200, description: "iCalendar document", contentType: "text/calendar" },
-      { status: 401, description: "Missing or invalid feed token" },
-      { status: 429, description: "Rate limited" },
-    ],
-  },
-];
-
 const syncRoutes: RouteDef[] = [
   {
     method: "get",
@@ -1123,7 +1084,6 @@ export const API_ROUTES: readonly RouteDef[] = Object.freeze([
   ...focusRoutes,
   ...settingsRoutes,
   ...aiRoutes,
-  ...calendarRoutes,
   ...syncRoutes,
   ...storageRoutes,
   ...feedbackRoutes,

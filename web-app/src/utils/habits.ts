@@ -284,3 +284,93 @@ export function habitsOverview(habits: Habit[], logs: HabitLog[]): HabitsOvervie
     rate30: habits.length ? Math.round((rateSum / habits.length) * 100) : 0,
   };
 }
+
+// ── One week of a habit (Stats) ───────────────────────────────────────────────
+
+/** Check-ins a habit asks for in a full week. */
+export function weekTarget(habit: Habit): number {
+  switch (habit.frequency) {
+    case "daily": return 7;
+    case "weekdays": return 5;
+    case "weekend": return 2;
+    case "days_of_week": return (habit.frequencyDays ?? []).length;
+    case "times_per_week": return habit.frequencyTimes ?? 3;
+    case "interval": return Math.max(1, Math.floor(7 / (habit.frequencyInterval ?? 2)));
+    default: return 7;
+  }
+}
+
+export interface HabitWeekDay {
+  date: string;
+  weekday: number;
+  scheduled: boolean;
+  done: boolean;
+  /** After today. */
+  future: boolean;
+  isToday: boolean;
+}
+
+export interface HabitWeek {
+  days: HabitWeekDay[];
+  /** Check-ins logged this week. */
+  done: number;
+  /** Check-ins the full week asks for. */
+  target: number;
+  /** Check-ins that should exist by today, at a steady pace. */
+  dueSoFar: number;
+  /** `done` = target met; `ontrack` = at or ahead of pace; `behind` = below pace. */
+  status: "done" | "ontrack" | "behind";
+}
+
+/**
+ * A habit's week (Sun–Sat from `weekStart`) judged by pace: on Tuesday a daily
+ * habit is due 3 check-ins, not 7, so the start of a week never reads as a
+ * failure. Day-based schedules count their scheduled days up to today; quota
+ * schedules (times per week, every N days) are due in proportion to the days
+ * elapsed.
+ */
+export function habitWeek(habit: Habit, logs: HabitLog[], weekStart: Date): HabitWeek {
+  const todayStr = toDateStr(new Date());
+  const doneDates = new Set(logs.filter((l) => l.habitId === habit.id).map((l) => l.date));
+  const days: HabitWeekDay[] = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(weekStart);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + i);
+    const date = toDateStr(d);
+    const quota = habit.frequency === "times_per_week";
+    return {
+      date,
+      weekday: d.getDay(),
+      scheduled: quota ? false : isScheduledForDate(habit, d),
+      done: doneDates.has(date),
+      future: date > todayStr,
+      isToday: date === todayStr,
+    };
+  });
+  const done = days.filter((d) => d.done).length;
+  const target = weekTarget(habit);
+  const elapsed = days.filter((d) => !d.future).length;
+  const dayBased = habit.frequency !== "times_per_week" && habit.frequency !== "interval";
+  const dueSoFar = dayBased
+    ? days.filter((d) => d.scheduled && !d.future).length
+    : Math.floor((target * elapsed) / 7);
+  const status = target > 0 && done >= target ? "done" : done >= dueSoFar ? "ontrack" : "behind";
+  return { days, done, target, dueSoFar, status };
+}
+
+/** All habits' check-ins this week against what was due so far. */
+export function habitsWeekSummary(
+  habits: Habit[],
+  logs: HabitLog[],
+  weekStart: Date,
+): { checkIns: number; dueSoFar: number; pct: number } {
+  let checkIns = 0;
+  let dueSoFar = 0;
+  for (const h of habits) {
+    const w = habitWeek(h, logs, weekStart);
+    checkIns += w.done;
+    dueSoFar += w.dueSoFar;
+  }
+  const pct = dueSoFar === 0 ? (checkIns > 0 ? 100 : 0) : Math.min(100, Math.round((checkIns / dueSoFar) * 100));
+  return { checkIns, dueSoFar, pct };
+}

@@ -13,7 +13,6 @@ import { z } from "zod";
 export const AiProviderSchema = z.enum(["openai", "deepseek", "claude", "custom"]);
 export const LocaleSchema = z.enum(["en", "zh"]);
 export const AccentSchema = z.enum(["green", "cyan", "amber", "graphite"]);
-export const DensitySchema = z.enum(["comfortable", "compact"]);
 
 // ── Request body ──────────────────────────────────────────────────────────────
 
@@ -27,8 +26,6 @@ export const DensitySchema = z.enum(["comfortable", "compact"]);
 export const SettingsPatchBodySchema = z.object({
   locale: LocaleSchema.optional(),
   accent: AccentSchema.optional(),
-  density: DensitySchema.optional(),
-  reduced_motion: z.boolean().optional(),
   ai_enabled: z.boolean().optional(),
   pomodoro_duration: z.number().int().min(1).optional(),
   short_break: z.number().int().min(1).optional(),
@@ -62,8 +59,6 @@ export const AiProviderConfigWireSchema = z.object({
 export const SettingsWireSchema = z.object({
   locale: z.string(),
   accent: z.string(),
-  density: z.string(),
-  reduced_motion: z.boolean(),
   ai_enabled: z.boolean(),
   pomodoro_duration: z.number(),
   short_break: z.number(),

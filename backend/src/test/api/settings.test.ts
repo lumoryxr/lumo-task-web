@@ -19,9 +19,10 @@ describe("GET /v1/settings", () => {
     assert.equal(status, 200);
     assert.ok("locale" in body);
     assert.ok("accent" in body);
-    assert.ok("density" in body);
     assert.ok("pomodoro_duration" in body);
-    assert.ok("reduced_motion" in body);
+    // Removed settings are no longer part of the response.
+    assert.equal("density" in body, false);
+    assert.equal("reduced_motion" in body, false);
     assert.ok("ai_enabled" in body);
     assert.ok("onboarding_complete" in body);
   });
@@ -56,10 +57,10 @@ describe("PATCH /v1/settings", () => {
   test("200 → boolean fields coerce correctly", async () => {
     const { status, body } = await req("PATCH", "/v1/settings", {
       token: demoToken,
-      body: { reduced_motion: true, ai_enabled: false },
+      body: { auto_start_breaks: true, ai_enabled: false },
     });
     assert.equal(status, 200);
-    assert.equal(body.reduced_motion, true);
+    assert.equal(body.auto_start_breaks, true);
     assert.equal(body.ai_enabled, false);
   });
 

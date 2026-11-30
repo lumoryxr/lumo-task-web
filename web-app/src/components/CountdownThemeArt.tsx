@@ -69,20 +69,25 @@ interface CountdownThemeArtProps {
   theme: CountdownTheme;
   /** Accent color for the motif (a CSS token/color string). */
   color: string;
+  /** Rendered size in px (default 132). */
+  size?: number;
+  /** Strength of the motif (default 0.12) — keep it faint behind content. */
+  opacity?: number;
 }
 
-export function CountdownThemeArt({ theme, color }: CountdownThemeArtProps) {
+export function CountdownThemeArt({ theme, color, size = 132, opacity = 0.12 }: CountdownThemeArtProps) {
+  const inset = -Math.round(size * 0.1);
   return (
     <div
       aria-hidden
       style={{
         position: "absolute",
-        right: -14,
-        bottom: -14,
-        width: 132,
-        height: 132,
+        right: inset,
+        bottom: inset,
+        width: size,
+        height: size,
         color,
-        opacity: 0.12,
+        opacity,
         pointerEvents: "none",
       }}
     >

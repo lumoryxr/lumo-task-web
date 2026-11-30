@@ -2,13 +2,13 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { IconArrowLeft, IconArrowRight, IconCheck } from "@/components/icons";
 import { LumoGlyph } from "@/components/icons";
-import { useAppStore, type Accent, type Density } from "@/store/useAppStore";
+import { useAppStore, type Accent } from "@/store/useAppStore";
 import { useAuthStore, selectIsSignedIn } from "@/store/useAuthStore";
 import { useT } from "@/i18n/useT";
 import type { Locale } from "@/types/task";
 
 /**
- * Onboarding — 4-step welcome → language → accent → density → done.
+ * Onboarding — welcome → language → accent → done.
  *
  * Shown on first run (when `onboarded === false` in the app store).
  * "Skip" jumps straight to /today; "Continue" advances; the final step
@@ -39,12 +39,6 @@ export function OnboardingPage() {
       title: t("onb.accent.title"),
       sub: t("onb.accent.sub"),
       node: <AccentStep />,
-    },
-    {
-      key: "density",
-      title: t("onb.density.title"),
-      sub: t("onb.density.sub"),
-      node: <DensityStep />,
     },
     {
       key: "ready",
@@ -234,44 +228,6 @@ function AccentStep() {
               }}
             />
             <span className="text-sm text-text-primary">{o.label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function DensityStep() {
-  const { density, setDensity } = useAppStore();
-  const t = useT();
-  const options: Array<{ id: Density; label: string; sub: string }> = [
-    {
-      id: "comfortable",
-      label: t("settings.density.comfy"),
-      sub: t("onb.density.comfy.sub"),
-    },
-    {
-      id: "compact",
-      label: t("settings.density.compact"),
-      sub: t("onb.density.compact.sub"),
-    },
-  ];
-  return (
-    <div className="grid grid-cols-2 gap-2.5">
-      {options.map((o) => {
-        const on = density === o.id;
-        return (
-          <button
-            key={o.id}
-            onClick={() => setDensity(o.id)}
-            className="flex flex-col items-start gap-1 p-4 rounded-lg border bg-surface text-left transition-all"
-            style={{
-              borderColor: on ? "var(--accent-edge)" : "var(--border-default)",
-              boxShadow: on ? "0 0 0 2px var(--accent-fog)" : "none",
-            }}
-          >
-            <div className="text-sm font-semibold text-text-primary">{o.label}</div>
-            <div className="text-[11px] text-text-muted">{o.sub}</div>
           </button>
         );
       })}

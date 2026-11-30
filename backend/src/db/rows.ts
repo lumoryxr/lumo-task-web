@@ -88,8 +88,6 @@ export interface SettingsRow {
   user_id: string;
   locale: string;
   accent: string;
-  density: string;
-  reduced_motion: number;
   ai_enabled: number;
   pomodoro_duration: number;
   short_break: number;

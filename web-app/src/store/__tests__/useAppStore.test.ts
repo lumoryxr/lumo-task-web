@@ -19,8 +19,6 @@ function resetStore() {
   useAppStore.setState({
     locale: "en",
     accent: "green",
-    density: "comfortable",
-    reducedMotion: false,
   });
 }
 
@@ -48,14 +46,9 @@ describe("useAppStore appearance persistence", () => {
       expect(mockPatchSettings).toHaveBeenCalledWith({ locale: "zh" });
     });
 
-    it("setDensity pushes the density", () => {
-      useAppStore.getState().setDensity("compact");
-      expect(mockPatchSettings).toHaveBeenCalledWith({ density: "compact" });
-    });
-
-    it("setReducedMotion maps to the snake_case backend field", () => {
-      useAppStore.getState().setReducedMotion(true);
-      expect(mockPatchSettings).toHaveBeenCalledWith({ reduced_motion: true });
+    it("density and reduced motion are gone (removed settings)", () => {
+      const s = useAppStore.getState() as unknown as Record<string, unknown>;
+      for (const k of ["density", "reducedMotion", "setDensity", "setReducedMotion"]) expect(k in s).toBe(false);
     });
 
     it("a failed push never reverts the applied local value", async () => {
@@ -86,15 +79,11 @@ describe("useAppStore appearance persistence", () => {
       mockGetSettings.mockResolvedValue({
         locale: "zh",
         accent: "amber",
-        density: "compact",
-        reduced_motion: true,
       });
       await useAppStore.getState().loadAppearance();
       const s = useAppStore.getState();
       expect(s.locale).toBe("zh");
       expect(s.accent).toBe("amber");
-      expect(s.density).toBe("compact");
-      expect(s.reducedMotion).toBe(true);
       // Hydration must not trigger a redundant PATCH of what we just fetched.
       expect(mockPatchSettings).not.toHaveBeenCalled();
     });
@@ -110,11 +99,18 @@ describe("useAppStore appearance persistence", () => {
       useAppStore.getState().applyServerAppearance({
         locale: "zh",
         accent: "graphite",
-        density: "compact",
-        reduced_motion: false,
       });
       expect(useAppStore.getState().accent).toBe("graphite");
       expect(mockPatchSettings).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("persisted state from older versions", () => {
+    it("drops the removed density / reduced-motion keys when migrating", async () => {
+      const opts = (useAppStore as unknown as { persist: { getOptions: () => { version?: number; migrate?: (s: unknown, v: number) => unknown } } }).persist.getOptions();
+      expect(opts.version).toBeGreaterThanOrEqual(1);
+      const migrated = (await opts.migrate?.({ locale: "zh", accent: "cyan", density: "compact", reducedMotion: true, onboarded: true }, 0)) as Record<string, unknown>;
+      expect(migrated).toEqual({ locale: "zh", accent: "cyan", onboarded: true });
     });
   });
 });

@@ -1,13 +1,12 @@
-import { useState, useEffect, useRef, type FormEvent, type ChangeEvent } from "react";
-import { useAppStore, type Accent, type Density } from "@/store/useAppStore";
+import { useState, useEffect, type FormEvent } from "react";
+import { useAppStore, type Accent } from "@/store/useAppStore";
 import { api } from "@/api/client";
 import { usePeopleStore } from "@/store/usePeopleStore";
 import { MembersPanel } from "@/components/settings/MembersPanel";
 import { SettingsSection as Panel, SettingsRow as Row } from "@/components/settings/SettingsSection";
 import { useAIStore } from "@/store/useAIStore";
-import { useImportedCalendarStore } from "@/store/useImportedCalendarStore";
 import { usePetStore } from "@/store/usePetStore";
-import { useT, t as translate } from "@/i18n/useT";
+import { useT } from "@/i18n/useT";
 import { toast } from "@/store/useToastStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import { reloadAllData } from "@/lib/reloadData";
@@ -25,12 +24,11 @@ const ACCENT_SWATCHES: Array<{ id: Accent; hex: string; labelKey: string }> = [
   { id: "graphite", hex: "#A0ADB0", labelKey: "accent.graphite" },
 ];
 
-type TabId = "general" | "pet" | "members" | "ai" | "integrations" | "about" | "datasync";
+type TabId = "general" | "pet" | "members" | "ai" | "about" | "datasync";
 
 export function SettingsPage() {
   const t = useT();
-  const { accent, setAccent, density, setDensity, reducedMotion, setReducedMotion, locale, setLocale } =
-    useAppStore();
+  const { accent, setAccent, locale, setLocale } = useAppStore();
   const { people, create: createPerson, update: updatePerson, remove: removePerson } = usePeopleStore();
   const { species, petName, setSpecies, setPetName, visible, toggleVisible, setPos } = usePetStore();
 
@@ -48,7 +46,6 @@ export function SettingsPage() {
     { id: "pet",          label: t("settings.pet") },
     { id: "members",      label: t("settings.members") },
     { id: "ai",           label: t("ai.config.title") },
-    { id: "integrations", label: t("settings.integrations") },
     { id: "about",        label: t("settings.about") },
     // Data & Sync is a desktop-only concern: the web build has no configurable
     // storage location and no cloud sync (sync is a per-deployment desktop
@@ -113,19 +110,6 @@ export function SettingsPage() {
                   ))}
                 </div>
               </Row>
-              <Row label={t("settings.density")}>
-                <Segmented<Density>
-                  value={density}
-                  options={[
-                    { value: "comfortable", label: t("settings.density.comfy") },
-                    { value: "compact",     label: t("settings.density.compact") },
-                  ]}
-                  onChange={setDensity}
-                />
-              </Row>
-              <Row label={t("settings.reducedMotion")}>
-                <Toggle value={reducedMotion} onChange={setReducedMotion} ariaLabel={t("settings.reducedMotion")} />
-              </Row>
               <Row label={t("settings.language")}>
                 <Segmented<Locale>
                   value={locale}
@@ -163,10 +147,6 @@ export function SettingsPage() {
 
           {activeTab === "ai" && (
             <AIConfigPanel t={t} locale={locale} />
-          )}
-
-          {activeTab === "integrations" && (
-            <IntegrationsPanel t={t} />
           )}
 
           {activeTab === "about" && (
@@ -556,181 +536,6 @@ function AIConfigPanel({ t, locale }: { t: (k: string) => string; locale: string
     </div>
   );
 }
-
-/* ── Integrations panel ───────────────────────────────────────────── */
-
-function IntegrationsPanel({ t }: { t: (k: string) => string }) {
-  return (
-    <div>
-      <h2 className="text-[15px] font-semibold text-text-primary mb-5">{t("settings.integrations")}</h2>
-
-      <CalendarFeedCard t={t} />
-      <ImportCalendarCard t={t} />
-    </div>
-  );
-}
-
-/* ── Import external calendar (#169 V2) ───────────────────────────── */
-
-export function ImportCalendarCard({ t }: { t: (k: string) => string }) {
-  const { events, sourceName, hadRecurrence, importIcs, clear } = useImportedCalendarStore();
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  async function onPick(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // allow re-picking the same file
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const count = importIcs(text, file.name);
-      if (count === 0) toast.error(t("calendar.import.empty"), "");
-      else toast.success(t("calendar.import.done").replace("{n}", String(count)));
-    } catch {
-      toast.error(t("calendar.import.error"), "");
-    }
-  }
-
-  const summary =
-    sourceName !== null
-      ? t("calendar.import.summary").replace("{n}", String(events.length)).replace("{name}", sourceName)
-      : t("calendar.import.hint");
-
-  return (
-    <div className="surface-card overflow-hidden mt-3">
-      <div className="px-5 py-4">
-        <span className="text-[13px] font-medium text-text-primary">{t("calendar.import.title")}</span>
-        <div className="mt-0.5 text-[11px] text-text-muted">{summary}</div>
-        {sourceName !== null && hadRecurrence && (
-          <div className="mt-0.5 text-[11px] text-text-faint">{t("calendar.import.recurrence")}</div>
-        )}
-
-        <div className="mt-3 flex items-center gap-2">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".ics,text/calendar"
-            hidden
-            onChange={onPick}
-          />
-          <button onClick={() => fileRef.current?.click()} className="btn btn-secondary" style={{ height: 32, fontSize: 12 }}>
-            {t("calendar.import.button")}
-          </button>
-          {sourceName !== null && (
-            <button onClick={clear} className="btn btn-secondary" style={{ height: 32, fontSize: 12 }}>
-              {t("calendar.import.clear")}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ── Calendar ICS feed (#169 V1) ──────────────────────────────────── */
-
-export function CalendarFeedCard({ t }: { t: (k: string) => string }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [rotating, setRotating] = useState(false);
-  const [confirmRotate, setConfirmRotate] = useState(false);
-
-  // Fetch once on mount. Uses the stable module-level translator for the error
-  // toast so the effect doesn't depend on the per-render `t`, which would re-run
-  // (and re-fetch) on every render.
-  useEffect(() => {
-    let alive = true;
-    api
-      .getCalendarFeed()
-      .then((r) => { if (alive) setUrl(r.url); })
-      .catch(() => { if (alive) toast.error(translate("calendar.feed.error"), ""); })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
-  }, []);
-
-  async function copy() {
-    if (!url) return;
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success(t("calendar.feed.copied"));
-    } catch {
-      toast.error(t("calendar.feed.copyError"), "");
-    }
-  }
-
-  async function rotate() {
-    if (rotating) return; // ConfirmDialog has no busy state — guard double-confirm
-    setRotating(true);
-    try {
-      const r = await api.rotateCalendarFeed();
-      setUrl(r.url);
-      toast.success(t("calendar.feed.rotated"));
-      setConfirmRotate(false); // close only on success
-    } catch {
-      // Keep the dialog open so the user can retry. A retry is safe and
-      // self-heals the rare "rotated server-side but the response was lost"
-      // case: it returns the current valid URL.
-      toast.error(t("calendar.feed.error"), "");
-    } finally {
-      setRotating(false);
-    }
-  }
-
-  return (
-    <div className="surface-card overflow-hidden mt-3">
-      <div className="px-5 py-4">
-        <div className="flex items-center gap-2">
-          <span className="text-[13px] font-medium text-text-primary">{t("calendar.feed.title")}</span>
-        </div>
-        <div className="mt-0.5 text-[11px] text-text-muted">{t("calendar.feed.hint")}</div>
-
-        <div className="mt-3 flex items-center gap-2">
-          <input
-            readOnly
-            value={loading ? t("calendar.feed.loading") : url ?? ""}
-            aria-label={t("calendar.feed.title")}
-            onFocus={(e) => e.currentTarget.select()}
-            className="input flex-1"
-            style={{ height: 32, fontSize: 12, fontFamily: "monospace" }}
-          />
-          <button
-            onClick={copy}
-            disabled={loading || !url}
-            className="btn btn-secondary"
-            style={{ height: 32, fontSize: 12 }}
-          >
-            {t("calendar.feed.copy")}
-          </button>
-        </div>
-
-        <div className="mt-2 flex items-center justify-between">
-          <span className="text-[11px] text-text-faint">{t("calendar.feed.privacy")}</span>
-          <button
-            onClick={() => setConfirmRotate(true)}
-            disabled={loading || rotating}
-            aria-busy={rotating}
-            className="btn btn-secondary inline-flex items-center gap-1.5"
-            style={{ height: 30, fontSize: 12 }}
-          >
-            {rotating ? <Spinner size={12} /> : null}
-            {t("calendar.feed.regenerate")}
-          </button>
-        </div>
-      </div>
-
-      <ConfirmDialog
-        open={confirmRotate}
-        danger
-        title={t("calendar.feed.regenerate.confirm.title")}
-        message={t("calendar.feed.regenerate.confirm")}
-        confirmLabel={t("calendar.feed.regenerate")}
-        onConfirm={rotate}
-        onCancel={() => setConfirmRotate(false)}
-      />
-    </div>
-  );
-}
-
-/* ── PersonForm ───────────────────────────────────────────────────── */
 
 /* ── Storage panel ────────────────────────────────────────────────── */
 

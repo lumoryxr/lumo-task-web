@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { IconCalendar, IconCheck, IconClock, IconHabit, IconMatrix, IconNote, IconProject, IconSparkle, IconStats } from "@/components/icons";
+import { IconCalendar, IconCheck, IconClock, IconHabit, IconMatrix, IconNote, IconProject, IconShare, IconSparkle, IconStats } from "@/components/icons";
 import { useT } from "@/i18n/useT";
 import { useAppStore } from "@/store/useAppStore";
 import { selectIsSignedIn, useAuthStore } from "@/store/useAuthStore";
@@ -9,7 +9,7 @@ import type { CompletedEntry } from "@/types/task";
 import { computeWeekStats, computeAllTimeStats } from "@/utils/stats";
 import { computeDashboard, deltaPct } from "@/utils/statsDashboard";
 import { useProjectsStore } from "@/store/useProjectsStore";
-import { currentStreak as habitStreak } from "@/utils/habits";
+import { currentStreak as habitStreak, habitsWeekSummary } from "@/utils/habits";
 import { shouldShowWrapped, markWrappedShown, computePrevWeekStats, computeMonthStats, shouldShowMonthlyWrapped, markMonthlyWrappedShown, computeYearStats, shouldShowYearlyWrapped, markYearlyWrappedShown } from "@/utils/wrapped";
 import { pendingStreakMilestone, markStreakMilestoneCelebrated } from "@/utils/streakMilestone";
 import { useNavigate } from "react-router-dom";
@@ -358,13 +358,8 @@ export function StatsPage() {
               </StatsCard>
             </div>
 
-            {/* Habit week section */}
-            <HabitWeekSection
-              habits={habits}
-              logs={habitLogs}
-              weekStart={week.weekStart}
-              weekEnd={week.weekEnd}
-            />
+            {/* Habits this week */}
+            <HabitWeekSection habits={habits} logs={habitLogs} weekStart={week.weekStart} />
 
             {/* All time — the long view, independent of the range above */}
             <section aria-labelledby="stats-alltime" className="surface-card p-4 sm:p-5">
@@ -379,17 +374,19 @@ export function StatsPage() {
               </dl>
             </section>
 
-            {/* Share card */}
-            <section>
+            {/* Share your week — the poster, framed like every other panel */}
+            <StatsCard icon={<IconShare size={15} />} title={t("stats.share.sectionTitle")} sub={t("stats.share.sectionSub")}>
               <ShareCard
                 tasksCompleted={week.tasksCompleted}
+                prevTasksCompleted={prevWeekStats.tasksCompleted}
                 focusHours={focusHours}
                 currentStreak={allTime.currentStreak}
+                habitCheckIns={habitsWeekSummary(habits, habitLogs, week.weekStart).checkIns}
                 byDay={week.byDay}
                 userName={userName}
                 weekLabel={weekLabel}
               />
-            </section>
+            </StatsCard>
           </>
         )}
       </div>

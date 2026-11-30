@@ -81,7 +81,7 @@ and must NOT be filed** (they'd be closed-on-arrival); 5 remain fileable.
 > No bare `app.loading` text remains in `src/pages`; loading states use `Spinner`/`aria-busy`/skeletons.
 **Area:** frontend · **Difficulty:** ⭐⭐
 **Why:** Skeletons exist for Today/Stats/Habits/Projects; extend the pattern to any remaining page that still renders plain `app.loading` text (verify which — e.g. Countdown or a project sub-view).
-**Scope:** Reuse `Skeleton`/`SkeletonScreen` from `src/components/Skeleton.tsx` + `skeletons.tsx`; add a content-shaped skeleton for the target page's loading state; honor `prefers-reduced-motion` + in-product `reducedMotion` (mirror existing skeletons). Add a small component test.
+**Scope:** Reuse `Skeleton`/`SkeletonScreen` from `src/components/Skeleton.tsx` + `skeletons.tsx`; add a content-shaped skeleton for the target page's loading state; honor `prefers-reduced-motion` (mirror existing skeletons). Add a small component test.
 **Acceptance:** Target page shows a token-driven skeleton while loading; `role=status`/`aria-busy` semantics match existing ones; reduced-motion collapses animation; test green.
 
 ### 6. [frontend] Consistent focus-ring / hover on one interactive list
@@ -129,7 +129,7 @@ and must NOT be filed** (they'd be closed-on-arrival); 5 remain fileable.
 ### 12. [frontend/a11y] Update `<html lang>` when the user switches EN ⇄ ZH
 **Area:** a11y · **Difficulty:** ⭐⭐
 **Why:** The app is fully bilingual with runtime switching, but `index.html` hardcodes `lang="en"` and nothing updates it (verified: only `document.documentElement.classList` is touched, never `.lang`). Screen readers pick the wrong pronunciation and search engines mis-tag the page language.
-**Scope:** When the active language changes (see the i18n/language state in `src/store/useAppStore.ts` + `src/i18n`), set `document.documentElement.lang` to `"en"` or `"zh"`. A tiny effect/hook mirroring `useReducedMotionClass.ts` (which already toggles a root class) is the natural pattern. Add a small test asserting the attribute follows the language.
+**Scope:** When the active language changes (see the i18n/language state in `src/store/useAppStore.ts` + `src/i18n`), set `document.documentElement.lang` to `"en"` or `"zh"`. A tiny effect/hook (see `useDocumentLang.ts`) is the natural pattern. Add a small test asserting the attribute follows the language.
 **Acceptance:** `document.documentElement.lang` reflects the selected language on load and on switch; test green; no hydration/console warnings.
 
 ### 13. [test] Unit test for the `useCoarsePointer` hook

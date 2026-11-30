@@ -310,7 +310,7 @@ function buildResponses(route: RouteDef): Record<string, unknown> {
   if (route.request || route.query) {
     out["400"] ??= errorResponse("Validation failed — see `error.fields` for the offending inputs");
   }
-  if (route.auth !== "public" && route.auth !== "feed-token") {
+  if (route.auth !== "public") {
     out["401"] ??= errorResponse("Missing, malformed, or expired bearer token");
   }
   out["500"] ??= errorResponse(
@@ -321,9 +321,7 @@ function buildResponses(route: RouteDef): Record<string, unknown> {
 }
 
 function securityFor(auth: AuthMode): unknown[] | undefined {
-  // `feed-token` carries its credential in the query string, which the operation
-  // documents as a parameter rather than a security scheme.
-  return auth === "public" || auth === "feed-token" ? undefined : [{ bearerAuth: [] }];
+  return auth === "public" ? undefined : [{ bearerAuth: [] }];
 }
 
 function buildOperation(route: RouteDef): Record<string, unknown> {
@@ -356,16 +354,6 @@ function buildOperation(route: RouteDef): Record<string, unknown> {
         schema,
       });
     }
-  }
-
-  if (route.auth === "feed-token") {
-    parameters.push({
-      name: "token",
-      in: "query",
-      required: true,
-      description: "The user's unguessable, rotatable calendar-feed token.",
-      schema: { type: "string" },
-    });
   }
 
   if (parameters.length) op.parameters = parameters;

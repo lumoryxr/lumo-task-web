@@ -779,16 +779,6 @@ export const api = {
     return req<AppSettings>("GET", "/settings");
   },
 
-  /** Calendar ICS feed (#169 V1): the subscribable secret URL + its token. */
-  async getCalendarFeed(): Promise<{ token: string; url: string }> {
-    return req<{ token: string; url: string }>("GET", "/calendar/feed");
-  },
-
-  /** Rotate the calendar feed token — invalidates the old subscription URL. */
-  async rotateCalendarFeed(): Promise<{ token: string; url: string }> {
-    return req<{ token: string; url: string }>("POST", "/calendar/feed/rotate");
-  },
-
   // ── Feedback (#473 follow-up) ───────────────────────────────────────────────
   /** The caller's own feedback (newest first) + whether they may administer. */
   async listFeedback(): Promise<FeedbackListResponse> {
@@ -820,8 +810,6 @@ export const api = {
   async patchSettings(patch: {
     locale?: string;
     accent?: string;
-    density?: string;
-    reduced_motion?: boolean;
     ai_enabled?: boolean;
     onboarding_complete?: boolean;
     ai_provider?: "openai" | "deepseek" | "claude" | "custom";
@@ -844,7 +832,6 @@ export const api = {
       recentCompleted?: { title: string; completedAt: string }[];
       locale?: string;
       userName?: string;
-      calendarBusyHours?: number;
     };
   }): Promise<{ reply: string; mood: "idle" | "happy" | "excited"; fallback: boolean; toolsUsed?: string[] }> {
     return req("POST", "/ai/chat", body);

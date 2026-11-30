@@ -123,11 +123,6 @@ export const ChatContextSchema = z.object({
   userName: z.string().max(100).optional(),
   species: z.enum(["dog", "cat", "fox", "panda", "robot"]).optional(),
   petName: z.string().max(50).optional(),
-  /**
-   * Hours already booked in the user's imported calendar today. Bounded so a
-   * malformed client value can't distort planning; feeds generate_today_plan.
-   */
-  calendarBusyHours: z.number().nonnegative().max(24).optional(),
 });
 
 export const ChatRequestSchema = z.object({

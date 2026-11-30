@@ -110,7 +110,7 @@ app.get("/export", authMiddleware, exportLimit, async (c) => {
     // to a boolean so the export never carries a credential.
     const settings = await queryOne<Record<string, unknown>>(
       `SELECT
-         locale, accent, density, reduced_motion, ai_enabled, ai_provider, ai_model,
+         locale, accent, ai_enabled, ai_provider, ai_model,
          ai_base_url, pomodoro_duration, short_break, long_break, long_break_interval,
          auto_start_breaks, notifications_enabled, onboarding_complete, ai_cloud_used,
          ai_cloud_month, morning_reminder_time, evening_reminder_time, due_alerts_enabled,

@@ -235,27 +235,17 @@ active (.active): bg: accent-fog, color: accent-primary
 | Page transition | 160ms fade | ease-out |
 | Drag-drop indicator | immediate | none |
 
-**Reduced motion:** Add class `reduce-motion` to root `<div>`. CSS rule:
-```css
-.reduce-motion * { animation: none !important; transition: none !important; }
-```
-Read from `useAppStore` → `reducedMotion` setting.
+**Reduced motion:** follows the OS `prefers-reduced-motion` preference only
+(there is no in-app toggle). `index.css` ships a global
+`@media (prefers-reduced-motion: reduce)` reset that collapses animation and
+transition durations; a standards test keeps it in place.
 
 ---
 
-## 7. Density System
+## 7. Density
 
-Two density levels, toggled in Settings:
-
-| Density | Class | Effect |
-|---------|-------|--------|
-| Comfortable (default) | `.density-comfortable` | Standard spacing — task rows 52px, list gaps 8px |
-| Compact | `.density-compact` | Tighter — task rows 40px, list gaps 4px |
-
-Apply both density and reduce-motion classes to the root div:
-```tsx
-<div className={`density-${density}${reducedMotion ? ' reduce-motion' : ''}`}>
-```
+There is a single layout density. (A Comfortable / Compact setting existed but
+never changed the layout and was removed.)
 
 ---
 

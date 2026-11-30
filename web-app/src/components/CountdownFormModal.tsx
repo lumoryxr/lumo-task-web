@@ -149,66 +149,38 @@ export function CountdownFormModal({ event, onSave, onClose }: CountdownFormModa
 
   const isEdit = !!event;
 
+  const title = isEdit ? t("countdown.form.edit") : t("countdown.form.new");
+
   return createPortal(
     <div
-      style={{
-        position: "fixed", inset: 0, zIndex: 200,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        background: "rgba(0,0,0,0.6)",
-        backdropFilter: "blur(4px)",
-      }}
+      className="task-dialog-backdrop fade-in z-[200]"
+      style={{ background: "rgba(8, 11, 10, 0.6)", backdropFilter: "blur(6px)" }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
         role="dialog"
         aria-modal="true"
+        aria-label={title}
         ref={dialogRef}
         tabIndex={-1}
-        style={{
-          background: "var(--bg-elevated)",
-          border: "1px solid var(--border-default)",
-          borderRadius: "var(--radius-lg)",
-          boxShadow: "var(--shadow-lifted)",
-          width: 420,
-          maxWidth: "calc(100vw - 32px)",
-          maxHeight: "90vh",
-          overflowY: "auto",
-        }}
+        className="task-dialog border rounded-[14px] bg-elevated shadow-lifted"
+        style={{ borderColor: "var(--border-default)", minHeight: "auto", maxWidth: 460 }}
       >
-        {/* Header */}
-        <div style={{
-          display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "16px 20px",
-          borderBottom: "1px solid var(--border-faint)",
-        }}>
-          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
-            {isEdit ? t("countdown.form.edit") : t("countdown.form.new")}
-          </h2>
-          <button
-            onClick={onClose}
-            aria-label={t("qc.close")}
-            style={{
-              display: "flex", alignItems: "center", justifyContent: "center",
-              width: 28, height: 28, borderRadius: "var(--radius-sm)",
-              background: "transparent", border: "none",
-              color: "var(--text-muted)", cursor: "pointer",
-              transition: "background 120ms, color 120ms",
-            }}
-            onMouseEnter={(e) => {
-              (e.currentTarget as HTMLElement).style.background = "var(--bg-subtle)";
-              (e.currentTarget as HTMLElement).style.color = "var(--text-primary)";
-            }}
-            onMouseLeave={(e) => {
-              (e.currentTarget as HTMLElement).style.background = "transparent";
-              (e.currentTarget as HTMLElement).style.color = "var(--text-muted)";
-            }}
-          >
-            <IconClose size={14} />
-          </button>
-        </div>
+        <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
+          <header className="flex items-center gap-3 px-[18px] py-4 border-b border-border-faint flex-shrink-0">
+            <h2 className="flex-1 min-w-0 text-[13px] font-semibold text-text-primary truncate">{title}</h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t("qc.close")}
+              title={t("qc.close")}
+              className="flex-shrink-0 flex items-center justify-center w-6 h-6 rounded-md text-text-muted border border-border-default bg-transparent hover:bg-subtle hover:text-text-primary hover:border-border-strong transition-colors"
+            >
+              <IconClose size={12} />
+            </button>
+          </header>
 
-        {/* Form body */}
-        <form onSubmit={handleSubmit} style={{ padding: "20px" }}>
+          <div className="task-dialog__body px-[18px] py-4">
           {/* Title + Emoji row */}
           <div style={{ display: "flex", gap: 10, marginBottom: 16 }}>
             {/* Emoji */}
@@ -371,7 +343,7 @@ export function CountdownFormModal({ event, onSave, onClose }: CountdownFormModa
           </div>
 
           {/* Note */}
-          <div style={{ marginBottom: 24 }}>
+          <div>
             <Label text={t("countdown.form.note")} />
             <textarea
               value={form.note}
@@ -387,47 +359,22 @@ export function CountdownFormModal({ event, onSave, onClose }: CountdownFormModa
             />
           </div>
 
-          {/* Actions */}
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                padding: "8px 18px",
-                borderRadius: "var(--radius-md)",
-                border: "1px solid var(--border-default)",
-                background: "transparent",
-                color: "var(--text-secondary)",
-                fontSize: 13, fontWeight: 500, cursor: "pointer",
-                transition: "background 120ms",
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-subtle)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-            >
+          </div>
+
+          <footer className="flex items-center justify-end gap-2 px-[18px] py-3 border-t border-border-faint flex-shrink-0">
+            <button type="button" onClick={onClose} className="btn btn-ghost">
               {t("countdown.btn.cancel")}
             </button>
             <button
               type="submit"
               disabled={busy}
               aria-label={isEdit ? t("countdown.form.save") : t("countdown.form.create")}
-              style={{
-                padding: "8px 20px",
-                borderRadius: "var(--radius-md)",
-                border: "1px solid var(--accent-edge)",
-                background: busy ? "var(--bg-subtle)" : "var(--accent-fog)",
-                color: "var(--accent-primary)",
-                fontSize: 13, fontWeight: 600, cursor: busy ? "not-allowed" : "pointer",
-                transition: "background 120ms, opacity 120ms",
-                opacity: busy ? 0.6 : 1,
-                minWidth: 72, display: "inline-flex", alignItems: "center", justifyContent: "center",
-              }}
-              onMouseEnter={(e) => { if (!busy) (e.currentTarget.style.background = "rgba(61,255,160,0.18)"); }}
-              onMouseLeave={(e) => { if (!busy) (e.currentTarget.style.background = "var(--accent-fog)"); }}
               aria-busy={busy}
+              className="btn btn-primary min-w-[96px] justify-center"
             >
               {busy ? <Spinner /> : isEdit ? t("countdown.form.save") : t("countdown.form.create")}
             </button>
-          </div>
+          </footer>
         </form>
       </div>
     </div>,

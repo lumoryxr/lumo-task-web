@@ -41,8 +41,8 @@
 ## Standard dimensions (self-audit, tests exist)
 
 - [ ] **Authn** — every protected route behind `authMiddleware`; no route
-      accidentally public (audit the route table; the calendar `.ics` feed is the
-      *only* intended public, token-capability endpoint).
+      accidentally public (audit the route table; there is no public
+      token-capability endpoint since the calendar `.ics` feed was removed).
 - [ ] **Authz / tenancy** — every query re-scoped by `user_id`; no IDOR on
       `:id` paths (cross-tenant read/write/delete all 404, not 200).
 - [ ] **Input** — Zod validation at every boundary; body-size bounds; oversized

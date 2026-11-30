@@ -1,5 +1,5 @@
 /**
- * App-level UI state: route, language, theme, density, reduced motion.
+ * App-level UI state: route, language, theme.
  *
  * Task data lives in `useTasksStore.ts` to keep server-state and UI-state
  * separate.
@@ -11,7 +11,6 @@ import type { Locale, AppSettings } from "@/types/task";
 import { api } from "@/api/client";
 
 export type Accent = "green" | "cyan" | "amber" | "graphite";
-export type Density = "comfortable" | "compact";
 export type Route = "today" | "matrix" | "focus" | "settings";
 
 const ACCENT_THEMES: Record<Accent, {
@@ -57,8 +56,6 @@ export type MatrixView = "matrix" | "calendar";
 function persistAppearance(patch: {
   locale?: Locale;
   accent?: Accent;
-  density?: Density;
-  reduced_motion?: boolean;
 }) {
   if (!localStorage.getItem("lumo.token")) return; // local mode → localStorage only
   // Best-effort: the change already applied + persisted locally, so a transient
@@ -69,19 +66,15 @@ function persistAppearance(patch: {
 interface AppState {
   locale: Locale;
   accent: Accent;
-  density: Density;
-  reducedMotion: boolean;
   /** Whether the user has completed (or skipped) onboarding. */
   onboarded: boolean;
   matrixView: MatrixView;
   setLocale: (l: Locale) => void;
   setAccent: (a: Accent) => void;
-  setDensity: (d: Density) => void;
-  setReducedMotion: (b: boolean) => void;
   setOnboarded: (b: boolean) => void;
   setMatrixView: (v: MatrixView) => void;
   /** Apply appearance prefs fetched from the account WITHOUT re-pushing them. */
-  applyServerAppearance: (s: Pick<AppSettings, "locale" | "accent" | "density" | "reduced_motion">) => void;
+  applyServerAppearance: (s: Pick<AppSettings, "locale" | "accent">) => void;
   /** Pull appearance prefs from the account (source of truth) on sign-in. */
   loadAppearance: () => Promise<void>;
 }
@@ -91,8 +84,6 @@ export const useAppStore = create<AppState>()(
     (set, get) => ({
       locale: "en",
       accent: "green",
-      density: "comfortable",
-      reducedMotion: false,
       onboarded: false,
       matrixView: "matrix",
       setLocale: (locale) => {
@@ -104,14 +95,6 @@ export const useAppStore = create<AppState>()(
         set({ accent });
         persistAppearance({ accent });
       },
-      setDensity: (density) => {
-        set({ density });
-        persistAppearance({ density });
-      },
-      setReducedMotion: (reducedMotion) => {
-        set({ reducedMotion });
-        persistAppearance({ reduced_motion: reducedMotion });
-      },
       setOnboarded: (onboarded) => set({ onboarded }),
       setMatrixView: (matrixView) => set({ matrixView }),
       applyServerAppearance: (s) => {
@@ -119,8 +102,6 @@ export const useAppStore = create<AppState>()(
         set({
           locale: s.locale,
           accent: s.accent,
-          density: s.density,
-          reducedMotion: s.reduced_motion,
         });
       },
       async loadAppearance() {
@@ -132,6 +113,15 @@ export const useAppStore = create<AppState>()(
         }
       },
     }),
-    { name: "lumo.app.v1" }
+    {
+      name: "lumo.app.v1",
+      // v1 dropped the Density and Reduced-motion settings: strip their keys
+      // from state saved by older versions so nothing stale lingers.
+      version: 1,
+      migrate: (persisted) => {
+        const { density: _density, reducedMotion: _reducedMotion, ...rest } = (persisted ?? {}) as Record<string, unknown>;
+        return rest as unknown as AppState;
+      },
+    }
   )
 );

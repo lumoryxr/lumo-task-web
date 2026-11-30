@@ -1,136 +1,166 @@
+import { IconCheck, IconHabit } from "@/components/icons";
+import { ProgressRing } from "@/components/ProgressRing";
+import { StatsCard } from "@/components/stats/StatsCard";
 import { useT } from "@/i18n/useT";
 import type { Habit, HabitLog } from "@/types/task";
-import { currentStreak, habitColor, toDateStr } from "@/utils/habits";
+import { currentStreak, habitColor, habitsWeekSummary, habitWeek, type HabitWeek } from "@/utils/habits";
 
-function weekTarget(habit: Habit): number {
-  switch (habit.frequency) {
-    case "daily": return 7;
-    case "weekdays": return 5;
-    case "weekend": return 2;
-    case "days_of_week": return (habit.frequencyDays ?? []).length;
-    case "times_per_week": return habit.frequencyTimes ?? 3;
-    case "interval": return Math.max(1, Math.floor(7 / (habit.frequencyInterval ?? 2)));
-    default: return 7;
-  }
+const DAY_KEYS = [
+  "stats.day.sun", "stats.day.mon", "stats.day.tue", "stats.day.wed",
+  "stats.day.thu", "stats.day.fri", "stats.day.sat",
+];
+
+/** `color` mixed into transparent at `pct`% (habit colours are CSS variables). */
+const tint = (color: string, pct: number) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+
+const STATUS: Record<HabitWeek["status"], { key: string; color: string }> = {
+  done: { key: "stats.habits.done", color: "var(--status-success)" },
+  ontrack: { key: "stats.habits.ontrack", color: "var(--status-info)" },
+  behind: { key: "stats.habits.behind", color: "var(--status-warning)" },
+};
+
+type DayState = "done" | "today" | "missed" | "future" | "rest";
+
+function dayState(d: HabitWeek["days"][number]): DayState {
+  if (d.done) return "done";
+  if (d.isToday) return "today";
+  if (d.future) return "future";
+  return d.scheduled ? "missed" : "rest";
 }
 
-interface CardProps {
-  habit: Habit;
-  logs: HabitLog[];
-  weekStart: Date;
-  weekEnd: Date;
-}
-
-function HabitWeekCard({ habit, logs, weekStart, weekEnd }: CardProps) {
+/**
+ * Stats → "Habits this week": one row per habit with its week as seven dots
+ * (filled = checked in, ring = missed, dim = still to come / not scheduled),
+ * the count against the week's target, and a status judged by pace — on a
+ * Wednesday a daily habit is due 4 check-ins, not 7, so the start of a week
+ * never reads as failing. The header ring sums every habit's check-ins so far.
+ */
+export function HabitWeekSection({ habits, logs, weekStart }: { habits: Habit[]; logs: HabitLog[]; weekStart: Date }) {
   const t = useT();
-  const color = habitColor(habit);
-  const weekStartStr = toDateStr(weekStart);
-  const weekEndStr = toDateStr(weekEnd);
+  if (habits.length === 0) return null;
 
-  const doneCount = logs.filter(
-    (l) => l.habitId === habit.id && l.date >= weekStartStr && l.date <= weekEndStr,
-  ).length;
-
-  const targetCount = weekTarget(habit);
-  const rate = targetCount === 0 ? 0 : Math.min(1, doneCount / targetCount);
-  const pct = Math.round(rate * 100);
-  const streak = currentStreak(habit, logs);
-
-  let statusKey: string;
-  let statusColor: string;
-  if (rate >= 0.85) {
-    statusKey = "stats.habits.ontrack";
-    statusColor = "var(--status-success)";
-  } else if (rate >= 0.5) {
-    statusKey = "stats.habits.keepgoing";
-    statusColor = "var(--status-warning)";
-  } else {
-    statusKey = "stats.habits.needsattention";
-    statusColor = "var(--status-urgent)";
-  }
+  const summary = habitsWeekSummary(habits, logs, weekStart);
+  const dayLabels = DAY_KEYS.map((k) => t(k).slice(0, 2));
 
   return (
-    <div
-      className="flex flex-col gap-2 p-3 surface-card"
-      style={{ borderLeft: `3px solid ${color}` }}
+    <StatsCard
+      icon={<IconHabit size={15} />}
+      title={t("stats.habits.section")}
+      sub={t("stats.habits.sub")}
+      aside={
+        <div data-testid="habit-week-summary" className="flex items-center gap-2.5">
+          <div className="text-right">
+            <div className="text-[16px] font-semibold text-text-primary tabular-nums leading-none">
+              {summary.checkIns}/{summary.dueSoFar}
+            </div>
+            <div className="mt-1 text-[11px] text-text-muted">{t("stats.habits.soFar")}</div>
+          </div>
+          <ProgressRing pct={summary.pct} color="var(--accent-primary)" size={40} stroke={4} />
+        </div>
+      }
     >
-      <div className="flex items-center gap-1.5 min-w-0">
-        {habit.emoji && (
-          <span className="text-base leading-none flex-shrink-0">{habit.emoji}</span>
-        )}
-        <span className="text-[13px] font-medium text-text-primary truncate">{habit.title}</span>
+      {/* Day initials over the dot columns (desktop) */}
+      <div aria-hidden="true" className="hidden sm:grid grid-cols-[minmax(0,1fr)_auto_112px] gap-4 px-2 mb-1.5">
+        <span />
+        <div className="grid grid-cols-7 gap-1.5">
+          {dayLabels.map((d, i) => (
+            <span key={i} className="w-[22px] text-center text-[10px] font-medium text-text-faint">{d}</span>
+          ))}
+        </div>
+        <span />
       </div>
 
-      <div className="flex items-baseline gap-1">
-        <span
-          className="text-[20px] font-bold tabular-nums leading-none"
-          style={{ color }}
-        >
-          {doneCount}
-        </span>
-        <span className="text-[12px] text-text-muted">/ {targetCount}</span>
-      </div>
-
-      <div
-        className="h-1.5 rounded-full overflow-hidden"
-        style={{ background: "var(--bg-elevated)" }}
-        role="progressbar"
-        aria-label={habit.title}
-        aria-valuenow={pct}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <div
-          className="h-full rounded-full transition-all"
-          style={{ width: `${pct}%`, background: color }}
-        />
-      </div>
-
-      <div className="flex items-center justify-between gap-1">
-        <span
-          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md truncate"
-          style={{ color: statusColor, background: `${statusColor}18` }}
-        >
-          {t(statusKey)}
-        </span>
-        {streak > 0 && (
-          <span className="text-[10px] text-text-faint flex-shrink-0">
-            🔥 {streak} {t("stats.habits.streak")}
-          </span>
-        )}
-      </div>
-    </div>
+      <ul className="m-0 p-0 list-none flex flex-col">
+        {habits.map((habit) => (
+          <HabitWeekRow key={habit.id} habit={habit} logs={logs} weekStart={weekStart} dayLabels={dayLabels} />
+        ))}
+      </ul>
+    </StatsCard>
   );
 }
 
-interface Props {
-  habits: Habit[];
+function HabitWeekRow({
+  habit,
+  logs,
+  weekStart,
+  dayLabels,
+}: {
+  habit: Habit;
   logs: HabitLog[];
   weekStart: Date;
-  weekEnd: Date;
-}
-
-export function HabitWeekSection({ habits, logs, weekStart, weekEnd }: Props) {
+  dayLabels: string[];
+}) {
   const t = useT();
-
-  if (habits.length === 0) return null;
+  const color = habitColor(habit);
+  const week = habitWeek(habit, logs, weekStart);
+  const streak = currentStreak(habit, logs);
+  const status = STATUS[week.status];
 
   return (
-    <section>
-      <h2 className="text-[13px] font-semibold text-text-secondary mb-3">
-        {t("stats.habits.section")}
-      </h2>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {habits.map((habit) => (
-          <HabitWeekCard
-            key={habit.id}
-            habit={habit}
-            logs={logs}
-            weekStart={weekStart}
-            weekEnd={weekEnd}
-          />
-        ))}
+    <li
+      aria-label={habit.title}
+      data-status={week.status}
+      className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_auto_112px] items-center gap-x-4 gap-y-2.5 px-2 py-3 border-t border-border-faint first:border-t-0"
+    >
+      {/* Habit */}
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span
+          aria-hidden="true"
+          className="flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-lg text-[16px]"
+          style={{ background: tint(color, 16), boxShadow: `inset 0 0 0 1px ${tint(color, 28)}` }}
+        >
+          {habit.emoji || "✨"}
+        </span>
+        <div className="min-w-0">
+          <div className="text-[13px] font-medium text-text-primary truncate">{habit.title}</div>
+          {streak > 0 && (
+            <div className="text-[11px] text-text-muted">
+              🔥 {streak} {t("stats.habits.streak")}
+            </div>
+          )}
+        </div>
       </div>
-    </section>
+
+      {/* Count + status — top-right on phones, last column on desktop */}
+      <div className="flex flex-col items-end gap-1 sm:order-3">
+        <span data-testid={`habit-count-${habit.id}`} className="text-[13px] font-semibold text-text-primary tabular-nums">
+          {week.done}/{week.target}
+        </span>
+        <span
+          className="rounded-full px-2 text-[10.5px] font-semibold leading-[18px] whitespace-nowrap"
+          style={{ color: status.color, background: tint(status.color, 14) }}
+        >
+          {t(status.key)}
+        </span>
+      </div>
+
+      {/* The week as seven dots */}
+      <ul aria-label={habit.title} className="col-span-2 sm:col-span-1 sm:order-2 m-0 p-0 list-none grid grid-cols-7 gap-1.5 justify-items-center">
+        {week.days.map((d, i) => {
+          const state = dayState(d);
+          return (
+            <li
+              key={d.date}
+              data-state={state}
+              title={`${dayLabels[i]} ${d.date}`}
+              className="flex items-center justify-center w-[22px] h-[22px] rounded-full"
+              style={{
+                background: state === "done" ? color : state === "rest" || state === "future" ? "var(--bg-elevated)" : "transparent",
+                boxShadow:
+                  state === "missed"
+                    ? "inset 0 0 0 1.5px var(--border-strong)"
+                    : state === "today"
+                      ? `inset 0 0 0 1.5px ${color}`
+                      : "none",
+                opacity: state === "future" ? 0.55 : 1,
+                color: "var(--text-inverse)",
+              }}
+            >
+              {state === "done" && <IconCheck size={11} strokeWidth={3} />}
+            </li>
+          );
+        })}
+      </ul>
+    </li>
   );
 }

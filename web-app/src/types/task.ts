@@ -113,8 +113,6 @@ export interface ProviderConfig {
 export interface AppSettings {
   locale: "en" | "zh";
   accent: "green" | "cyan" | "amber" | "graphite";
-  density: "comfortable" | "compact";
-  reduced_motion: boolean;
   ai_enabled: boolean;
   pomodoro_duration: number;
   short_break: number;

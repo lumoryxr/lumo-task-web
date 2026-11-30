@@ -337,7 +337,7 @@ Write comments only when the **why** is non-obvious. Never comment what the code
 |-------|------|
 | `useTasksStore` | tasks[], completed[], loading flags, CRUD + complete/uncomplete actions |
 | `usePeopleStore` | people[], CRUD actions |
-| `useAppStore` | locale, accent, density, reducedMotion |
+| `useAppStore` | locale, accent, onboarding |
 
 ### 8.2 Derived Data in Components
 

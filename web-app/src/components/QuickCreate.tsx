@@ -24,7 +24,6 @@ import type { Quadrant, TaskRecurrence } from "@/types/task";
 interface QuickCreateProps {
   initialQuadrant?: Quadrant;
   initialTitle?: string;
-  initialDue?: string;
   /** When set, the created task is filed under this project. */
   projectId?: string;
   /** Group inside `projectId` to file the task into (only while that project stays selected). */
@@ -41,7 +40,7 @@ interface QuickCreateProps {
  * asks whether to keep it, and a kept draft is restored the next time the
  * form opens (even after a reload).
  */
-export function QuickCreate({ initialQuadrant = "Q2", initialTitle, initialDue, projectId, sectionId, onClose, onCreated }: QuickCreateProps) {
+export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, sectionId, onClose, onCreated }: QuickCreateProps) {
   const t = useT();
   const locale = useAppStore((s) => s.locale);
   const create = useTasksStore((s) => s.create);
@@ -58,7 +57,7 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, initialDue, 
     title: initialTitle ?? "",
     quadrant: initialQuadrant,
     duration: 30,
-    dueDate: initialDue ?? todayISO,
+    dueDate: todayISO,
     assigneeIds: [],
     recurrence: "none",
     tags: [],

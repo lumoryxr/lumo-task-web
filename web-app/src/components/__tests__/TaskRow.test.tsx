@@ -41,15 +41,17 @@ vi.mock("@/store/usePeopleStore", () => ({
     sel({ people: Object.values(mockPeople), byId: (id: string) => mockPeople[id] }),
 }));
 
-// Mutable so individual tests can flip reduced-motion (name must start with
-// "mock" to satisfy vi.mock hoisting rules).
-const mockAppState = { reducedMotion: true };
-vi.mock("@/store/useAppStore", () => {
-  const useAppStore: any = (sel: any) =>
-    sel({ locale: "en", reducedMotion: mockAppState.reducedMotion });
-  useAppStore.getState = () => ({ reducedMotion: mockAppState.reducedMotion });
-  return { useAppStore };
-});
+vi.mock("@/store/useAppStore", () => ({ useAppStore: (sel: any) => sel({ locale: "en" }) }));
+
+/** Reduced motion follows the OS preference (prefers-reduced-motion). */
+function setReducedMotion(reduce: boolean) {
+  window.matchMedia = ((q: string) => ({
+    matches: reduce && q.includes("prefers-reduced-motion"),
+    media: q, onchange: null,
+    addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+}
 
 const TASK: Task = {
   id: "t_test1",
@@ -76,7 +78,7 @@ describe("TaskRow", () => {
   beforeEach(() => {
     mockComplete.mockReset();
     mockComplete.mockResolvedValue(undefined);
-    mockAppState.reducedMotion = true; // default: instant, deterministic
+    setReducedMotion(true); // default: instant, deterministic
   });
 
   it("shows the assignee's name: trailing pill on wide screens, meta line on narrow ones", () => {
@@ -183,8 +185,8 @@ describe("TaskRow", () => {
     await waitFor(() => expect(btn).not.toBeDisabled());
   });
 
-  it("under reduced motion, completes immediately with no dwell", async () => {
-    mockAppState.reducedMotion = true;
+  it("under the OS reduce-motion preference, completes immediately with no dwell", async () => {
+    setReducedMotion(true);
     renderRow();
     fireEvent.click(screen.getByRole("button", { name: /complete/i }));
     // No timer advance needed — the dwell is skipped.
@@ -194,7 +196,7 @@ describe("TaskRow", () => {
   it("with motion enabled, shows the pop then dwells before completing", async () => {
     vi.useFakeTimers();
     try {
-      mockAppState.reducedMotion = false;
+      setReducedMotion(false);
       renderRow();
       const btn = screen.getByRole("button", { name: /complete/i });
       fireEvent.click(btn);

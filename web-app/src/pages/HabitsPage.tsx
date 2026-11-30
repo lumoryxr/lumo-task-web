@@ -13,6 +13,7 @@ import { useHabitsStore } from "@/store/useHabitsStore";
 import type { Habit } from "@/types/task";
 import { habitsOverview, isCompletedToday, isScheduledToday, toDateStr } from "@/utils/habits";
 import { ProgressRing } from "@/components/ProgressRing";
+import { PageHeader, SectionHeading } from "@/components/PageHeader";
 
 export function HabitsPage() {
   const t = useT();
@@ -104,21 +105,20 @@ export function HabitsPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      {/* Page header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-7 pt-6 sm:pt-7 pb-4 flex-shrink-0">
-        <div className="min-w-0">
-          <h1 className="text-[20px] font-semibold text-text-primary">{t("habit.title")}</h1>
-          <p className="text-[13px] text-text-muted mt-0.5">{t("habit.sub")}</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => { setEditTarget(null); setModalOpen(true); }}
-          className="btn btn-primary flex-shrink-0"
-        >
-          <IconPlus size={14} />
-          {t("habit.add")}
-        </button>
-      </div>
+      <PageHeader
+        title={t("habit.title")}
+        sub={t("habit.sub")}
+        action={
+          <button
+            type="button"
+            onClick={() => { setEditTarget(null); setModalOpen(true); }}
+            className="btn btn-primary flex-shrink-0"
+          >
+            <IconPlus size={14} />
+            {t("habit.add")}
+          </button>
+        }
+      />
 
       <div className="flex-1 overflow-y-auto px-4 sm:px-7 pb-6">
         {!hydrated && habits.length === 0 ? (
@@ -190,14 +190,14 @@ export function HabitsPage() {
 
             {dueToday.length > 0 && (
               <section aria-label={t("habit.section.today")}>
-                <SectionTitle title={t("habit.section.today")} count={`${doneList.length}/${dueToday.length}`} />
+                <SectionHeading title={t("habit.section.today")} count={`${doneList.length}/${dueToday.length}`} />
                 {grid([...todo, ...doneList])}
               </section>
             )}
 
             {resting.length > 0 && (
               <section aria-label={t("habit.section.resting")}>
-                <SectionTitle title={t("habit.section.resting")} count={String(resting.length)} />
+                <SectionHeading title={t("habit.section.resting")} count={String(resting.length)} />
                 {grid(resting)}
               </section>
             )}
@@ -245,17 +245,6 @@ export function HabitsPage() {
         onCancel={() => setDeleteId(null)}
       />
     </div>
-  );
-}
-
-function SectionTitle({ title, count }: { title: string; count: string }) {
-  return (
-    <h2 className="flex items-center gap-2 mb-3 text-[14px] font-semibold text-text-primary">
-      {title}
-      <span className="rounded-full px-2 text-[11px] font-semibold tabular-nums leading-[20px] text-text-muted" style={{ background: "var(--bg-elevated)" }}>
-        {count}
-      </span>
-    </h2>
   );
 }
 

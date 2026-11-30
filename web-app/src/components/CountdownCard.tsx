@@ -1,325 +1,252 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CountdownThemeArt } from "@/components/CountdownThemeArt";
-import { IconEdit, IconTrash } from "@/components/icons";
+import { IconEdit, IconMore, IconTrash } from "@/components/icons";
 import { useT } from "@/i18n/useT";
 import { detectCountdownTheme } from "@/lib/countdownTheme";
 import type { CountdownColor, CountdownEvent } from "@/types/task";
-import { daysUntil, fmtDate } from "@/utils/countdown";
+import { daysUntil, fmtDate, nextOccurrence } from "@/utils/countdown";
 
-// ── Color tokens ──────────────────────────────────────────────────────────────
-
-type ColorConfig = {
-  primary: string;
-  glow: string;
-  fog: string;
-  edge: string;
-  gradient: string;
+/** Each countdown colour is a theme token, so it follows light/dark and the accent. */
+const COLOR: Record<CountdownColor, string> = {
+  green: "var(--accent-primary)",
+  cyan: "var(--status-info)",
+  amber: "var(--status-warning)",
+  red: "var(--status-urgent)",
 };
 
-const COLOR_MAP: Record<CountdownColor, ColorConfig> = {
-  green: {
-    primary: "var(--accent-primary)",
-    glow:    "rgba(61, 255, 160, 0.35)",
-    fog:     "rgba(61, 255, 160, 0.07)",
-    edge:    "rgba(61, 255, 160, 0.4)",
-    gradient:"linear-gradient(135deg, rgba(61,255,160,0.15) 0%, rgba(61,255,160,0.04) 100%)",
-  },
-  cyan: {
-    primary: "var(--status-info)",
-    glow:    "rgba(91, 200, 212, 0.35)",
-    fog:     "rgba(91, 200, 212, 0.07)",
-    edge:    "rgba(91, 200, 212, 0.4)",
-    gradient:"linear-gradient(135deg, rgba(91,200,212,0.15) 0%, rgba(91,200,212,0.04) 100%)",
-  },
-  amber: {
-    primary: "var(--status-warning)",
-    glow:    "rgba(255, 179, 71, 0.35)",
-    fog:     "rgba(255, 179, 71, 0.07)",
-    edge:    "rgba(255, 179, 71, 0.4)",
-    gradient:"linear-gradient(135deg, rgba(255,179,71,0.15) 0%, rgba(255,179,71,0.04) 100%)",
-  },
-  red: {
-    primary: "var(--status-urgent)",
-    glow:    "rgba(255, 107, 107, 0.35)",
-    fog:     "rgba(255, 107, 107, 0.07)",
-    edge:    "rgba(255, 107, 107, 0.4)",
-    gradient:"linear-gradient(135deg, rgba(255,107,107,0.15) 0%, rgba(255,107,107,0.04) 100%)",
-  },
-};
-
-// ── Component ─────────────────────────────────────────────────────────────────
+/** `color` mixed into transparent at `pct`% (tokens are CSS variables, so no hex alpha). */
+const tint = (color: string, pct: number) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
 interface CountdownCardProps {
   event: CountdownEvent;
   locale: string;
   onEdit: (event: CountdownEvent) => void;
   onDelete: (id: string) => void;
+  /**
+   * `card` (default) — a grid card; `featured` — the large "Next up" spotlight
+   * at the top of the page; `row` — a compact list row for past events.
+   */
+  variant?: "card" | "featured" | "row";
 }
 
-export function CountdownCard({ event, locale, onEdit, onDelete }: CountdownCardProps) {
+/**
+ * One countdown. All three variants share the same pieces — the emoji on a
+ * tile in the event's colour, the title and its date (with a Lunar badge),
+ * the day count, and the ⋯ menu — so the page reads as one system.
+ */
+export function CountdownCard({ event, locale, onEdit, onDelete, variant = "card" }: CountdownCardProps) {
   const t = useT();
   const days = daysUntil(event.date, event.repeat, event.calendar);
-  const c = COLOR_MAP[event.color];
+  const color = COLOR[event.color] ?? COLOR.green;
   const theme = detectCountdownTheme(event);
-  const [hovered, setHovered] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const isToday = days === 0;
+  const isPast = days < 0;
+  const unit = isToday
+    ? t("countdown.today")
+    : days === 1
+      ? t("countdown.tomorrow")
+      : isPast
+        ? t("countdown.days.ago")
+        : t("countdown.days.left");
 
-  const isToday    = days === 0;
-  const isTomorrow = days === 1;
-  const isNear     = days > 0 && days <= 7;
-  const isPast     = days < 0;
+  const date = (
+    <span className="inline-flex items-center gap-1.5 min-w-0">
+      <span className="truncate tabular-nums">{fmtDate(event.date, event.repeat, locale, event.calendar)}</span>
+      {event.calendar === "lunar" && <LunarBadge label={t("countdown.badge.lunar")} />}
+    </span>
+  );
+  const menu = <CardMenu label={t("countdown.menu.open")} onEdit={() => onEdit(event)} onDelete={() => onDelete(event.id)} t={t} />;
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    function handleOutside(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
-  }, [menuOpen]);
+  if (variant === "row") {
+    return (
+      <li className="flex items-center gap-3 px-4 py-2.5 border-t border-border-faint first:border-t-0">
+        <span aria-hidden="true" className="text-[18px] leading-none opacity-70 select-none">{event.emoji || "📅"}</span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[13px] font-medium text-text-secondary truncate">{event.title}</div>
+          <div className="text-[11.5px] text-text-faint">{date}</div>
+        </div>
+        <span className="flex-shrink-0 text-[12px] text-text-muted tabular-nums">
+          <span data-testid="cd-days" className="font-semibold text-text-secondary">{Math.abs(days)}</span> {unit}
+        </span>
+        {menu}
+      </li>
+    );
+  }
 
-  // Animation class selection
-  const pulseStyle = isToday
-    ? { animation: "cdPulseRing 2s ease-in-out infinite", ["--cd-glow" as string]: c.glow }
-    : isNear
-    ? { animation: "cdPulseRing 3s ease-in-out infinite" }
-    : {};
+  const emojiTile = (size: number) => (
+    <span
+      aria-hidden="true"
+      className="flex-shrink-0 flex items-center justify-center rounded-xl select-none"
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.round(size * 0.5),
+        background: tint(color, 16),
+        boxShadow: `inset 0 0 0 1px ${tint(color, 30)}`,
+        animation: isToday ? "cdFloat 2.5s ease-in-out infinite" : undefined,
+      }}
+    >
+      {event.emoji || "📅"}
+    </span>
+  );
+
+  const count = (big: number) =>
+    isToday ? (
+      <div className="font-semibold leading-none" style={{ fontSize: Math.round(big * 0.6), color }}>
+        {t("countdown.today")}
+      </div>
+    ) : (
+      <div className="flex items-baseline gap-2">
+        <span
+          data-testid="cd-days"
+          className="font-semibold leading-none tabular-nums"
+          style={{ fontSize: big, color, letterSpacing: "-0.03em" }}
+        >
+          {Math.abs(days)}
+        </span>
+        <span className="text-[12.5px] font-medium text-text-muted">{unit}</span>
+      </div>
+    );
+
+  if (variant === "featured") {
+    const weekday = nextOccurrence(event).toLocaleDateString(locale === "zh" ? "zh-CN" : "en-US", { weekday: "long" });
+    return (
+      <section
+        aria-label={t("countdown.next")}
+        data-today={isToday ? "true" : undefined}
+        className="surface-card relative overflow-hidden p-5 sm:p-6"
+        style={{
+          background: `radial-gradient(120% 140% at 100% 0%, ${tint(color, 16)}, transparent 60%), var(--bg-surface)`,
+          borderColor: tint(color, 35),
+        }}
+      >
+        <CountdownThemeArt theme={theme} color={color} size={150} opacity={0.07} />
+        <div className="relative grid gap-5 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div className="min-w-0">
+            <div className="flex items-center justify-between gap-3">
+              <span
+                className="inline-flex items-center rounded-full px-2.5 h-[22px] text-[11px] font-semibold uppercase tracking-[0.08em]"
+                style={{ background: tint(color, 14), color }}
+              >
+                {t("countdown.next")}
+              </span>
+              <div className="sm:hidden">{menu}</div>
+            </div>
+            <div className="mt-4 flex items-center gap-3.5 min-w-0">
+              {emojiTile(52)}
+              <div className="min-w-0">
+                <h2 className="text-[18px] sm:text-[20px] font-semibold text-text-primary leading-snug truncate" title={event.title}>
+                  {event.title}
+                </h2>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-text-muted">
+                  {date}
+                  <span aria-hidden="true">·</span>
+                  <span>{weekday}</span>
+                </div>
+              </div>
+            </div>
+            {event.note && <p className="mt-3 text-[12.5px] text-text-secondary line-clamp-2 max-w-[52ch]">{event.note}</p>}
+          </div>
+          <div className="flex items-end justify-between gap-3 sm:flex-col sm:items-end">
+            <div className="hidden sm:block -mr-1.5 -mt-1">{menu}</div>
+            {count(64)}
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
-    <div
-      style={{
-        position: "relative",
-        borderRadius: "var(--radius-lg)",
-        border: `1px solid ${hovered || isToday ? c.edge : "var(--border-default)"}`,
-        background: `color-mix(in srgb, var(--bg-elevated) 100%, transparent)`,
-        overflow: "hidden",
-        cursor: "default",
-        transition: "box-shadow 0.2s, border-color 0.2s",
-        boxShadow: hovered
-          ? `0 4px 16px rgba(0,0,0,0.35), 0 0 0 1px ${c.edge}, 0 0 18px ${c.glow}`
-          : isToday
-          ? `0 4px 16px rgba(0,0,0,0.35), 0 0 0 1px ${c.edge}, 0 0 18px ${c.glow}`
-          : "var(--shadow-card)",
-        ...pulseStyle,
-      }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+    <article
+      data-today={isToday ? "true" : undefined}
+      className="surface-card relative overflow-hidden flex flex-col p-4 sm:min-h-[168px] transition-colors"
+      style={
+        isToday
+          ? { background: `linear-gradient(180deg, ${tint(color, 12)}, transparent 75%), var(--bg-surface)`, borderColor: tint(color, 40) }
+          : undefined
+      }
     >
-      {/* Tinted background gradient */}
-      <div style={{
-        position: "absolute",
-        inset: 0,
-        background: c.gradient,
-        pointerEvents: "none",
-      }} />
-
-      {/* Content-related themed motif (birthday cake, heart, plane, …) */}
-      <CountdownThemeArt theme={theme} color={c.primary} />
-
-      {/* Glow bar at top */}
-      <div style={{
-        position: "absolute",
-        top: 0, left: 0, right: 0,
-        height: 2,
-        background: `linear-gradient(90deg, transparent, ${c.primary}, transparent)`,
-        opacity: hovered || isToday ? 1 : 0.4,
-        transition: "opacity 0.2s",
-      }} />
-
-      {/* Content */}
-      <div style={{ position: "relative", padding: "18px 16px 16px" }}>
-        {/* Header row */}
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-          {/* Emoji */}
-          <div style={{
-            fontSize: 28,
-            lineHeight: 1,
-            userSelect: "none",
-            animation: isToday ? "cdFloat 2.5s ease-in-out infinite" : undefined,
-          }}>
-            {event.emoji || "📅"}
-          </div>
-
-          {/* Title */}
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{
-              fontSize: 14,
-              fontWeight: 600,
-              color: "var(--text-primary)",
-              lineHeight: "20px",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-            }}>
-              {event.title}
-            </div>
-            {event.note && (
-              <div style={{
-                fontSize: 11,
-                color: "var(--text-muted)",
-                marginTop: 2,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}>
-                {event.note}
-              </div>
-            )}
-          </div>
-
-          {/* Menu button */}
-          <div ref={menuRef} style={{ position: "relative", flexShrink: 0 }}>
-            <button
-              onClick={(e) => { e.stopPropagation(); setMenuOpen((v) => !v); }}
-              aria-label={t("countdown.menu.open")}
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              style={{
-                width: 28, height: 28, borderRadius: "var(--radius-sm)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                background: menuOpen ? "var(--bg-subtle)" : "transparent",
-                border: "none", cursor: "pointer",
-                color: "var(--text-muted)",
-                transition: "background 120ms, color 120ms",
-              }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLElement).style.background = "var(--bg-subtle)";
-                (e.currentTarget as HTMLElement).style.color = "var(--text-primary)";
-              }}
-              onMouseLeave={(e) => {
-                if (!menuOpen) {
-                  (e.currentTarget as HTMLElement).style.background = "transparent";
-                  (e.currentTarget as HTMLElement).style.color = "var(--text-muted)";
-                }
-              }}
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-                <circle cx="8" cy="3" r="1.2" />
-                <circle cx="8" cy="8" r="1.2" />
-                <circle cx="8" cy="13" r="1.2" />
-              </svg>
-            </button>
-
-            {menuOpen && (
-              <div style={{
-                position: "absolute", top: 32, right: 0, zIndex: 50,
-                background: "var(--bg-elevated)",
-                border: "1px solid var(--border-default)",
-                borderRadius: "var(--radius-md)",
-                boxShadow: "var(--shadow-lifted)",
-                minWidth: 140,
-                overflow: "hidden",
-              }}>
-                <button
-                  onClick={() => { setMenuOpen(false); onEdit(event); }}
-                  style={{
-                    width: "100%", display: "flex", alignItems: "center", gap: 8,
-                    padding: "8px 12px", background: "none", border: "none",
-                    color: "var(--text-primary)", fontSize: 13, cursor: "pointer",
-                    transition: "background 100ms",
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "var(--bg-subtle)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "none")}
-                >
-                  <IconEdit size={13} />
-                  <span>{t("countdown.menu.edit")}</span>
-                </button>
-                <button
-                  onClick={() => { setMenuOpen(false); onDelete(event.id); }}
-                  style={{
-                    width: "100%", display: "flex", alignItems: "center", gap: 8,
-                    padding: "8px 12px", background: "none", border: "none",
-                    color: "var(--status-urgent)", fontSize: 13, cursor: "pointer",
-                    transition: "background 100ms",
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,107,107,0.08)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "none")}
-                >
-                  <IconTrash size={13} />
-                  <span>{t("countdown.menu.delete")}</span>
-                </button>
-              </div>
-            )}
-          </div>
+      <CountdownThemeArt theme={theme} color={color} size={96} opacity={0.08} />
+      <div className="relative flex items-start gap-3">
+        {emojiTile(40)}
+        <div className="flex-1 min-w-0 pt-0.5">
+          <div className="text-[14px] font-semibold text-text-primary truncate" title={event.title}>{event.title}</div>
+          <div className="mt-0.5 text-[12px] text-text-muted">{date}</div>
         </div>
-
-        {/* Big countdown number */}
-        <div style={{
-          marginTop: 20,
-          marginBottom: 16,
-          textAlign: "center",
-        }}>
-          {isToday ? (
-            <div style={{
-              fontSize: 26,
-              fontWeight: 800,
-              color: c.primary,
-              textShadow: `0 0 24px ${c.glow}`,
-              letterSpacing: "-0.02em",
-            }}>
-              {t("countdown.today")}
-            </div>
-          ) : (
-            <div>
-              <div style={{
-                fontSize: isPast ? 40 : 56,
-                fontWeight: 800,
-                lineHeight: 1,
-                letterSpacing: "-0.03em",
-                color: isPast ? "var(--text-faint)" : c.primary,
-                textShadow: isPast ? "none" : `0 0 32px ${c.glow}`,
-                fontVariantNumeric: "tabular-nums",
-                transition: "color 0.3s, text-shadow 0.3s",
-              }}>
-                {Math.abs(days)}
-              </div>
-              <div style={{
-                marginTop: 4,
-                fontSize: 13,
-                fontWeight: 500,
-                color: isPast ? "var(--text-faint)" : "var(--text-secondary)",
-                letterSpacing: "0.04em",
-              }}>
-                {isTomorrow ? t("countdown.tomorrow") : isPast ? t("countdown.days.ago") : t("countdown.days.left")}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Footer meta — kept left-aligned so the bottom-right stays clear for
-            the themed background motif (the repeat badge used to sit over it). */}
-        <div style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "flex-start",
-          flexWrap: "wrap",
-          gap: 8,
-          paddingTop: 12,
-          borderTop: "1px solid var(--border-faint)",
-        }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }}>
-            {fmtDate(event.date, event.repeat, locale, event.calendar)}
-            {event.calendar === "lunar" && (
-              <span style={{
-                fontSize: 9,
-                color: "var(--text-secondary)",
-                background: "var(--bg-subtle)",
-                border: "1px solid var(--border-default)",
-                borderRadius: "var(--radius-sm)",
-                padding: "1px 5px",
-                letterSpacing: "0.04em",
-                fontWeight: 500,
-              }}>
-                {t("countdown.badge.lunar")}
-              </span>
-            )}
-          </span>
-        </div>
+        <div className="-mr-1.5 -mt-0.5">{menu}</div>
       </div>
-    </div>
+      {event.note && <p className="relative mt-2.5 text-[12px] text-text-muted truncate">{event.note}</p>}
+      <div className="relative mt-auto pt-4">{count(40)}</div>
+    </article>
   );
 }
 
+function LunarBadge({ label }: { label: string }) {
+  return (
+    <span className="flex-shrink-0 rounded px-1.5 text-[10px] font-medium leading-[16px] text-text-secondary border border-border-default bg-subtle">
+      {label}
+    </span>
+  );
+}
+
+function CardMenu({
+  label,
+  onEdit,
+  onDelete,
+  t,
+}: {
+  label: string;
+  onEdit: () => void;
+  onDelete: () => void;
+  t: (k: string) => string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [open]);
+
+  const item = (icon: ReactNode, text: string, onClick: () => void, danger?: boolean) => (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={() => { setOpen(false); onClick(); }}
+      className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-subtle transition-colors"
+      style={{ color: danger ? "var(--status-urgent)" : "var(--text-secondary)" }}
+    >
+      {icon}
+      <span>{text}</span>
+    </button>
+  );
+
+  return (
+    <div ref={ref} className="relative flex-shrink-0">
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="p-1.5 rounded-md text-text-faint hover:text-text-secondary hover:bg-elevated transition-colors"
+      >
+        <IconMore size={15} />
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full mt-1 z-20 min-w-[132px] rounded-lg border py-1"
+          style={{ background: "var(--bg-elevated)", borderColor: "var(--border-strong)", boxShadow: "var(--shadow-lifted)" }}
+        >
+          {item(<IconEdit size={13} />, t("countdown.menu.edit"), onEdit)}
+          {item(<IconTrash size={13} />, t("countdown.menu.delete"), onDelete, true)}
+        </div>
+      )}
+    </div>
+  );
+}

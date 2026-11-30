@@ -7,6 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **Settings → Integrations**, end to end: the private iCal subscription feed and the `.ics` calendar import.
+  - **Contract:**
+    - the three `/v1/calendar/feed*` endpoints, `CalendarFeedResponseSchema` and the `feed-token` auth mode are removed;
+    - the AI chat context drops `calendarBusyHours`;
+    - OpenAPI is regenerated (83 → 80 operations).
+  - **Backend:**
+    - `routes/calendar.ts` and `lib/ics.ts` and their tests are removed, and the old subscription URLs now answer `404` (a DFX test pins this);
+    - `generate_today_plan` no longer receives imported-calendar busy hours; hours the user states (`busy_hours`) still apply, reported as `busy_minutes`;
+    - the users-table feed-token columns stay, since there are no destructive migrations.
+  - **Web:**
+    - removed: the Integrations tab with its feed and import cards, the imported-calendar store, the ICS parser, the busy-hours helper, `CalendarEventCard` and the imported-event overlay in the calendar view (the calendar view itself stays);
+    - removed: the calendar-view quick-create (only opened from imported events), QuickCreate's `initialDue` prop, the API client methods and 23 strings per locale;
+    - the cached imported events are cleared from localStorage at startup (`lib/retiredStorage.ts`).
+  - Docs updated.
+
+### Changed
+- feat(stats): **Habits this week and the weekly share card redesigned**.
+  - **Habits this week** is now a Stats panel like the others.
+    - Each row shows an emoji tile, the habit name and its streak.
+    - The week is drawn as seven dots: filled means checked in, a ring means missed, dim means still to come.
+    - A `2/7` count and a status pill follow.
+    - The header ring sums every habit's check-ins so far.
+  - **Status is judged by pace.** On a Wednesday a daily habit is due 4 check-ins, not 7, so the start of a week no longer shows every habit as "Needs attention". The states are Goal met, On track and Behind.
+  - New helpers `habitWeek` and `habitsWeekSummary` (in `utils/habits.ts`), with tests.
+  - **Weekly share card** is now a fixed 360px portrait poster instead of a full-width strip.
+    - The week's tasks are the hero number, with a ▲/▼ comparison to last week.
+    - Three tiles show focus hours, day streak and habit check-ins (new).
+    - The week is drawn as labelled bars, with the best day highlighted.
+    - The scan-to-open footer is kept.
+    - The week and name, previously printed twice, now appear once.
+  - **Export fixes:**
+    - The exported PNG was checked by downloading it in a real browser.
+    - Inside the poster, tints use only plain colour tokens, because html2canvas cannot parse `color-mix()`. A test guards this.
+    - Text uses explicit line heights, so html2canvas no longer clips or misplaces it. The QR footer line was also clipped before.
+
+### Removed
+- **Density and Reduced motion settings**, end to end.
+  - **Density** never changed the layout: there was no CSS for a compact mode.
+  - **Reduced motion:** the in-app toggle duplicated the OS accessibility preference, which the app keeps honouring through the global `@media (prefers-reduced-motion: reduce)` reset. A standards test now also pins the spinner and skeleton rules.
+  - **Contract:** `density` and `reduced_motion` are dropped from `SettingsPatchBodySchema` and `SettingsWireSchema`, and OpenAPI is regenerated.
+  - **Backend:** the settings route and data export stop reading and writing them. The DB columns stay; there is no destructive migration.
+  - **Web:**
+    - store fields and setters, `AppSettings` fields, the Settings rows and the onboarding Density step are removed;
+    - onboarding now has 4 steps;
+    - the `useReducedMotionClass` hook, the `.reduce-motion` / `--still` CSS, the root `density-*` wrapper and 8 strings per locale are deleted.
+  - `lumo.app.v1` persisted state is migrated (v1), so old keys are stripped from localStorage.
+  - Docs updated.
+
+### Changed
+- feat(countdown): **Countdown page redesigned**.
+  - **Header:** the shared page header, also now used by Habits (`PageHeader` / `SectionHeading`).
+  - **Next up:** a featured card for the soonest event, with its weekday.
+  - **Upcoming:** equal-height compact cards in a responsive grid.
+  - **Past:** a quiet list instead of a wall of cards.
+  - **Card styling:**
+    - colours are theme tokens mixed with `color-mix()` instead of hard-coded RGBA;
+    - the emoji sits on a tinted tile, with a big day count and its unit;
+    - the motif is fainter;
+    - Edit / Delete is a real `role=menu`;
+    - the constant pulse/glow is gone.
+  - **Form:** the New/Edit dialog uses the shared dialog frame, header and buttons.
+  - New `splitCountdowns` / `nextOccurrence` helpers with tests.
+
 ### Fixed
 - fix(tasks): **progress notes were lost after editing a task**. This was a data-loss bug.
   - **Cause:** the web client's task-update request builder silently dropped `progress_log`. A new note only ever existed on screen and was never stored. The next task edit replaced the task with the server's copy, which had no notes, and a reload lost them too.

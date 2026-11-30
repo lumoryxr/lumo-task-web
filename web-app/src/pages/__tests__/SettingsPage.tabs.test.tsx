@@ -39,10 +39,6 @@ vi.mock("@/store/useAppStore", () => ({
   useAppStore: () => ({
     accent: "green",
     setAccent: vi.fn(),
-    density: "comfortable",
-    setDensity: vi.fn(),
-    reducedMotion: false,
-    setReducedMotion: vi.fn(),
     locale: "en",
     setLocale: vi.fn(),
   }),
@@ -96,7 +92,6 @@ describe("SettingsPage · consolidated tabs (#111)", () => {
     "settings.pet",
     "settings.members",
     "ai.config.title",
-    "settings.integrations",
     "settings.about",
   ];
 
@@ -111,6 +106,8 @@ describe("SettingsPage · consolidated tabs (#111)", () => {
     expect(screen.queryByRole("button", { name: "settings.appearance" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "settings.language" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "settings.storage" })).not.toBeInTheDocument();
+    // Integrations (calendar feed + .ics import) was removed.
+    expect(screen.queryByRole("button", { name: "settings.integrations" })).not.toBeInTheDocument();
   });
 
   it("adds the Data & Sync tab on the desktop build", () => {

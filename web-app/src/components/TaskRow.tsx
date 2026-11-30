@@ -136,13 +136,12 @@ export function TaskRow({ task, compact = false, selectable = false, variant = "
             e.stopPropagation();
             if (busy || completing) return;
             // Show the filled-check pop, then let the row leave. The dwell that
-            // keeps the confirmation visible is skipped under reduced motion
-            // (in-product setting or OS preference) so it stays instant there.
+            // keeps the confirmation visible is skipped under the OS reduce-motion
+            // preference so it stays instant there.
             setCompleting(true);
             const reduce =
-              useAppStore.getState().reducedMotion ||
-              (typeof window !== "undefined" &&
-                !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+              typeof window !== "undefined" &&
+              !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
             if (!reduce) await new Promise((r) => setTimeout(r, 240));
             setBusy(true);
             try {
