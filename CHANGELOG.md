@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- fix(ui): **a visual pass over every page for consistency and phone layouts.**
+  - **Phones:**
+    - Task rows put the success-rate and risk pills on their own line, so the title is never squeezed to nothing.
+    - The Today header no longer cuts off the greeting: the date pill stays on one line and "New task" becomes an icon button.
+    - The project summary sets its numbers in a tidy grid.
+  - **Today:**
+    - "This week's focus" uses the surface colour like every other card.
+    - "Recommended" appears once.
+    - The recommended task shows a friendly due label ("Due today") and its assessment pills.
+  - **Calendar:**
+    - The first hour label is no longer clipped.
+    - The task list shows the real due label instead of "Due date set".
+  - **Projects:**
+    - Same header as Habits / Countdown / Stats: a subtitle and a solid primary "New project" button.
+    - Cards read "0/4 Tasks".
+    - A missing project says it was not found, instead of "No projects yet".
+  - **Settings:** the top-bar subtitle matches the actual sections.
+  - **Account:**
+    - The companion level sits with the plan badge.
+    - The support row no longer repeats its section title.
+    - A word value ("Local only") is no longer set as large as a number.
+  - **Focus:** steps use the app's round check instead of native checkboxes.
+
 ### Removed
 - feat(matrix): **the "AI classify" button on the Matrix toolbar, and its review dialog, are removed.**
   - Removed: `AIClassifyModal`, `useTasksStore.classifyTasks`, `api.classifyTasks`, and the `matrix.aiClassify*` strings (en/zh).

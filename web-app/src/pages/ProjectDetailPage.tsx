@@ -95,7 +95,7 @@ export function ProjectDetailPage() {
       <div className="fade-in px-4 sm:px-7 py-6 sm:py-7">
         <BackLink onClick={() => navigate("/projects")} label={t("project.page.title")} />
         {loaded ? (
-          <EmptyState icon={<IconProject size={28} />} title={t("project.empty.title")} />
+          <EmptyState icon={<IconProject size={28} />} title={t("project.notFound")} />
         ) : (
           <ProjectDetailSkeleton />
         )}
@@ -298,10 +298,11 @@ export function ProjectDetailPage() {
       {/* Overview band — the whole picture at a glance (#246 PR2):
           progress ring + tasks done/total + goals + focus hours + status. */}
       <div
-        className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl px-4 py-3 mb-6"
+        className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-x-6 gap-y-3 rounded-xl px-4 py-3 mb-6"
         style={{ background: "var(--bg-elevated)", border: "1px solid var(--border-default)" }}
       >
-        <div className="flex items-center gap-2.5">
+        {/* Phones: the ring takes the first row, the four numbers share the second */}
+        <div className="col-span-4 sm:col-span-1 flex items-center gap-2.5">
           <ProgressRing pct={pct} color={primary} size={44} stroke={4} />
           <div className="leading-tight">
             <div className="text-lg font-semibold tabular-nums text-text-primary">{pct}%</div>

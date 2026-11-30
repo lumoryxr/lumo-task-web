@@ -58,11 +58,11 @@ export function TodayHero({ name, done, total, onCreate }: TodayHeroProps) {
   return (
     <div className="reveal-up flex items-start justify-between gap-4 mb-6">
       <div className="min-w-0">
-        <span className="eyebrow-pill mb-2.5">
+        <span className="eyebrow-pill mb-2.5 whitespace-nowrap">
           <span className="eyebrow-pill__dot" aria-hidden="true" />
           {dateStr}
         </span>
-        <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-text-primary leading-tight truncate">
+        <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-text-primary leading-tight break-words sm:truncate">
           {greeting}
           {sep}
           {name && <span className="gradient-text">{name}</span>}
@@ -72,9 +72,14 @@ export function TodayHero({ name, done, total, onCreate }: TodayHeroProps) {
 
       <div className="flex items-center gap-3 shrink-0">
         {onCreate && (
-          <button className="btn btn-primary" onClick={onCreate} aria-label={t("action.newTask")}>
+          <button
+            className="btn btn-primary max-sm:w-9 max-sm:!px-0"
+            onClick={onCreate}
+            aria-label={t("action.newTask")}
+            title={t("action.newTask")}
+          >
             <IconPlus size={15} />
-            {t("action.newTask")}
+            <span className="hidden sm:inline">{t("action.newTask")}</span>
           </button>
         )}
         {total > 0 && (

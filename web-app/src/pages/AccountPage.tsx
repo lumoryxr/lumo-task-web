@@ -193,14 +193,11 @@ export function AccountPage() {
                   {t("account.renews")} · {user.renewsAt}
                 </span>
               )}
+              {/* The companion's level sits with the plan, not on its own line */}
+              <DogEvolutionBadge />
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Dog evolution badge */}
-      <div className="-mt-4">
-        <DogEvolutionBadge />
       </div>
 
       {/* Usage */}
@@ -219,7 +216,7 @@ export function AccountPage() {
 
       {/* Support — Lumo is free; this is a voluntary donation link, not a paid tier. */}
       <SettingsSection title={t("account.support")}>
-        <SettingsRow label={t("account.support")} helper={t("account.support.desc")}>
+        <SettingsRow label={t("account.support.row")} helper={t("account.support.desc")}>
           <a
             href={DONATE_URL}
             target="_blank"
@@ -684,7 +681,14 @@ function Stat({
       </div>
       <div
         className="flex items-center gap-1.5 text-text-primary tabular-nums"
-        style={{ fontSize: 22, fontWeight: 500, letterSpacing: "-0.01em", color: valueColor ?? "var(--text-primary)" }}
+        // Numbers read big; a word (e.g. "Local only") reads as a calm label.
+        style={{
+          fontSize: /^\d/.test(value) ? 22 : 15,
+          fontWeight: 500,
+          letterSpacing: "-0.01em",
+          lineHeight: /^\d/.test(value) ? undefined : "33px",
+          color: valueColor ?? "var(--text-primary)",
+        }}
       >
         {dot && (
           <span

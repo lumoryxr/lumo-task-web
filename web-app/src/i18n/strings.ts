@@ -57,7 +57,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "today.plan": "Today's plan",
     "today.conviction": "Conviction",
     "today.notnow": "Not prioritized",
-    "today.due": "Due",
     "today.est": "Est",
     "today.planning.btn.start": "Start planning today",
     "today.planning.btn.adjust": "Adjust today's plan",
@@ -224,7 +223,7 @@ export const STRINGS: Record<Locale, Dict> = {
     "detail.breakdown.remove": "Remove",
 
     "settings.general": "General",
-    "settings.sub": "AI · Appearance · Sync",
+    "settings.sub": "General · Companion · Members · AI",
     "settings.dataSync": "Data & Sync",
     "settings.accent": "Accent",
     "settings.language": "Language",
@@ -414,6 +413,7 @@ export const STRINGS: Record<Locale, Dict> = {
     "account.plan.pro": "Pro",
     "account.renews": "Renews",
     "account.support": "Support",
+    "account.support.row": "Support Lumo",
     "account.support.desc": "Lumo is free to use. If it helps you, you can support its development on GitHub.",
     "account.support.cta": "Support on GitHub",
     "account.usage": "Usage",
@@ -555,6 +555,8 @@ export const STRINGS: Record<Locale, Dict> = {
 
     "nav.projects": "Projects",
     "project.page.title": "Projects",
+    "project.notFound": "This project doesn't exist or was deleted",
+    "project.page.sub": "Group related tasks, goals and notes in one place.",
     "project.new": "New project",
     "project.sort.label": "Sort",
     "project.sort.recent": "Recent",
@@ -1212,7 +1214,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "calendar.drop.here": "Drop to schedule",
     "calendar.block.clear": "Remove from time slot",
     "calendar.badge.scheduled": "Scheduled",
-    "calendar.badge.due": "Due date set",
     "calendar.badge.nodate": "No date",
     "detail.scheduledAt": "Scheduled",
 
@@ -1337,7 +1338,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "today.plan": "今天的清单",
     "today.conviction": "置信度",
     "today.notnow": "未选入",
-    "today.due": "截止",
     "today.est": "预估",
     "today.planning.btn.start": "开始规划今天",
     "today.planning.btn.adjust": "调整今日计划",
@@ -1504,7 +1504,7 @@ export const STRINGS: Record<Locale, Dict> = {
     "detail.breakdown.remove": "移除",
 
     "settings.general": "通用",
-    "settings.sub": "AI · 外观 · 同步",
+    "settings.sub": "通用 · 宠物伙伴 · 成员 · AI 助手",
     "settings.dataSync": "数据与同步",
     "settings.accent": "强调色",
     "settings.language": "语言",
@@ -1694,6 +1694,7 @@ export const STRINGS: Record<Locale, Dict> = {
     "account.plan.pro": "专业版",
     "account.renews": "续费",
     "account.support": "支持项目",
+    "account.support.row": "支持 Lumo",
     "account.support.desc": "Lumo 完全免费。如果它对你有帮助，欢迎在 GitHub 上支持它的开发。",
     "account.support.cta": "在 GitHub 上支持",
     "account.usage": "使用情况",
@@ -1835,6 +1836,8 @@ export const STRINGS: Record<Locale, Dict> = {
 
     "nav.projects": "项目",
     "project.page.title": "项目",
+    "project.notFound": "这个项目不存在或已被删除",
+    "project.page.sub": "把相关的任务、目标和笔记放在一起。",
     "project.new": "新建项目",
     "project.sort.label": "排序",
     "project.sort.recent": "最近",
@@ -2492,7 +2495,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "calendar.drop.here": "拖到这里排期",
     "calendar.block.clear": "移出时间段",
     "calendar.badge.scheduled": "已排期",
-    "calendar.badge.due": "有截止日",
     "calendar.badge.nodate": "无日期",
     "detail.scheduledAt": "排期时间",
 

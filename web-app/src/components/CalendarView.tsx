@@ -4,7 +4,7 @@ import { useAppStore } from "@/store/useAppStore";
 import { useT, useLocaleString } from "@/i18n/useT";
 import { TaskTitle } from "@/components/TaskTitle";
 import type { Task, Locale } from "@/types/task";
-import { fmtDuration, parseDueISO, toISODate } from "@/lib/format";
+import { fmtDuration, getDueColor, getDueLabel, parseDueISO, toISODate } from "@/lib/format";
 import { TaskDetailModal } from "./TaskDetailModal";
 import { IconCheck, IconClose } from "./icons";
 
@@ -130,7 +130,8 @@ export function CalendarView() {
   // Scroll to 8am on first render
   useEffect(() => {
     if (scrollRef.current) {
-      scrollRef.current.scrollTop = (8 - START_HOUR) * HOUR_H;
+      // A little above 8am so its label isn't cut off under the all-day row.
+      scrollRef.current.scrollTop = (8 - START_HOUR) * HOUR_H - 12;
     }
   }, []);
 
@@ -458,6 +459,7 @@ function makeDragProps(taskId: string) {
 function UnscheduledChip({ task }: { task: Task }) {
   const ls = useLocaleString();
   const t = useT();
+  const locale = useAppStore((s) => s.locale);
   const [detailOpen, setDetailOpen] = useState(false);
 
   const hasScheduled = Boolean(task.scheduled_start);
@@ -484,17 +486,11 @@ function UnscheduledChip({ task }: { task: Task }) {
               {t("calendar.badge.scheduled")}
             </span>
           ) : hasDue ? (
-            <span
-              className="text-[9px] font-medium px-1 py-0.5 rounded"
-              style={{ background: "var(--bg-elevated)", color: "var(--text-muted)", border: "1px solid var(--border-faint)" }}
-            >
-              {t("calendar.badge.due")}
+            <span className="text-[10px] font-medium tabular-nums" style={{ color: getDueColor(task.due) }}>
+              {getDueLabel(task.due, locale)}
             </span>
           ) : (
-            <span
-              className="text-[9px] font-medium px-1 py-0.5 rounded"
-              style={{ color: "var(--text-faint)" }}
-            >
+            <span className="text-[10px]" style={{ color: "var(--text-faint)" }}>
               {t("calendar.badge.nodate")}
             </span>
           )}

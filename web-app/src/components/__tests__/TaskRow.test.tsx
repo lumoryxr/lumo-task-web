@@ -121,8 +121,15 @@ describe("TaskRow", () => {
 
   it("highlights the success rate and risk level when set, on rows and cards", () => {
     const { unmount } = renderRow({ ...TASK, success_rate: 30, risk_level: "high" });
-    expect(screen.getByTestId("badge-risk")).toHaveAttribute("data-level", "high");
-    expect(screen.getByTestId("badge-success-rate")).toHaveAttribute("data-tone", "low");
+    // A row shows them beside the title from sm up, and on their own line on
+    // phones (so a long title is never squeezed out) — one copy for each.
+    const risks = screen.getAllByTestId("badge-risk");
+    expect(risks).toHaveLength(2);
+    for (const r of risks) expect(r).toHaveAttribute("data-level", "high");
+    expect(screen.getAllByTestId("badge-success-rate")[0]).toHaveAttribute("data-tone", "low");
+    const [inline, phone] = risks.map((r) => r.parentElement!);
+    expect(inline.className).toContain("hidden sm:inline-flex");
+    expect(phone.className).toContain("sm:hidden");
     unmount();
     renderRow({ ...TASK, success_rate: 90 }, "card");
     expect(screen.getByTestId("badge-success-rate")).toHaveAttribute("data-tone", "high");

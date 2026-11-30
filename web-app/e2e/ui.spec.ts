@@ -1278,7 +1278,7 @@ test("TC72 – Navigation: the shell nav links load their pages (Focus is not on
     [/^Today\b/i,    /nothing planned|recommended|today's plan/i],
     [/^Matrix\b/i,   /do first/i],
     [/^Stats$/i,     /this week|stats|focus report/i],
-    [/^Settings$/i,  /appearance/i],
+    [/^Settings$/i,  /accent/i],
   ];
 
   for (const [navLabel, expectedText] of routes) {
