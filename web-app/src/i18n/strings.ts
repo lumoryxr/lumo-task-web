@@ -57,7 +57,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "today.plan": "Today's plan",
     "today.conviction": "Conviction",
     "today.notnow": "Not prioritized",
-    "today.due": "Due",
     "today.est": "Est",
     "today.planning.btn.start": "Start planning today",
     "today.planning.btn.adjust": "Adjust today's plan",
@@ -224,7 +223,7 @@ export const STRINGS: Record<Locale, Dict> = {
     "detail.breakdown.remove": "Remove",
 
     "settings.general": "General",
-    "settings.sub": "AI · Appearance · Sync",
+    "settings.sub": "General · Companion · Members · AI",
     "settings.dataSync": "Data & Sync",
     "settings.accent": "Accent",
     "settings.language": "Language",
@@ -295,11 +294,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "settings.sync.error.disable": "Couldn't disable cloud sync.",
 
 
-    "matrix.aiClassify": "AI classify",
-    "matrix.aiClassify.title": "Let me sort these for you",
-    "matrix.aiClassify.sub": "Review and override any quadrant. We'll apply all changes at once.",
-    "matrix.aiClassify.apply": "Apply all",
-    "matrix.aiClassify.empty": "Nothing to classify — every task already has a quadrant.",
     "matrix.unclassified": "Unclassified",
     "matrix.dropHere": "Drop here",
     "matrix.empty": "No tasks here.",
@@ -419,6 +413,7 @@ export const STRINGS: Record<Locale, Dict> = {
     "account.plan.pro": "Pro",
     "account.renews": "Renews",
     "account.support": "Support",
+    "account.support.row": "Support Lumo",
     "account.support.desc": "Lumo is free to use. If it helps you, you can support its development on GitHub.",
     "account.support.cta": "Support on GitHub",
     "account.usage": "Usage",
@@ -560,6 +555,8 @@ export const STRINGS: Record<Locale, Dict> = {
 
     "nav.projects": "Projects",
     "project.page.title": "Projects",
+    "project.notFound": "This project doesn't exist or was deleted",
+    "project.page.sub": "Group related tasks, goals and notes in one place.",
     "project.new": "New project",
     "project.sort.label": "Sort",
     "project.sort.recent": "Recent",
@@ -1206,15 +1203,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "stagnation.review.summary": "{n} important items have been untouched for 14+ days. Consider picking one in your next planning session.",
 
 
-    "matrix.aiClassify.tasks": "tasks",
-    "matrix.aiClassify.unclassified": "unclassified",
-    "matrix.aiClassify.hint.ai": "AI suggestions · tap a chip to override",
-    "matrix.aiClassify.hint.manual": "Drag chips to reclassify · or tap to change",
-    "matrix.aiClassify.pending": "Analyzing tasks…",
-    "matrix.aiClassify.current": "Current:",
-    "matrix.aiClassify.suggests": "Suggests",
-    "matrix.aiClassify.nosuggestion": "No suggestion",
-    "matrix.aiClassify.changed": "pending",
 
     "matrix.view.matrix": "Matrix",
     "matrix.view.calendar": "Calendar",
@@ -1226,7 +1214,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "calendar.drop.here": "Drop to schedule",
     "calendar.block.clear": "Remove from time slot",
     "calendar.badge.scheduled": "Scheduled",
-    "calendar.badge.due": "Due date set",
     "calendar.badge.nodate": "No date",
     "detail.scheduledAt": "Scheduled",
 
@@ -1351,7 +1338,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "today.plan": "今天的清单",
     "today.conviction": "置信度",
     "today.notnow": "未选入",
-    "today.due": "截止",
     "today.est": "预估",
     "today.planning.btn.start": "开始规划今天",
     "today.planning.btn.adjust": "调整今日计划",
@@ -1518,7 +1504,7 @@ export const STRINGS: Record<Locale, Dict> = {
     "detail.breakdown.remove": "移除",
 
     "settings.general": "通用",
-    "settings.sub": "AI · 外观 · 同步",
+    "settings.sub": "通用 · 宠物伙伴 · 成员 · AI 助手",
     "settings.dataSync": "数据与同步",
     "settings.accent": "强调色",
     "settings.language": "语言",
@@ -1589,11 +1575,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "settings.sync.error.disable": "无法关闭云同步。",
 
 
-    "matrix.aiClassify": "AI 分类",
-    "matrix.aiClassify.title": "我来帮你分类",
-    "matrix.aiClassify.sub": "看一下,可以单个改象限,确认后一次性应用。",
-    "matrix.aiClassify.apply": "全部应用",
-    "matrix.aiClassify.empty": "没有要分类的任务 — 都已经归位了。",
     "matrix.unclassified": "未分类",
     "matrix.dropHere": "拖到这里",
     "matrix.empty": "这里还没有任务。",
@@ -1713,6 +1694,7 @@ export const STRINGS: Record<Locale, Dict> = {
     "account.plan.pro": "专业版",
     "account.renews": "续费",
     "account.support": "支持项目",
+    "account.support.row": "支持 Lumo",
     "account.support.desc": "Lumo 完全免费。如果它对你有帮助，欢迎在 GitHub 上支持它的开发。",
     "account.support.cta": "在 GitHub 上支持",
     "account.usage": "使用情况",
@@ -1854,6 +1836,8 @@ export const STRINGS: Record<Locale, Dict> = {
 
     "nav.projects": "项目",
     "project.page.title": "项目",
+    "project.notFound": "这个项目不存在或已被删除",
+    "project.page.sub": "把相关的任务、目标和笔记放在一起。",
     "project.new": "新建项目",
     "project.sort.label": "排序",
     "project.sort.recent": "最近",
@@ -2500,15 +2484,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "stagnation.review.summary": "还有 {n} 件重要事项已搁置超过 2 周，下次规划时可以考虑推进一个。",
 
 
-    "matrix.aiClassify.tasks": "个任务",
-    "matrix.aiClassify.unclassified": "未分类",
-    "matrix.aiClassify.hint.ai": "AI 建议 · 点击可覆盖",
-    "matrix.aiClassify.hint.manual": "拖拽可重新分类 · 或点击更改",
-    "matrix.aiClassify.pending": "分析任务中…",
-    "matrix.aiClassify.current": "当前：",
-    "matrix.aiClassify.suggests": "建议",
-    "matrix.aiClassify.nosuggestion": "无建议",
-    "matrix.aiClassify.changed": "待调整",
 
     "matrix.view.matrix": "矩阵",
     "matrix.view.calendar": "日历",
@@ -2520,7 +2495,6 @@ export const STRINGS: Record<Locale, Dict> = {
     "calendar.drop.here": "拖到这里排期",
     "calendar.block.clear": "移出时间段",
     "calendar.badge.scheduled": "已排期",
-    "calendar.badge.due": "有截止日",
     "calendar.badge.nodate": "无日期",
     "detail.scheduledAt": "排期时间",
 

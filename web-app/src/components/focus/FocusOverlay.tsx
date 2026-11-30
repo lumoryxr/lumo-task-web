@@ -298,13 +298,26 @@ function FocusSession({ task, onExit }: { task: Task; onExit: () => void }) {
                 {subtasks.map((s) => (
                   <li key={s.id}>
                     <label className="flex items-center gap-2.5 py-1.5 cursor-pointer text-[13px]">
+                      {/* The real checkbox stays for keyboard/screen readers; the
+                          round check matches steps everywhere else in the app. */}
                       <input
                         type="checkbox"
                         checked={s.completed}
                         onChange={() => void toggleSubtask(task.id, s.id)}
                         aria-label={s.title}
-                        className="w-4 h-4 accent-[var(--accent-primary)]"
+                        className="peer sr-only"
                       />
+                      <span
+                        aria-hidden="true"
+                        className="flex-shrink-0 flex items-center justify-center w-4 h-4 rounded-full border-[1.5px] transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent-primary)]"
+                        style={{
+                          borderColor: s.completed ? "var(--accent-primary)" : "var(--border-strong)",
+                          background: s.completed ? "var(--accent-fog)" : "transparent",
+                          color: "var(--accent-primary)",
+                        }}
+                      >
+                        {s.completed && <IconCheck size={9} strokeWidth={2.5} />}
+                      </span>
                       <span className={s.completed ? "line-through text-text-faint" : "text-text-secondary"}>{s.title}</span>
                     </label>
                   </li>

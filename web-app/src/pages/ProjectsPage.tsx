@@ -203,18 +203,17 @@ export function ProjectsPage() {
 
 function Header({ onNew, t }: { onNew: () => void; t: (k: string) => string }) {
   return (
+    // Same header as Habits / Countdown / Stats: title + one-line purpose, the
+    // page's primary action on the right.
     <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-      <h1 className="text-xl font-semibold text-text-primary">{t("project.page.title")}</h1>
-      <div className="flex items-center gap-2">
-        <button
-          onClick={onNew}
-          className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
-          style={{ color: "var(--accent-primary)", background: "var(--accent-fog)", border: "1px solid var(--accent-edge)" }}
-        >
-          <IconPlus size={14} />
-          {t("project.new")}
-        </button>
+      <div className="min-w-0">
+        <h1 className="text-[20px] font-semibold text-text-primary">{t("project.page.title")}</h1>
+        <p className="text-[13px] text-text-muted mt-0.5">{t("project.page.sub")}</p>
       </div>
+      <button onClick={onNew} className="btn btn-primary">
+        <IconPlus size={14} />
+        {t("project.new")}
+      </button>
     </div>
   );
 }
@@ -299,7 +298,7 @@ function ProjectCard({ project, taskCount, doneCount, onOpen, onEdit, onDelete, 
         </div>
       </div>
       <div className="flex items-center gap-3 text-xs text-text-muted tabular-nums">
-        <span title={t("project.progress.label")}>{doneCount}/{total} · {t("project.tasks.title")}</span>
+        <span title={t("project.progress.label")}><span className="tabular-nums">{doneCount}/{total}</span> {t("project.tasks.title")}</span>
         {project.goals.length > 0 && (
           <span style={{ color: goalsDone === project.goals.length ? "var(--accent-primary)" : undefined }}>
             🎯 {goalsDone}/{project.goals.length}

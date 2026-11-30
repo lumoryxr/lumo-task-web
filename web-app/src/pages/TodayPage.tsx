@@ -21,7 +21,8 @@ import { usePetStore } from "@/store/usePetStore";
 import { selectIsSignedIn, useAuthStore } from "@/store/useAuthStore";
 import { derivePlanProjects, derivePlanTags, resolveActiveFilter, filterPlanTasks } from "@/utils/planFilters";
 import { useIsMobile } from "@/hooks/useIsMobile";
-import { fmtDuration, toISODate } from "@/lib/format";
+import { fmtDuration, getDueColor, getDueLabel, toISODate } from "@/lib/format";
+import { AssessmentBadges } from "@/components/TaskAssessment";
 import type { Locale, Task } from "@/types/task";
 import { useFocusStore } from "@/store/useFocusStore";
 
@@ -174,17 +175,15 @@ function ConvictionCard({ task, tasks, locale }: ConvictionCardProps) {
         >
           <TaskTitle text={ls(task.title)} />
         </h2>
+        <AssessmentBadges task={task} className="-mt-2 mb-4 flex-wrap" />
 
         {/* Meta row */}
         <div
           className="flex items-center gap-4 text-xs tabular-nums mb-5"
           style={{ color: "var(--text-muted)" }}
         >
-          {task.due && (
-            <span>
-              <span style={{ color: "var(--text-faint)" }}>{t("today.due")} · </span>
-              {task.due === "today" ? (locale === "zh" ? "今天" : "Today") : task.due}
-            </span>
+          {getDueLabel(task.due, locale) && (
+            <span style={{ color: getDueColor(task.due) }}>{getDueLabel(task.due, locale)}</span>
           )}
           <span>
             <span style={{ color: "var(--text-faint)" }}>{t("today.est")} · </span>
@@ -633,8 +632,8 @@ function WeekFocusSection({ weekFocusTasks }: WeekFocusSectionProps) {
               key={task.id}
               className="flex items-center gap-3 rounded-lg"
               style={{
-                padding: "8px 12px",
-                background: "var(--bg-deep)",
+                padding: "9px 12px",
+                background: "var(--bg-surface)",
                 border: "1px solid var(--border-faint)",
               }}
             >
@@ -835,14 +834,15 @@ export function TodayPage() {
 
       {top && (
         <>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-text-faint mb-3 flex items-center gap-2">
-            {t("today.recommended")}
-            {todayAllDone && (
+          {/* The card carries its own "Recommended" label; only the backlog
+              note needs a line above it. */}
+          {todayAllDone && (
+            <div className="mb-3">
               <span className="chip chip-ai">
                 {locale === "zh" ? "来自待办" : "from backlog"}
               </span>
-            )}
-          </div>
+            </div>
+          )}
 
           <ConvictionCard task={top} tasks={tasks} locale={locale} />
         </>

@@ -5,10 +5,9 @@ import { useT, useLocaleString } from "@/i18n/useT";
 import { TaskTitle } from "@/components/TaskTitle";
 import type { Quadrant, Task } from "@/types/task";
 import { useAppStore } from "@/store/useAppStore";
-import { IconPlus, IconSparkle } from "@/components/icons";
+import { IconPlus } from "@/components/icons";
 import { TaskRow } from "@/components/TaskRow";
 import { useShellOutlet } from "@/components/shellOutletContext";
-import { AIClassifyModal } from "@/components/AIClassifyModal";
 import { useProjectsStore } from "@/store/useProjectsStore";
 import { FilterChip } from "@/components/FilterChip";
 import { CalendarView } from "@/components/CalendarView";
@@ -19,7 +18,7 @@ import { derivePlanProjects, resolveActiveFilter, filterPlanTasks } from "@/util
 /**
  * Eisenhower 2×2. Each quadrant is a column with a header and a stack
  * of compact task cards. Unclassified tasks live in a top toolbar strip
- * alongside the AI classify button (both at the same visual level).
+ * that also takes drops (to un-assign a task's quadrant).
  *
  * Drag a card from any quadrant (or from the Unclassified strip) onto
  * another quadrant to reassign. The target quadrant highlights on dragover.
@@ -34,7 +33,6 @@ export function MatrixPage() {
   const loading = useTasksStore((s) => s.loading);
   const unclassified = tasks.filter((x) => x.quadrant === "unclassified" && !x.completed);
   const allActive = tasks.filter((x) => !x.completed);
-  const [classifyOpen, setClassifyOpen] = useState(false);
   const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const projects = useProjectsStore((s) => s.projects);
   const view = useAppStore((s) => s.matrixView) as ViewMode;
@@ -80,27 +78,17 @@ export function MatrixPage() {
         {view === "matrix" ? (
           <>
             {isMobile ? (
-              unclassified.length > 0 && (
-                <span className="chip flex-shrink-0" style={{ fontSize: 11 }}>
-                  {t("matrix.unclassified")} · {unclassified.length}
-                </span>
-              )
+              <>
+                {unclassified.length > 0 && (
+                  <span className="chip flex-shrink-0" style={{ fontSize: 11 }}>
+                    {t("matrix.unclassified")} · {unclassified.length}
+                  </span>
+                )}
+                <div className="flex-1" />
+              </>
             ) : (
               <UnclassifiedBar unclassified={unclassified} label={t("matrix.unclassified")} />
             )}
-            <button
-              className="btn btn-secondary flex-shrink-0"
-              onClick={() => setClassifyOpen(true)}
-              disabled={allActive.length === 0}
-            >
-              <IconSparkle size={14} />
-              {!isMobile && t("matrix.aiClassify")}
-              {allActive.length > 0 && (
-                <span className="ml-1 text-[11px] text-text-faint tabular-nums">
-                  · {allActive.length}
-                </span>
-              )}
-            </button>
           </>
         ) : (
           <div className="flex-1" />
@@ -187,7 +175,6 @@ export function MatrixPage() {
         </div>
       )}
 
-      {classifyOpen && <AIClassifyModal onClose={() => setClassifyOpen(false)} />}
     </div>
   );
 }

@@ -97,14 +97,14 @@ describe("ProjectDetailPage polish", () => {
     const status = screen.getByRole("status");
     expect(status).toHaveAttribute("aria-busy", "true");
     expect(status.querySelectorAll(".skeleton").length).toBeGreaterThan(0);
-    expect(screen.queryByText("project.empty.title")).toBeNull();
+    expect(screen.queryByText("project.notFound")).toBeNull();
   });
 
-  it("shows the not-found empty state once loaded and the project is absent", () => {
+  it("says the project is not found (not \"no projects yet\") once loaded and it is absent", () => {
     projectsState = [];
     loadedState = true;
     const { container } = renderPage();
-    expect(screen.getByText("project.empty.title")).toBeTruthy();
+    expect(screen.getByText("project.notFound")).toBeTruthy();
     // No skeleton bars — the empty state replaces the loading skeleton.
     expect(container.querySelectorAll(".skeleton")).toHaveLength(0);
   });

@@ -72,8 +72,6 @@ npm run typecheck  # tsc --noEmit only
 - ✅ Mock API + localStorage persistence
 - ✅ Today / Matrix / Focus / Settings / Stats pages
 - ✅ Drag-and-drop between Matrix quadrants (HTML5 DnD, no extra deps)
-- ✅ AI classify modal — review Lumo's per-task suggestions, override any,
-  apply all in one go
 - ✅ Onboarding flow (welcome → language → accent → done) with
   "Replay onboarding" in Settings
 - ✅ Bilingual (en / zh) with locale-aware task strings

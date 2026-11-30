@@ -61,13 +61,12 @@ src/
 │   ├── Topbar.tsx        ← Page title + search + quick-add
 │   ├── TaskRow.tsx       ← Single task line item
 │   ├── LumoStatus.tsx    ← Breathing glyph + status text
-│   ├── QuickCreate.tsx   ← New-task modal (X close button)
-│   └── AIClassifyModal.tsx ← Bulk-classify unclassified tasks (per-row override)
+│   └── QuickCreate.tsx   ← New-task modal (X close button)
 │
 └── pages/
     ├── OnboardingPage.tsx ← First-run welcome → preferences (4 steps)
     ├── TodayPage.tsx     ← Hero recommendation + plan + completed
-    ├── MatrixPage.tsx    ← 2×2 quadrants with drag-and-drop + AI classify
+    ├── MatrixPage.tsx    ← 2×2 quadrants with drag-and-drop
     ├── FocusPage.tsx     ← Pomodoro timer
     └── SettingsPage.tsx  ← Appearance / language / data
 ```

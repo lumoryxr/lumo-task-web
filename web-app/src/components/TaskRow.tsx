@@ -187,10 +187,11 @@ export function TaskRow({ task, compact = false, selectable = false, variant = "
               </span>
             )}
             {/* Success rate / risk — loud on purpose, right beside the title */}
-            {!card && <AssessmentBadges task={task} />}
+            {!card && <AssessmentBadges task={task} className="hidden sm:inline-flex" />}
           </div>
-          {/* A card is narrow: the pills get their own line under the title */}
-          {card && <AssessmentBadges task={task} className="mt-1 flex-wrap" />}
+          {/* Cards and phones are narrow: the pills get their own line under the
+              title, so the title never gets squeezed out. */}
+          <AssessmentBadges task={task} className={`mt-1 flex-wrap ${card ? "" : "sm:hidden"}`} />
           <div className={`flex flex-wrap items-center gap-y-1 mt-0.5 text-text-muted tabular-nums ${card ? "gap-x-2 text-[11px]" : "gap-x-3 text-xs"}`}>
             {due && <span style={{ color: dueColor }}>{due}</span>}
             {task.duration > 0 && <span>{fmtDuration(task.duration, locale)}</span>}
