@@ -31,7 +31,7 @@ Lumo Task is a full-stack task management app built around the Eisenhower Matrix
 | Today View | Recommended task card + completed timeline for the current day |
 | Eisenhower Matrix | Drag-and-drop across all four quadrants (Q1–Q4) |
 | Focus / Pomodoro | Full-screen focus mode with a Web Worker timer that survives tab switches |
-| AI Classify | One-click LLM classification with heuristic fallback |
+| AI Classify | Ask the pet chat to sort unclassified tasks (LLM with heuristic fallback) |
 | Habit Check-in | Daily habit tracking with check-in dialog and badge |
 | Onboarding | Guided 5-step onboarding flow for new users |
 | Calendar Week View | Drag tasks onto the calendar to set due dates |

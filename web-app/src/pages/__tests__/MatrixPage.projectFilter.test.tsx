@@ -83,7 +83,6 @@ vi.mock("@/store/usePeopleStore", () => ({
     }),
 }));
 
-vi.mock("@/components/AIClassifyModal", () => ({ AIClassifyModal: () => null }));
 vi.mock("@/components/TaskDetailModal", () => ({ TaskDetailModal: () => null }));
 vi.mock("@/components/TaskEditModal", () => ({ TaskEditModal: () => null }));
 vi.mock("@/components/TaskMoreMenu", () => ({ TaskMoreMenu: () => null }));

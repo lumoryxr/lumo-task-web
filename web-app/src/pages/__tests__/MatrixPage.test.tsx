@@ -44,7 +44,6 @@ vi.mock("@/store/usePeopleStore", () => ({
 }));
 
 // Child modals/views are irrelevant to the empty-state copy; stub them out.
-vi.mock("@/components/AIClassifyModal", () => ({ AIClassifyModal: () => null }));
 vi.mock("@/components/TaskDetailModal", () => ({ TaskDetailModal: () => null }));
 vi.mock("@/components/TaskEditModal", () => ({ TaskEditModal: () => null }));
 vi.mock("@/components/TaskMoreMenu", () => ({ TaskMoreMenu: () => null }));
@@ -92,6 +91,12 @@ describe("MatrixPage create-task affordances", () => {
     expect(openQuickCreate).toHaveBeenCalledTimes(1);
     // No quadrant preset when created from the toolbar.
     expect(openQuickCreate).toHaveBeenCalledWith();
+  });
+
+  it("has no AI classify button in the toolbar (removed)", () => {
+    render(<MatrixPage />);
+    expect(screen.queryByRole("button", { name: /matrix\.aiClassify/ })).toBeNull();
+    expect(screen.queryByText("matrix.aiClassify")).toBeNull();
   });
 
   it("shows a per-quadrant add button that presets that quadrant", () => {

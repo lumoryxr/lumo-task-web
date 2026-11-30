@@ -52,7 +52,6 @@ interface TasksState {
   completeBatch: (ids: string[]) => Promise<BatchResult>;
   removeBatch: (ids: string[]) => Promise<BatchResult>;
   moveBatch: (ids: string[], quadrant: Task["quadrant"]) => Promise<BatchResult>;
-  classifyTasks: () => Promise<Array<{ task_id: string; quadrant: string; confidence: number; reason?: string }>>;
   parseTaskText: (text: string, locale?: string) => Promise<{ title: string; quadrant: string; due: string | null; duration: number | null; confidence: number }>;
   fetchAllCompleted: () => Promise<import("@/types/task").CompletedEntry[]>;
   addSubtask: (taskId: string, title: string) => Promise<void>;
@@ -277,9 +276,6 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     return { ok, failed };
   },
 
-  async classifyTasks() {
-    return api.classifyTasks();
-  },
   async parseTaskText(text, locale) {
     return api.parseTask(text, locale);
   },

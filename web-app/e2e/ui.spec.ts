@@ -789,14 +789,13 @@ test("TC31 – Matrix: calendar view toggle shows week-day columns", async ({ pa
   }
 });
 
-test("TC32 – Matrix: 'AI classify' button appears in toolbar", async ({ page }) => {
+test("TC32 – Matrix: the toolbar has New task and the view toggle, no AI classify button", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockAPIWithData(page);
   await page.goto("/#/matrix");
   await expect(page.getByText("Do first")).toBeVisible({ timeout: 8_000 });
-  await expect(
-    page.getByRole("button", { name: /ai classify/i }).or(page.getByText(/ai classify/i))
-  ).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "New task" }).first()).toBeVisible();
+  await expect(page.getByText(/ai classify/i)).toHaveCount(0);
 });
 
 test("TC33 – Matrix: page title 'Matrix' visible in topbar", async ({ page }) => {

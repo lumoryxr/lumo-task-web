@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- feat(matrix): **the "AI classify" button on the Matrix toolbar, and its review dialog, are removed.**
+  - Removed: `AIClassifyModal`, `useTasksStore.classifyTasks`, `api.classifyTasks`, and the `matrix.aiClassify*` strings (en/zh).
+  - Quadrants are still set by dragging tasks, from the task form, or by asking the pet chat. The backend `POST /v1/ai/classify` stays, because the pet chat's `classify_tasks` tool uses it.
+  - Unit test guards the button's absence; E2E TC32 now checks the toolbar without it. Docs updated.
+
 ### Added
 - feat(tasks): **success rate (成功率) and risk level (风险等级) on tasks, highlighted wherever they are set.**
   - **Contract first:**
