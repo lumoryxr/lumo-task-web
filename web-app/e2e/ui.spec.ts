@@ -1828,3 +1828,50 @@ test("TC90 – Matrix: a crowded quadrant scrolls its own task list", async ({ p
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await expect(last).toBeInViewport();
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TC92  One scrollbar per page
+//
+// The Shell's content area is the page scroller. A page that also makes its own
+// root scrollable shows two stacked scrollbars once the content is long (Stats
+// did). Walk the main pages with plenty of data and fail if any scrolling
+// element sits inside another scrolling element (Matrix quadrant lists are
+// intentional inner scrollers and are excluded).
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("TC92 – pages have a single scroll area (no nested scrollbars)", async ({ page }) => {
+  await skipOnboardingAndSignIn(page);
+  await mockAPIWithData(page);
+  const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+  const habits = Array.from({ length: 12 }, (_, i) => ({ id: `h${i}`, title: `Habit ${i}`, emoji: "🏃", color: "green", frequency: "daily", createdAt: "2026-09-01T00:00:00.000Z" }));
+  const completed = Array.from({ length: 90 }, (_, i) => ({
+    id: `e${i}`, title: { en: `Task ${i}` }, duration: 30, quadrant: "Q1", completedAt: `${day(i % 30)}T10:00:00.000Z`,
+  }));
+  await page.route("**/v1/**", (route) => {
+    const url = route.request().url();
+    if (url.includes("/v1/habits/logs")) return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+    if (url.includes("/v1/habits")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: habits, nextCursor: null }) });
+    if (url.includes("/v1/completed")) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(url.includes("date=") ? completed : { items: completed, nextCursor: null }) });
+    return route.fallback();
+  });
+
+  for (const route of ["/stats", "/today", "/habits", "/countdown", "/projects", "/settings"]) {
+    await page.goto(`/#${route}`);
+    await page.waitForLoadState("networkidle");
+    const ok = page.getByRole("button", { name: "Awesome!" });
+    if (await ok.isVisible().catch(() => false)) await ok.click();
+    await page.waitForTimeout(300);
+    const nested = await page.evaluate(() => {
+      const scrolls = (el: Element) =>
+        /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1;
+      return [...document.querySelectorAll("*")]
+        .filter((el) => scrolls(el) && !el.classList.contains("quadrant-list"))
+        .filter((el) => {
+          for (let p = el.parentElement; p; p = p.parentElement) if (scrolls(p)) return true;
+          return false;
+        })
+        .map((el) => `${el.tagName}.${String(el.className).slice(0, 60)}`);
+    });
+    expect(nested, `${route} has a scroll area nested inside another`).toEqual([]);
+  }
+});
