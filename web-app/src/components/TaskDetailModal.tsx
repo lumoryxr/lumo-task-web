@@ -103,7 +103,7 @@ export function TaskDetailModal({ task, onClose }: Props) {
   const currentStageId = projectStages.some((s) => s.id === liveTask.stage_id) ? liveTask.stage_id ?? null : null;
   const [stageSaving, setStageSaving] = useState(false);
 
-  async function commitStage(stageId: string | null) {
+  async function commitStage(stageId: string) {
     if (stageId === currentStageId || stageSaving) return;
     setStageSaving(true);
     try {
@@ -385,16 +385,6 @@ export function TaskDetailModal({ task, onClose }: Props) {
                     </span>
                   )}
                 </span>
-                {currentStageId && (
-                  <button
-                    type="button"
-                    disabled={stageSaving}
-                    onClick={() => commitStage(null)}
-                    className="text-[11px] text-text-faint hover:text-text-primary transition-colors disabled:opacity-50"
-                  >
-                    {t("stage.clear")}
-                  </button>
-                )}
               </div>
               {!currentStageId && (
                 <p className="text-[11.5px] mb-2" style={{ color: "var(--text-faint)" }}>{t("stage.none")}</p>

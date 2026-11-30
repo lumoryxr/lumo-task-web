@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- fix(stats): Stats showed two stacked scrollbars on a long page. The page made its own root scrollable inside the Shell's scroll area; it now uses the Shell's scroller like every other page. E2E TC92 walks the main pages with plenty of data and fails on any nested scroll area.
+
+### Removed
+- Task detail: the **Clear stage** button next to the stage track. The stage is set by clicking a step, and the extra button only added noise. The `stage.clear` string is removed too.
+
 ### Removed
 - **Settings → Integrations**, end to end: the private iCal subscription feed and the `.ics` calendar import.
   - **Contract:**
