@@ -295,6 +295,34 @@ export const IconRepeat = (p: IconProps) => (
   </svg>
 );
 
+/** Success rate — a target. */
+export const IconTarget = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="5" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+  </svg>
+);
+
+/** Risk — a warning triangle. */
+export const IconAlert = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+    <path d="M12 9v4" />
+    <path d="M12 17h.01" />
+  </svg>
+);
+
+/** Sort — arrows up and down. */
+export const IconSort = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M7 4v16" />
+    <path d="M3 8l4-4 4 4" />
+    <path d="M17 20V4" />
+    <path d="M13 16l4 4 4-4" />
+  </svg>
+);
+
 /** Brand glyph — circular halo + accent core. */
 export function LumoGlyph({ size = 22 }: { size?: number }) {
   return (

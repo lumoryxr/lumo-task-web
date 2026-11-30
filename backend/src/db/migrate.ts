@@ -285,6 +285,17 @@ export async function runMigrations() {
     await execRaw("ALTER TABLE tasks ADD COLUMN progress INTEGER NOT NULL DEFAULT 0");
   }
 
+  // Migrate: the owner's estimate of a task's chance of success (成功率, 0..100)
+  // and its risk level (风险等级: low/medium/high). Both optional — existing
+  // tasks start NULL ("not judged").
+  const taskColsRisk = await query<{ name: string }>("PRAGMA table_info(tasks)");
+  if (!taskColsRisk.some((c) => c.name === "success_rate")) {
+    await execRaw("ALTER TABLE tasks ADD COLUMN success_rate INTEGER");
+  }
+  if (!taskColsRisk.some((c) => c.name === "risk_level")) {
+    await execRaw("ALTER TABLE tasks ADD COLUMN risk_level TEXT");
+  }
+
   // Migrate: dated progress notes on a task (JSON array). Existing tasks start
   // with none.
   const taskColsProgressLog = await query<{ name: string }>("PRAGMA table_info(tasks)");

@@ -32,6 +32,11 @@ const DYNAMIC_KEY_FAMILIES: Record<string, string[]> = {
   "dog.tier.unlocked.": ["puppy", "adult", "wise", "legendary"],
   // TaskRecurrence union (RECURRENCE_VALUES in TaskEditModal)
   "task.recurrence.": ["none", "daily", "weekdays", "weekly", "monthly"],
+  // TaskRiskLevel (RISK_LEVELS in @lumo/contracts) — TaskAssessment / AssessmentFields
+  "task.risk.": ["low", "medium", "high"],
+  "task.riskShort.": ["low", "medium", "high"],
+  // SuccessTone (lib/assessment.ts) — the success-rate verdict in TaskAssessment
+  "task.successRate.": ["high", "mid", "low"],
   // Project detail view toggle (ProjectDetailPage) — list | board
   "project.view.": ["list", "board"],
   // GoalConfidence union (types/task.ts) — OKR check-in pill in ProjectDetailPage

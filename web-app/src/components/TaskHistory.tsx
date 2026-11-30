@@ -11,6 +11,7 @@ import { useCoarsePointer } from "@/hooks/useCoarsePointer";
 import { TaskTitle } from "@/components/TaskTitle";
 import { IconCheck, IconChevronRight, IconClock, IconClose, IconProject, IconSearch, IconUndo } from "@/components/icons";
 import { fmtDuration } from "@/lib/format";
+import { HistoryTaskDetail } from "@/components/history/HistoryTaskDetail";
 import type { CompletedEntry, Locale } from "@/types/task";
 
 const Q_CHIP: Record<string, string> = {
@@ -276,6 +277,7 @@ function HistoryItem({ entry, isLast, projectName, locale }: {
   const coarse = useCoarsePointer();
   const [expanded, setExpanded] = useState(false);
   const [reopening, setReopening] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const subtasks = entry.subtasks ?? [];
   const done = subtasks.filter((s) => s.completed).length;
   const summary = t("history.subtasks").replace("{done}", String(done)).replace("{total}", String(subtasks.length));
@@ -296,9 +298,15 @@ function HistoryItem({ entry, isLast, projectName, locale }: {
       </span>
       <div className="flex-1 min-w-0" style={{ paddingBottom: isLast ? 2 : 12 }}>
         <div className="flex items-start gap-2">
-          <span className="flex-1 min-w-0 text-[13px] font-medium leading-snug text-text-primary break-words">
+          <button
+            type="button"
+            onClick={() => setDetailOpen(true)}
+            aria-label={title}
+            title={t("history.detail.open")}
+            className="flex-1 min-w-0 text-left text-[13px] font-medium leading-snug text-text-primary break-words hover:underline underline-offset-2 decoration-text-faint"
+          >
             <TaskTitle text={title} />
-          </span>
+          </button>
           <button
             type="button"
             disabled={reopening}
@@ -375,6 +383,9 @@ function HistoryItem({ entry, isLast, projectName, locale }: {
           </div>
         )}
       </div>
+      {detailOpen && (
+        <HistoryTaskDetail entry={entry} onClose={() => setDetailOpen(false)} onReopen={() => reopen(entry.id)} />
+      )}
     </li>
   );
 }

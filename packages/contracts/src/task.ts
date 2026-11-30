@@ -129,6 +129,16 @@ export function primaryAssigneeId(ids: readonly string[] | null | undefined): st
 // to 100 (done). Independent of `completed`, which still marks the task done.
 const ProgressSchema = z.number().int().min(0).max(100);
 
+// Success rate (成功率): the owner's estimate, as a whole-number percentage, of
+// how likely the task is to succeed. Optional — null/absent means "not judged".
+const SuccessRateSchema = z.number().int().min(0).max(100);
+
+/** Risk levels (风险等级), lowest first. */
+export const RISK_LEVELS = ["low", "medium", "high"] as const;
+/** How risky a task is. Optional on a task — null/absent means "not assessed". */
+export const TaskRiskLevelSchema = z.enum(RISK_LEVELS);
+export type TaskRiskLevel = z.infer<typeof TaskRiskLevelSchema>;
+
 // ── Request bodies ────────────────────────────────────────────────────────────
 
 export const TaskCreateBodySchema = z.object({
@@ -153,6 +163,8 @@ export const TaskCreateBodySchema = z.object({
   not_now: z.array(NotNowItemSchema).default([]),
   subtasks: z.array(SubtaskSchema).default([]),
   progress: ProgressSchema.default(0),
+  success_rate: SuccessRateSchema.nullable().optional(),
+  risk_level: TaskRiskLevelSchema.nullable().optional(),
   // Note: progress notes (进展记录) are deliberately NOT a body field — they
   // have their own endpoints, so editing a task can never wipe them.
   tags: TagsFieldSchema,
@@ -216,6 +228,8 @@ export const TaskWireSchema = z.object({
   progress_log: z.array(TaskProgressNoteSchema).default([]),
   section_id: z.string().nullable(),
   stage_id: z.string().nullable(),
+  success_rate: SuccessRateSchema.nullable(),
+  risk_level: TaskRiskLevelSchema.nullable(),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -303,6 +317,10 @@ export interface Task {
   scheduled_start?: string | null;
   /** Completion percentage, a whole number 0..100 set by the user. */
   progress?: number;
+  /** Estimated chance of success (成功率), a whole number 0..100, or null when not judged. */
+  success_rate?: number | null;
+  /** Risk level (风险等级), or null when not assessed. */
+  risk_level?: TaskRiskLevel | null;
   /** Dated progress notes (进展记录), in no particular order. */
   progress_log?: TaskProgressNote[];
   /** Custom group inside the owning project (ProjectSection id), or null when ungrouped. */

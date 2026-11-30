@@ -119,6 +119,22 @@ describe("TaskRow", () => {
     expect(screen.getByText("60%")).toBeInTheDocument();
   });
 
+  it("highlights the success rate and risk level when set, on rows and cards", () => {
+    const { unmount } = renderRow({ ...TASK, success_rate: 30, risk_level: "high" });
+    expect(screen.getByTestId("badge-risk")).toHaveAttribute("data-level", "high");
+    expect(screen.getByTestId("badge-success-rate")).toHaveAttribute("data-tone", "low");
+    unmount();
+    renderRow({ ...TASK, success_rate: 90 }, "card");
+    expect(screen.getByTestId("badge-success-rate")).toHaveAttribute("data-tone", "high");
+    expect(screen.queryByTestId("badge-risk")).toBeNull();
+  });
+
+  it("shows no assessment pills when neither is set", () => {
+    renderRow();
+    expect(screen.queryByTestId("badge-risk")).toBeNull();
+    expect(screen.queryByTestId("badge-success-rate")).toBeNull();
+  });
+
   it("shows no progress bar for an untouched task", () => {
     renderRow({ ...TASK, progress: 0 });
     expect(screen.queryByRole("progressbar")).toBeNull();

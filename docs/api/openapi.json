@@ -370,6 +370,19 @@
             "type": "string",
             "nullable": true
           },
+          "success_rate": {
+            "type": "integer",
+            "nullable": true
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "nullable": true
+          },
           "created_at": {
             "type": "string"
           },
@@ -399,6 +412,8 @@
           "progress",
           "section_id",
           "stage_id",
+          "success_rate",
+          "risk_level",
           "created_at",
           "updated_at"
         ]
@@ -582,6 +597,19 @@
           },
           "progress": {
             "type": "integer"
+          },
+          "success_rate": {
+            "type": "integer",
+            "nullable": true
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "nullable": true
           },
           "tags": {
             "type": "array",
@@ -789,6 +817,19 @@
           },
           "progress": {
             "type": "integer"
+          },
+          "success_rate": {
+            "type": "integer",
+            "nullable": true
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "nullable": true
           },
           "tags": {
             "type": "array",
@@ -1074,6 +1115,19 @@
                   "type": "string",
                   "nullable": true
                 },
+                "success_rate": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "risk_level": {
+                  "type": "string",
+                  "enum": [
+                    "low",
+                    "medium",
+                    "high"
+                  ],
+                  "nullable": true
+                },
                 "created_at": {
                   "type": "string"
                 },
@@ -1103,6 +1157,8 @@
                 "progress",
                 "section_id",
                 "stage_id",
+                "success_rate",
+                "risk_level",
                 "created_at",
                 "updated_at"
               ]

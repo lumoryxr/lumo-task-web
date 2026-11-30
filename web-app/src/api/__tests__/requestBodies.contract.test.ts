@@ -77,6 +77,8 @@ const TASK_INPUT = {
   not_now: [],
   subtasks: [{ id: "s1", title: "S", completed: false }],
   progress: 40,
+  success_rate: 65,
+  risk_level: "high" as const,
   tags: ["a"],
   project_id: "pr1",
   section_id: "se1",

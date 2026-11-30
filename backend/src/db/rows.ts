@@ -55,6 +55,10 @@ export interface TaskRow {
   progress: number;
   section_id: string | null;
   stage_id: string | null;
+  /** 成功率 0..100, or NULL when not judged. */
+  success_rate: number | null;
+  /** 风险等级 low/medium/high, or NULL when not assessed. */
+  risk_level: string | null;
   created_at: string;
   updated_at: string;
 }

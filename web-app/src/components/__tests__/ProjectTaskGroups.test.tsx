@@ -4,6 +4,7 @@ import { ProjectTaskGroups } from "../ProjectTaskGroups";
 import { DND_MIME } from "@/lib/taskDnd";
 import { SECTION_DND_MIME } from "@/lib/sectionDnd";
 import type { Project, Task } from "@/types/task";
+import { useTaskSortStore } from "@/store/useTaskSortStore";
 
 const mockProjectUpdate = vi.fn();
 const mockTaskUpdate = vi.fn();
@@ -50,7 +51,11 @@ function dropOn(el: HTMLElement, taskId: string) {
 }
 
 describe("ProjectTaskGroups", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    useTaskSortStore.setState({ sorts: {} });
+  });
 
   it("renders each group in order with its tasks and count, plus an Ungrouped bucket", () => {
     setup();
@@ -233,6 +238,67 @@ describe("ProjectTaskGroups", () => {
       });
       fireEvent.keyDown(screen.getByRole("button", { name: "Drag to reorder Design" }), { key: "ArrowUp" });
       expect(mockProjectUpdate).toHaveBeenCalledTimes(1); // already first: no-op
+    });
+  });
+
+  describe("sorting inside a group", () => {
+    const scored = (id: string, section_id: string | null, o: Partial<Task>): Task => ({ ...task(id, section_id), ...o });
+    const tasksIn = (name: string) => within(group(name)).getAllByTestId("task").map((el) => el.textContent);
+    const sortBy = (groupName: string, option: string) => {
+      fireEvent.click(screen.getByRole("button", { name: `Sort tasks in ${groupName}` }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: option }));
+    };
+    const tasks = [
+      scored("beta", "s_design", { success_rate: 40, progress: 90, risk_level: "low" }),
+      scored("alpha", "s_design", { success_rate: 80, progress: 10, risk_level: "high" }),
+      scored("gamma", "s_design", { success_rate: null, progress: 50 }),
+      scored("zed", "s_build", { success_rate: 10 }),
+      scored("ant", "s_build", { success_rate: 99 }),
+    ];
+
+    it("each group offers manual, name, success rate, completion, due date and risk", () => {
+      setup(baseProject, tasks);
+      fireEvent.click(screen.getByRole("button", { name: "Sort tasks in Design" }));
+      const options = screen.getAllByRole("menuitemradio").map((el) => el.textContent);
+      expect(options).toEqual(expect.arrayContaining([
+        "Manual order", "Task name", "Success rate", "Completion", "Due date", "Risk level",
+      ]));
+      expect(screen.getByRole("menuitemradio", { name: "Manual order" })).toHaveAttribute("aria-checked", "true");
+    });
+
+    it("re-orders only that group, and the header says how it is sorted", () => {
+      setup(baseProject, tasks);
+      expect(tasksIn("Design")).toEqual(["beta", "alpha", "gamma"]);
+      sortBy("Design", "Success rate");
+      expect(tasksIn("Design")).toEqual(["alpha", "beta", "gamma"]);
+      expect(tasksIn("Build")).toEqual(["zed", "ant"]);
+      expect(screen.getByRole("button", { name: "Sort tasks in Design" })).toHaveTextContent("Success rate");
+    });
+
+    it("sorts by name, completion and risk, and the direction can be flipped", () => {
+      setup(baseProject, tasks);
+      sortBy("Design", "Task name");
+      expect(tasksIn("Design")).toEqual(["alpha", "beta", "gamma"]);
+      sortBy("Design", "Completion");
+      expect(tasksIn("Design")).toEqual(["beta", "gamma", "alpha"]);
+      sortBy("Design", "Risk level");
+      expect(tasksIn("Design")).toEqual(["alpha", "beta", "gamma"]);
+      sortBy("Design", "Ascending");
+      expect(tasksIn("Design")).toEqual(["beta", "alpha", "gamma"]);
+    });
+
+    it("Manual order puts the tasks back as listed", () => {
+      setup(baseProject, tasks);
+      sortBy("Build", "Task name");
+      expect(tasksIn("Build")).toEqual(["ant", "zed"]);
+      sortBy("Build", "Manual order");
+      expect(tasksIn("Build")).toEqual(["zed", "ant"]);
+    });
+
+    it("the plain list of a project without groups can be sorted too", () => {
+      setup({ ...baseProject, sections: [] }, [scored("b", null, { progress: 5 }), scored("a", null, { progress: 70 })]);
+      sortBy("Launch", "Completion");
+      expect(screen.getAllByTestId("task").map((el) => el.textContent)).toEqual(["a", "b"]);
     });
   });
 });

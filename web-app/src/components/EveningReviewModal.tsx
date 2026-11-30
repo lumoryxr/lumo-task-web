@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Spinner } from "@/components/Spinner";
 import { createPortal } from "react-dom";
 import { useT, useLocaleString } from "@/i18n/useT";
+import { HistoryTaskDetail } from "@/components/history/HistoryTaskDetail";
 import { TaskTitle } from "@/components/TaskTitle";
 import { useModalA11y } from "@/hooks/useModalA11y";
 import { useTasksStore } from "@/store/useTasksStore";
@@ -27,6 +28,7 @@ interface ResultsStepProps {
 function ResultsStep({ completed, allTodayDone, totalFocusMin, totalPomos, stagnantQ2Count }: ResultsStepProps) {
   const t = useT();
   const ls = useLocaleString();
+  const [openEntry, setOpenEntry] = useState<CompletedEntry | null>(null);
   const locale = useAppStore((s) => s.locale);
 
   const h = Math.floor(totalFocusMin / 60);
@@ -106,9 +108,13 @@ function ResultsStep({ completed, allTodayDone, totalFocusMin, totalPomos, stagn
               : "var(--text-faint)";
 
             return (
-              <div
+              <button
+                type="button"
                 key={entry.id}
-                className="flex items-center gap-3 rounded-lg"
+                onClick={() => setOpenEntry(entry)}
+                aria-label={ls(entry.title)}
+                title={t("history.detail.open")}
+                className="w-full text-left flex items-center gap-3 rounded-lg transition-colors hover:border-border-strong"
                 style={{
                   padding: "8px 12px",
                   background: "var(--bg-deep)",
@@ -145,11 +151,13 @@ function ResultsStep({ completed, allTodayDone, totalFocusMin, totalPomos, stagn
                     </span>
                   )}
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
       )}
+
+      {openEntry && <HistoryTaskDetail entry={openEntry} onClose={() => setOpenEntry(null)} />}
 
       {/* Q2 stagnation nudge (#187) — gentle, not nagging */}
       {stagnantQ2Count >= 2 && (

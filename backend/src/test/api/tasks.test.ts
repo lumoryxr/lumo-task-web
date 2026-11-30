@@ -598,3 +598,54 @@ describe("task ↔ project linkage (#213)", () => {
     assert.deepEqual(entry.tags, []);
   });
 });
+
+describe("task success rate and risk level (成功率 / 风险等级)", () => {
+  test("201 → a new task has neither set", async () => {
+    const { status, body } = await req("POST", "/v1/tasks", { token: demoToken, body: { title: { en: "Unjudged" } } });
+    assert.equal(status, 201);
+    TaskWireSchema.parse(body);
+    assert.equal(body.success_rate, null);
+    assert.equal(body.risk_level, null);
+  });
+
+  test("201 → create with both persists them and they round-trip on GET", async () => {
+    const created = await req("POST", "/v1/tasks", {
+      token: demoToken,
+      body: { title: { en: "Risky bet" }, success_rate: 35, risk_level: "high" },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.success_rate, 35);
+    assert.equal(created.body.risk_level, "high");
+    const got = await req("GET", `/v1/tasks/${created.body.id}`, { token: demoToken });
+    TaskWireSchema.parse(got.body);
+    assert.equal(got.body.success_rate, 35);
+    assert.equal(got.body.risk_level, "high");
+  });
+
+  test("200 → PATCH sets, keeps and clears them", async () => {
+    const created = await req("POST", "/v1/tasks", { token: demoToken, body: { title: { en: "Judge me" } } });
+    const id = created.body.id;
+    const set = await req("PATCH", `/v1/tasks/${id}`, { token: demoToken, body: { success_rate: 80, risk_level: "low" } });
+    assert.equal(set.status, 200);
+    assert.equal(set.body.success_rate, 80);
+    assert.equal(set.body.risk_level, "low");
+    // Editing something else leaves both alone.
+    const other = await req("PATCH", `/v1/tasks/${id}`, { token: demoToken, body: { title: { en: "Judge me (renamed)" } } });
+    assert.equal(other.body.success_rate, 80);
+    assert.equal(other.body.risk_level, "low");
+    // Null clears.
+    const cleared = await req("PATCH", `/v1/tasks/${id}`, { token: demoToken, body: { success_rate: null, risk_level: null } });
+    assert.equal(cleared.body.success_rate, null);
+    assert.equal(cleared.body.risk_level, null);
+  });
+
+  test("400 → out-of-range success rate or unknown risk level is rejected", async () => {
+    const created = await req("POST", "/v1/tasks", { token: demoToken, body: { title: { en: "Bounds" } } });
+    for (const body of [{ success_rate: 101 }, { success_rate: -1 }, { success_rate: 50.5 }, { risk_level: "extreme" }]) {
+      const r = await req("PATCH", `/v1/tasks/${created.body.id}`, { token: demoToken, body });
+      assert.equal(r.status, 400, JSON.stringify(body));
+    }
+    const bad = await req("POST", "/v1/tasks", { token: demoToken, body: { title: { en: "x" }, risk_level: "none" } });
+    assert.equal(bad.status, 400);
+  });
+});

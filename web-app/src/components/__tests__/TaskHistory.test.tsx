@@ -24,6 +24,17 @@ vi.mock("@/store/useAppStore", () => {
   return { useAppStore };
 });
 
+// The detail dialog itself is tested on its own; here we only check that each
+// entry opens it and that Reopen is wired to this list's action.
+vi.mock("@/components/history/HistoryTaskDetail", () => ({
+  HistoryTaskDetail: ({ entry, onClose, onReopen }: { entry: { title: { en: string } }; onClose: () => void; onReopen?: () => Promise<void> }) => (
+    <div role="dialog" aria-label={`detail:${entry.title.en}`}>
+      {onReopen && <button onClick={() => void onReopen()}>detail-reopen</button>}
+      <button onClick={onClose}>detail-close</button>
+    </div>
+  ),
+}));
+
 function at(daysAgo: number, hh: number, mm: number): string {
   const d = new Date();
   d.setDate(d.getDate() - daysAgo);
@@ -181,5 +192,14 @@ describe("TaskHistoryButton · one project", () => {
     // Every entry is in this project, so the per-item project chip is redundant.
     const item = await within(dialog).findByRole("listitem", { name: "Write launch post" });
     expect(within(item).queryByText("Launch")).toBeNull();
+  });
+
+  it("opens an entry's details from the drawer, with Reopen wired to the history", async () => {
+    render(<TaskHistoryButton />);
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pay invoices" }));
+    expect(screen.getByRole("dialog", { name: "detail:Pay invoices" })).toBeInTheDocument();
+    fireEvent.click(screen.getByText("detail-reopen"));
+    await waitFor(() => expect(reopen).toHaveBeenCalledWith("e2"));
   });
 });

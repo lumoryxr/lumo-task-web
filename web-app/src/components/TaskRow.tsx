@@ -17,6 +17,7 @@ import { IconArrowRight, IconCheck, IconMore, IconNote, IconRepeat } from "@/com
 import { TaskProgressDrawer } from "@/components/TaskProgressDrawer";
 import { TaskMoreMenu } from "@/components/TaskMoreMenu";
 import { TaskTitle } from "@/components/TaskTitle";
+import { AssessmentBadges } from "@/components/TaskAssessment";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useDragSettleStore } from "@/store/useDragSettleStore";
 import { makeDragProps } from "@/lib/taskDnd";
@@ -185,7 +186,11 @@ export function TaskRow({ task, compact = false, selectable = false, variant = "
                 ★
               </span>
             )}
+            {/* Success rate / risk — loud on purpose, right beside the title */}
+            {!card && <AssessmentBadges task={task} />}
           </div>
+          {/* A card is narrow: the pills get their own line under the title */}
+          {card && <AssessmentBadges task={task} className="mt-1 flex-wrap" />}
           <div className={`flex flex-wrap items-center gap-y-1 mt-0.5 text-text-muted tabular-nums ${card ? "gap-x-2 text-[11px]" : "gap-x-3 text-xs"}`}>
             {due && <span style={{ color: dueColor }}>{due}</span>}
             {task.duration > 0 && <span>{fmtDuration(task.duration, locale)}</span>}
