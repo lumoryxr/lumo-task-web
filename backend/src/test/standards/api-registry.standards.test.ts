@@ -111,7 +111,7 @@ describe("Standards · generated OpenAPI document", () => {
 
   test("every authenticated operation documents a 401", () => {
     for (const route of API_ROUTES) {
-      if (route.auth === "public" || route.auth === "feed-token") continue;
+      if (route.auth === "public") continue;
       const op = doc.paths[toOpenApiPath(route.path)][route.method];
       assert.ok(
         op.responses["401"],

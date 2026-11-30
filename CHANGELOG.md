@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **Settings → Integrations**, end to end: the private iCal subscription feed and the `.ics` calendar import.
+  - **Contract:**
+    - the three `/v1/calendar/feed*` endpoints, `CalendarFeedResponseSchema` and the `feed-token` auth mode are removed;
+    - the AI chat context drops `calendarBusyHours`;
+    - OpenAPI is regenerated (83 → 80 operations).
+  - **Backend:**
+    - `routes/calendar.ts` and `lib/ics.ts` and their tests are removed, and the old subscription URLs now answer `404` (a DFX test pins this);
+    - `generate_today_plan` no longer receives imported-calendar busy hours; hours the user states (`busy_hours`) still apply, reported as `busy_minutes`;
+    - the users-table feed-token columns stay, since there are no destructive migrations.
+  - **Web:**
+    - removed: the Integrations tab with its feed and import cards, the imported-calendar store, the ICS parser, the busy-hours helper, `CalendarEventCard` and the imported-event overlay in the calendar view (the calendar view itself stays);
+    - removed: the calendar-view quick-create (only opened from imported events), QuickCreate's `initialDue` prop, the API client methods and 23 strings per locale;
+    - the cached imported events are cleared from localStorage at startup (`lib/retiredStorage.ts`).
+  - Docs updated.
+
 ### Changed
 - feat(stats): **Habits this week and the weekly share card redesigned**.
   - **Habits this week** is now a Stats panel like the others.

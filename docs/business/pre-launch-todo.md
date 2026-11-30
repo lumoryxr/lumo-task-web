@@ -172,7 +172,7 @@
 - **GDPR 导出 / 删除**:端到端(列白名单无密钥;删除原子级联 14 张用户表)——审计中**最强项**,文档描述准确。
 - **前端工程**:i18n 中英 1025/1025 平价、ErrorBoundary + 路由兜底、所有异步动作有 loading/busy 态、无 `TODO/FIXME/mock/any/ts-ignore` 等 dev 残渣。
 - **AI(自带 key)**:真实 OpenAI/Anthropic 调用、密钥加密存储、per-user 限流、启发式降级是有意的"无 key 也能用"。
-- **GitHub OAuth**(env-gated 优雅降级)、**Calendar ICS feed**(能力令牌哈希存储、限流)、**Sync 引擎**(HLC/LWW、严格 `user_id` 隔离)——均生产级。
+- **GitHub OAuth**(env-gated 优雅降级)、**Sync 引擎**(HLC/LWW、严格 `user_id` 隔离)——均生产级。
 - **迁移健壮性**:表重建已改为原子 batch + 自愈(本会话 #464)。
 
 ---

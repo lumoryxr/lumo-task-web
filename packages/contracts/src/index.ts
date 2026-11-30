@@ -29,7 +29,6 @@ export * from "./auth.js";
 export * from "./settings.js";
 export * from "./focus.js";
 export * from "./storage.js";
-export * from "./calendar.js";
 export * from "./sync.js";
 export * from "./user.js";
 export * from "./registry.js";

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { HashRouter } from "react-router-dom";
 import App from "@/App";
 import { captureAttribution } from "@/utils/attribution";
+import { purgeRetiredStorage } from "@/lib/retiredStorage";
 import "@/index.css";
 
 // Record which channel this visitor arrived from (share-card QR, a post, …)
@@ -10,6 +11,9 @@ import "@/index.css";
 // redirects. Runs ahead of the router: with HashRouter the tag sits in
 // `location.search`, ahead of the `#/route`, and is stripped once stored.
 captureAttribution();
+
+// Clear data left by removed features (e.g. the imported calendar).
+purgeRetiredStorage();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

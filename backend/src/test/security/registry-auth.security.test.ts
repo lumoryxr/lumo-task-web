@@ -1,8 +1,8 @@
 /**
  * Security · The registry's declared auth mode matches what the router enforces.
  *
- * `API_ROUTES` states an `auth` mode per endpoint — `public`, `bearer`, `admin`,
- * or `feed-token` — and that value is what the generated OpenAPI document
+ * `API_ROUTES` states an `auth` mode per endpoint — `public`, `bearer` or `admin`
+ * — and that value is what the generated OpenAPI document
  * publishes as the endpoint's security requirement. But it is an *assertion*
  * written by hand, not something derived from the middleware chain, so the
  * registry↔router parity test (which compares method+path only) would happily
@@ -66,7 +66,6 @@ after(() => {
 
 const protectedRoutes = API_ROUTES.filter((r) => r.auth === "bearer" || r.auth === "admin");
 const publicRoutes = API_ROUTES.filter((r) => r.auth === "public");
-const feedTokenRoutes = API_ROUTES.filter((r) => r.auth === "feed-token");
 
 describe("Security · every route declared authenticated actually rejects anonymous callers", () => {
   // Sanity: if this ever drops to zero the suite is silently testing nothing.
@@ -102,24 +101,6 @@ describe("Security · every route declared public is reachable without a token",
         401,
         `${label} is declared auth:"public" in API_ROUTES but returned 401 to an anonymous ` +
           `request — the published docs say it needs no credential, and it does.`,
-      );
-    });
-  }
-});
-
-describe("Security · feed-token routes reject a caller with no token", () => {
-  for (const route of feedTokenRoutes) {
-    const label = `${route.method.toUpperCase()} ${route.path}`;
-    test(`${label} refuses an untokened request`, async () => {
-      // The iCal feed is reachable without an Authorization header by design —
-      // calendar clients cannot send one — so its credential is the unguessable
-      // token in the query string. Omitting it must still be refused, otherwise
-      // the feed is world-readable.
-      const res = await callAnonymously(route);
-      assert.ok(
-        res.status === 401 || res.status === 400 || res.status === 404,
-        `${label} returned ${res.status} with no feed token — an untokened request must be ` +
-          `refused, or every user's calendar is public`,
       );
     });
   }

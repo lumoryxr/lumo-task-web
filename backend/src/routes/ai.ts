@@ -789,9 +789,7 @@ app.post("/chat", chatRateLimit, validate("json", ChatRequestSchema), async (c) 
       for (const call of result.calls) {
         toolsUsed.push(call.name);
         try {
-          const res = await executeTool(call, jwt, locale, {
-            calendarBusyHours: context?.calendarBusyHours,
-          });
+          const res = await executeTool(call, jwt, locale);
           toolResults.push(res);
         } catch (err: any) {
           toolResults.push(JSON.stringify({ error: err?.message ?? "Tool execution failed" }));

@@ -46,9 +46,6 @@
       "name": "AI"
     },
     {
-      "name": "Calendar"
-    },
-    {
       "name": "Sync"
     },
     {
@@ -4595,7 +4592,7 @@
         ],
         "summary": "Export all of the caller's data (GDPR/CCPA)",
         "operationId": "getV1UserExport",
-        "description": "Secret-bearing fields are never exported: AI keys and sync tokens are replaced by a boolean flag, and the identity block omits the password hash and calendar-feed tokens.",
+        "description": "Secret-bearing fields are never exported: AI keys and sync tokens are replaced by a boolean flag, and the identity block omits the password hash and any stored tokens.",
         "security": [
           {
             "bearerAuth": []
@@ -8155,9 +8152,6 @@
                       },
                       "petName": {
                         "type": "string"
-                      },
-                      "calendarBusyHours": {
-                        "type": "number"
                       }
                     }
                   }
@@ -8240,186 +8234,6 @@
           },
           "502": {
             "description": "Upstream AI provider unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/calendar/feed": {
-      "get": {
-        "tags": [
-          "Calendar"
-        ],
-        "summary": "Get the caller's private iCal feed URL",
-        "operationId": "getV1CalendarFeed",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Feed URL and token metadata",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "token": {
-                      "type": "string"
-                    },
-                    "url": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "token",
-                    "url"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, malformed, or expired bearer token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/calendar/feed/rotate": {
-      "post": {
-        "tags": [
-          "Calendar"
-        ],
-        "summary": "Rotate the iCal feed token",
-        "operationId": "postV1CalendarFeedRotate",
-        "description": "Invalidates the previous URL — use after accidentally sharing it.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The new feed URL",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "token": {
-                      "type": "string"
-                    },
-                    "url": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "token",
-                    "url"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, malformed, or expired bearer token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/calendar/feed.ics": {
-      "get": {
-        "tags": [
-          "Calendar"
-        ],
-        "summary": "Subscribe to the iCal feed",
-        "operationId": "getV1CalendarFeedIcs",
-        "description": "Authenticated by an unguessable per-user token in the query string, because calendar clients (Google/Apple) cannot send an Authorization header. Rate-limited, and the token is rotatable.",
-        "parameters": [
-          {
-            "name": "token",
-            "in": "query",
-            "required": true,
-            "description": "The user's unguessable, rotatable calendar-feed token.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "iCalendar document",
-            "content": {
-              "text/calendar": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing or invalid feed token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Rate limited",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
             "content": {
               "application/json": {
                 "schema": {

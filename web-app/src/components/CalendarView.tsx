@@ -1,18 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTasksStore } from "@/store/useTasksStore";
 import { useAppStore } from "@/store/useAppStore";
-import {
-  useImportedCalendarStore,
-  importedToBusyEvent,
-  type CalendarEvent,
-} from "@/store/useImportedCalendarStore";
 import { useT, useLocaleString } from "@/i18n/useT";
 import { TaskTitle } from "@/components/TaskTitle";
 import type { Task, Locale } from "@/types/task";
 import { fmtDuration, parseDueISO, toISODate } from "@/lib/format";
 import { TaskDetailModal } from "./TaskDetailModal";
-import { CalendarEventCard } from "./CalendarEventCard";
-import { QuickCreate } from "./QuickCreate";
 import { IconCheck, IconClose } from "./icons";
 
 const DND_MIME = "application/x-lumo-task";
@@ -126,20 +119,9 @@ export function CalendarView() {
   const tasks = useTasksStore((s) => s.tasks);
   const update = useTasksStore((s) => s.update);
 
-  // Imported .ics events (#169 V2) surface as read-only busy blocks via the
-  // shared CalendarEventCard shape.
-  const importedEvents = useImportedCalendarStore((s) => s.events);
-  const importedAsEvents = useMemo<CalendarEvent[]>(
-    () => importedEvents.map(importedToBusyEvent),
-    [importedEvents],
-  );
-
   const [weekOffset, setWeekOffset] = useState(0);
   const [overUnscheduled, setOverUnscheduled] = useState(false);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
-  const [qcOpen, setQcOpen] = useState(false);
-  const [qcTitle, setQcTitle] = useState("");
-  const [qcDue, setQcDue] = useState("");
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -151,22 +133,6 @@ export function CalendarView() {
       scrollRef.current.scrollTop = (8 - START_HOUR) * HOUR_H;
     }
   }, []);
-
-  function openQCFromEvent(title: string, due: string) {
-    setQcTitle(title);
-    setQcDue(due);
-    setQcOpen(true);
-  }
-
-  // Partition imported events into day buckets
-  const eventBuckets = new Map<string, CalendarEvent[]>();
-  days.forEach((d) => eventBuckets.set(d.iso, []));
-  for (const evt of importedAsEvents) {
-    const dateStr = evt.start.dateTime.substring(0, 10);
-    if (eventBuckets.has(dateStr)) {
-      eventBuckets.get(dateStr)!.push(evt);
-    }
-  }
 
   // Partition active tasks into: scheduled (with time), all-day (due only), and all-tasks list
   const scheduledBuckets = new Map<string, Task[]>(); // tasks with scheduled_start
@@ -325,7 +291,6 @@ export function CalendarView() {
             {days.map((day) => {
               const abbr = DAY_ABBR[day.date.getDay()][locale];
               const allDayTasks = allDayBuckets.get(day.iso) ?? [];
-              const evts = eventBuckets.get(day.iso) ?? [];
               return (
                 <div
                   key={day.iso}
@@ -357,13 +322,10 @@ export function CalendarView() {
                     </span>
                   </div>
                   {/* All-day chips area */}
-                  {(allDayTasks.length > 0 || evts.length > 0) && (
+                  {allDayTasks.length > 0 && (
                     <div className="px-1 pb-1.5 flex flex-col gap-0.5">
                       {allDayTasks.map((task) => (
                         <AllDayChip key={task.id} task={task} />
-                      ))}
-                      {evts.map((evt) => (
-                        <CalendarEventCard key={evt.id} event={evt} onCreateTask={openQCFromEvent} />
                       ))}
                     </div>
                   )}
@@ -471,14 +433,6 @@ export function CalendarView() {
         </div>
       </div>
 
-      {qcOpen && (
-        <QuickCreate
-          initialTitle={qcTitle}
-          initialDue={qcDue}
-          onClose={() => setQcOpen(false)}
-          onCreated={() => setQcOpen(false)}
-        />
-      )}
     </div>
   );
 }
