@@ -101,10 +101,12 @@ export function ShareBrandFooter({ surface, caption, qrSize = 52 }: ShareBrandFo
         />
       )}
       <div className="min-w-0">
-        <div className="text-[12px] font-semibold text-text-primary leading-tight">
+        <div className="text-[12px] font-semibold text-text-primary leading-[16px]">
           Lumo Task
         </div>
-        <div className="text-[10px] text-text-muted mt-0.5 truncate">
+        {/* Line heights are explicit: html2canvas clips text inside overflow
+            boxes when it falls back to the default leading. */}
+        <div className="text-[10px] leading-[14px] text-text-muted mt-0.5 whitespace-nowrap">
           {t("share.scan")} · {SITE_LABEL}
         </div>
         {caption && (

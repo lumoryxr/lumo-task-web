@@ -1,255 +1,82 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { HabitWeekSection } from "../HabitWeekSection";
 import type { Habit, HabitLog } from "@/types/task";
 
-vi.mock("@/i18n/useT", () => ({
-  useT: () => (key: string) => key,
-}));
+vi.mock("@/i18n/useT", () => ({ useT: () => (key: string) => key }));
 
-// Week: Sun 2026-06-15 → Sat 2026-06-21
-const WEEK_START = new Date("2026-06-15T00:00:00");
-const WEEK_END = new Date("2026-06-21T00:00:00");
-
-const FIXED_NOW = new Date("2026-06-19T10:00:00.000Z");
+// Week Sun 2026-06-14 … Sat 2026-06-20; "now" is Wed 2026-06-17.
+const WEEK_START = new Date("2026-06-14T00:00:00");
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.setSystemTime(FIXED_NOW);
+  vi.setSystemTime(new Date("2026-06-17T10:00:00"));
 });
+afterEach(() => vi.useRealTimers());
 
-afterEach(() => {
-  vi.useRealTimers();
+const habit = (o: Partial<Habit> = {}): Habit => ({
+  id: "h1", title: "Morning Run", emoji: "🏃", color: "green", frequency: "daily", createdAt: "2026-01-01T00:00:00.000Z", ...o,
 });
+const log = (habitId: string, date: string): HabitLog => ({ habitId, date, completedAt: `${date}T08:00:00.000Z` });
 
-function makeHabit(overrides: Partial<Habit> = {}): Habit {
-  return {
-    id: "h1",
-    title: "Morning Run",
-    emoji: "🏃",
-    color: "green",
-    frequency: "daily",
-    createdAt: "2026-01-01T00:00:00.000Z",
-    ...overrides,
-  };
-}
-
-function makeLog(habitId: string, date: string): HabitLog {
-  return { habitId, date, completedAt: `${date}T08:00:00.000Z` };
+function setup(habits: Habit[], logs: HabitLog[] = []) {
+  return render(<HabitWeekSection habits={habits} logs={logs} weekStart={WEEK_START} />);
 }
 
 describe("HabitWeekSection", () => {
-  it("renders nothing when habits array is empty", () => {
-    const { container } = render(
-      <HabitWeekSection habits={[]} logs={[]} weekStart={WEEK_START} weekEnd={WEEK_END} />,
-    );
+  it("renders nothing without habits", () => {
+    const { container } = setup([]);
     expect(container.firstChild).toBeNull();
   });
 
-  it("renders the section heading when habits exist", () => {
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={[]}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText("stats.habits.section")).toBeInTheDocument();
+  it("is a Stats card listing each habit with its emoji and name", () => {
+    setup([habit(), habit({ id: "h2", title: "Read", emoji: "📚" })]);
+    const card = screen.getByRole("region", { name: "stats.habits.section" });
+    const rows = within(card).getAllByRole("listitem").filter((li) => li.hasAttribute("data-status"));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("🏃");
+    expect(rows[0]).toHaveTextContent("Morning Run");
+    expect(rows[1]).toHaveTextContent("Read");
   });
 
-  it("renders habit emoji and title", () => {
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={[]}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText("🏃")).toBeInTheDocument();
-    expect(screen.getByText("Morning Run")).toBeInTheDocument();
+  it("shows the week as 7 days, marking done days and today", () => {
+    setup([habit()], [log("h1", "2026-06-14"), log("h1", "2026-06-16")]);
+    const days = within(screen.getByRole("list", { name: "Morning Run" })).getAllByRole("listitem");
+    expect(days).toHaveLength(7);
+    expect(days.map((d) => d.getAttribute("data-state"))).toEqual(["done", "missed", "done", "today", "future", "future", "future"]);
   });
 
-  it("shows correct done count and target count for a daily habit", () => {
-    const logs = [
-      makeLog("h1", "2026-06-15"),
-      makeLog("h1", "2026-06-16"),
-      makeLog("h1", "2026-06-17"),
-    ];
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={logs}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText("3")).toBeInTheDocument();
-    expect(screen.getByText("/ 7")).toBeInTheDocument();
+  it("counts this week's check-ins against the week's target (other weeks ignored)", () => {
+    setup([habit()], [log("h1", "2026-06-14"), log("h1", "2026-06-15"), log("h1", "2026-06-07")]);
+    expect(screen.getByTestId("habit-count-h1").textContent).toBe("2/7");
   });
 
-  it("counts only logs within the week range", () => {
-    const logs = [
-      makeLog("h1", "2026-06-14"), // before weekStart — excluded
-      makeLog("h1", "2026-06-15"), // weekStart — included
-      makeLog("h1", "2026-06-21"), // weekEnd — included
-      makeLog("h1", "2026-06-22"), // after weekEnd — excluded
-    ];
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={logs}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
+  it("judges by pace: mid-week, keeping up is On track, falling behind is Behind, a met goal is Goal met", () => {
+    setup(
+      [
+        habit({ id: "a", title: "A" }),
+        habit({ id: "b", title: "B" }),
+        habit({ id: "c", title: "C", frequency: "times_per_week", frequencyTimes: 2 }),
+      ],
+      [
+        log("a", "2026-06-14"), log("a", "2026-06-15"), log("a", "2026-06-16"), log("a", "2026-06-17"),
+        log("c", "2026-06-14"), log("c", "2026-06-15"),
+      ],
     );
-    expect(screen.getByText("2")).toBeInTheDocument();
+    const rows = screen.getAllByRole("listitem").filter((li) => li.hasAttribute("data-status"));
+    expect(rows.map((r) => r.getAttribute("data-status"))).toEqual(["ontrack", "behind", "done"]);
+    expect(rows[0]).toHaveTextContent("stats.habits.ontrack");
+    expect(rows[1]).toHaveTextContent("stats.habits.behind");
+    expect(rows[2]).toHaveTextContent("stats.habits.done");
   });
 
-  it("shows 'On Track' status when completion rate ≥ 85%", () => {
-    // 6/7 ≈ 85.7% → On Track
-    const logs = ["2026-06-15","2026-06-16","2026-06-17","2026-06-18","2026-06-19","2026-06-20"].map(
-      (d) => makeLog("h1", d),
-    );
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={logs}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText("stats.habits.ontrack")).toBeInTheDocument();
+  it("summarises all check-ins so far with a progress ring", () => {
+    setup([habit()], [log("h1", "2026-06-14"), log("h1", "2026-06-15")]);
+    expect(screen.getByTestId("habit-week-summary").textContent).toContain("2/4"); // Sun–Wed due
   });
 
-  it("shows 'Keep Going' status when completion rate is 50–84%", () => {
-    // 4/7 ≈ 57% → Keep Going
-    const logs = ["2026-06-15","2026-06-16","2026-06-17","2026-06-18"].map(
-      (d) => makeLog("h1", d),
-    );
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={logs}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText("stats.habits.keepgoing")).toBeInTheDocument();
-  });
-
-  it("shows 'Needs Attention' status when completion rate < 50%", () => {
-    // 2/7 ≈ 28% → Needs Attention
-    const logs = ["2026-06-15","2026-06-16"].map((d) => makeLog("h1", d));
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={logs}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText("stats.habits.needsattention")).toBeInTheDocument();
-  });
-
-  it("shows 'Needs Attention' when no logs", () => {
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={[]}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText("stats.habits.needsattention")).toBeInTheDocument();
-  });
-
-  it("renders streak when > 0", () => {
-    const logs = [
-      makeLog("h1", "2026-06-18"),
-      makeLog("h1", "2026-06-19"),
-    ];
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={logs}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText(/stats\.habits\.streak/)).toBeInTheDocument();
-  });
-
-  it("does not render streak when streak is 0", () => {
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={[]}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.queryByText(/stats\.habits\.streak/)).not.toBeInTheDocument();
-  });
-
-  it("computes correct target for times_per_week habit", () => {
-    const habit = makeHabit({ frequency: "times_per_week", frequencyTimes: 4 });
-    render(
-      <HabitWeekSection
-        habits={[habit]}
-        logs={[]}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText("/ 4")).toBeInTheDocument();
-  });
-
-  it("computes correct target for weekdays habit", () => {
-    const habit = makeHabit({ frequency: "weekdays" });
-    render(
-      <HabitWeekSection
-        habits={[habit]}
-        logs={[]}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText("/ 5")).toBeInTheDocument();
-  });
-
-  it("renders multiple habits", () => {
-    const habits = [
-      makeHabit({ id: "h1", title: "Run" }),
-      makeHabit({ id: "h2", title: "Read", emoji: "📚" }),
-    ];
-    render(
-      <HabitWeekSection
-        habits={habits}
-        logs={[]}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    expect(screen.getByText("Run")).toBeInTheDocument();
-    expect(screen.getByText("Read")).toBeInTheDocument();
-  });
-
-  it("renders a progressbar with correct aria-valuenow", () => {
-    // 7/7 = 100%
-    const logs = ["2026-06-15","2026-06-16","2026-06-17","2026-06-18","2026-06-19","2026-06-20","2026-06-21"].map(
-      (d) => makeLog("h1", d),
-    );
-    render(
-      <HabitWeekSection
-        habits={[makeHabit()]}
-        logs={logs}
-        weekStart={WEEK_START}
-        weekEnd={WEEK_END}
-      />,
-    );
-    const bar = screen.getByRole("progressbar");
-    expect(bar).toHaveAttribute("aria-valuenow", "100");
+  it("shows the running streak when there is one", () => {
+    setup([habit()], [log("h1", "2026-06-16"), log("h1", "2026-06-17")]);
+    expect(screen.getByRole("listitem", { name: /Morning Run/ })).toHaveTextContent("🔥 2");
   });
 });

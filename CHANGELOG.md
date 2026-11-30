@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- feat(stats): **Habits this week and the weekly share card redesigned**.
+  - **Habits this week** is now a Stats panel like the others.
+    - Each row shows an emoji tile, the habit name and its streak.
+    - The week is drawn as seven dots: filled means checked in, a ring means missed, dim means still to come.
+    - A `2/7` count and a status pill follow.
+    - The header ring sums every habit's check-ins so far.
+  - **Status is judged by pace.** On a Wednesday a daily habit is due 4 check-ins, not 7, so the start of a week no longer shows every habit as "Needs attention". The states are Goal met, On track and Behind.
+  - New helpers `habitWeek` and `habitsWeekSummary` (in `utils/habits.ts`), with tests.
+  - **Weekly share card** is now a fixed 360px portrait poster instead of a full-width strip.
+    - The week's tasks are the hero number, with a ▲/▼ comparison to last week.
+    - Three tiles show focus hours, day streak and habit check-ins (new).
+    - The week is drawn as labelled bars, with the best day highlighted.
+    - The scan-to-open footer is kept.
+    - The week and name, previously printed twice, now appear once.
+  - **Export fixes:**
+    - The exported PNG was checked by downloading it in a real browser.
+    - Inside the poster, tints use only plain colour tokens, because html2canvas cannot parse `color-mix()`. A test guards this.
+    - Text uses explicit line heights, so html2canvas no longer clips or misplaces it. The QR footer line was also clipped before.
+
 ### Removed
 - **Density and Reduced motion settings**, end to end.
   - **Density** never changed the layout: there was no CSS for a compact mode.

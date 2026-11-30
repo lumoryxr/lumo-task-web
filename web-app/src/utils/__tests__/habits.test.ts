@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { currentStreak, isCompletedToday, completionRate, longestStreak, toDateStr } from "../habits";
+import { currentStreak, isCompletedToday, completionRate, longestStreak, toDateStr, habitWeek, habitsWeekSummary } from "../habits";
 import type { Habit, HabitLog } from "@/types/task";
 
 const DAILY_HABIT: Habit = {
@@ -196,5 +196,65 @@ describe("habitsOverview", () => {
   it("is empty-safe", () => {
     const o = habitsOverview([], []);
     expect(o).toMatchObject({ scheduledToday: 0, doneToday: 0, bestStreak: null, weekCheckIns: 0, rate30: 0 });
+  });
+});
+
+describe("habitWeek (pace-aware week progress)", () => {
+  afterEach(() => vi.useRealTimers());
+  // Week Sun 2026-11-29 … Sat 2026-12-05; "today" is Tue 2026-12-01.
+  const WEEK_START = new Date("2026-11-29T00:00:00");
+  const today = () => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-01T10:00:00")); };
+  const h = (o: Partial<Habit>): Habit => ({ id: "h", title: "H", color: "green", frequency: "daily", createdAt: "2026-01-01T00:00:00.000Z", ...o });
+  const log = (date: string): HabitLog => ({ habitId: "h", date, completedAt: "" });
+
+  it("lists the 7 days of the week with done / scheduled / future / today", () => {
+    today();
+    const w = habitWeek(h({}), [log("2026-11-29"), log("2026-12-01")], WEEK_START);
+    expect(w.days.map((d) => d.date)).toEqual(["2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]);
+    expect(w.days.map((d) => d.done)).toEqual([true, false, true, false, false, false, false]);
+    expect(w.days[2].isToday).toBe(true);
+    expect(w.days[3].future).toBe(true);
+    expect(w.done).toBe(2);
+    expect(w.target).toBe(7);
+  });
+
+  it("judges by pace, not by the whole week: early in the week a daily habit 2/3 is on track-ish, 0/3 is behind", () => {
+    today();
+    expect(habitWeek(h({}), [log("2026-11-29"), log("2026-11-30"), log("2026-12-01")], WEEK_START).status).toBe("ontrack");
+    expect(habitWeek(h({}), [], WEEK_START).status).toBe("behind");
+    expect(habitWeek(h({}), [], WEEK_START).dueSoFar).toBe(3);
+  });
+
+  it("a weekly-quota habit is due in proportion to the week elapsed", () => {
+    today();
+    const gym = h({ frequency: "times_per_week", frequencyTimes: 3 });
+    expect(habitWeek(gym, [], WEEK_START).dueSoFar).toBe(1); // 3 × 3/7 ≈ 1.3 → 1
+    expect(habitWeek(gym, [log("2026-11-30")], WEEK_START).status).toBe("ontrack");
+  });
+
+  it("nothing due yet is on track; reaching the target is done", () => {
+    today();
+    const sat = h({ frequency: "days_of_week", frequencyDays: [6] });
+    expect(habitWeek(sat, [], WEEK_START)).toMatchObject({ dueSoFar: 0, status: "ontrack", target: 1 });
+    expect(habitWeek(sat, [log("2026-12-01")], WEEK_START).status).toBe("done");
+    expect(habitWeek(sat, [], WEEK_START).days[6].scheduled).toBe(true);
+    expect(habitWeek(sat, [], WEEK_START).days[0].scheduled).toBe(false);
+  });
+});
+
+describe("habitsWeekSummary", () => {
+  afterEach(() => vi.useRealTimers());
+  it("totals check-ins and what was due so far across habits", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T10:00:00"));
+    const a: Habit = { id: "a", title: "A", color: "green", frequency: "daily", createdAt: "2026-01-01T00:00:00.000Z" };
+    const b: Habit = { id: "b", title: "B", color: "red", frequency: "weekdays", createdAt: "2026-01-01T00:00:00.000Z" };
+    const s = habitsWeekSummary([a, b], [
+      { habitId: "a", date: "2026-11-30", completedAt: "" },
+      { habitId: "a", date: "2026-12-01", completedAt: "" },
+      { habitId: "b", date: "2026-12-01", completedAt: "" },
+      { habitId: "a", date: "2026-11-20", completedAt: "" }, // last week — ignored
+    ], new Date("2026-11-29T00:00:00"));
+    expect(s).toEqual({ checkIns: 3, dueSoFar: 5, pct: 60 }); // a: 3 due (Sun–Tue), b: 2 due (Mon, Tue)
   });
 });

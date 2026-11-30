@@ -23,9 +23,11 @@ vi.mock("@/store/useAppStore", () => ({
 import { ShareCard } from "../ShareCard";
 
 const BASE_PROPS = {
-  tasksCompleted: 7,
+  tasksCompleted: 9,
+  prevTasksCompleted: 6,
   focusHours: "4.2",
   currentStreak: 5,
+  habitCheckIns: 12,
   byDay: [1, 0, 2, 3, 1, 2, 0],
   userName: "Test User",
   weekLabel: "May 18–24",
@@ -99,4 +101,46 @@ describe("ShareCard", () => {
     expect(mockToastError).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+
+  describe("the poster", () => {
+    const poster = () => document.querySelector("[data-share-card]") as HTMLElement;
+
+    it("is a fixed-size portrait card (not stretched to the page width)", () => {
+      render(<ShareCard {...BASE_PROPS} />);
+      expect(poster().style.width).toBe("360px");
+    });
+
+    it("leads with the week's tasks and how it compares with last week", () => {
+      render(<ShareCard {...BASE_PROPS} />);
+      expect(screen.getByTestId("share-hero").textContent).toBe("9");
+      expect(screen.getByTestId("share-delta").textContent).toContain("+3");
+    });
+
+    it("shows focus hours, streak and habit check-ins as three tiles", () => {
+      render(<ShareCard {...BASE_PROPS} />);
+      const tiles = screen.getAllByTestId("share-tile").map((el) => el.textContent);
+      expect(tiles[0]).toContain("4.2");
+      expect(tiles[1]).toContain("5");
+      expect(tiles[2]).toContain("12");
+    });
+
+    it("charts the 7 days with each value and highlights the best day", () => {
+      render(<ShareCard {...BASE_PROPS} />);
+      const bars = screen.getAllByTestId("share-bar");
+      expect(bars).toHaveLength(7);
+      expect(bars.map((b) => b.getAttribute("data-best"))).toEqual(["false", "false", "false", "true", "false", "false", "false"]);
+      expect(bars[3].textContent).toContain("3");
+    });
+
+    it("prints the week and name once, not twice", () => {
+      render(<ShareCard {...BASE_PROPS} />);
+      expect(poster().textContent?.split("May 18–24").length).toBe(2);
+    });
+
+    it("uses only colours html2canvas can render (no color-mix)", () => {
+      render(<ShareCard {...BASE_PROPS} />);
+      expect(poster().outerHTML).not.toContain("color-mix");
+    });
+  });
 });
+
