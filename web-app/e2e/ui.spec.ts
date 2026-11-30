@@ -1667,6 +1667,77 @@ test("TC89 – projects: create a project and add a key goal", async ({ page }) 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// TC91  Data safety: a progress note survives editing the task.
+//
+// Regression for notes vanishing after a task edit: the note must be saved on
+// its own endpoint, the task edit must not carry (and so cannot overwrite) the
+// note list, and the note is still there afterwards.
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("TC91 – progress notes survive editing the task", async ({ page }) => {
+  await skipOnboardingAndSignIn(page);
+  await mockAPIWithData(page);
+
+  // A tiny stateful server for one task, so what the UI shows after the edit
+  // is what the "server" actually stored.
+  const task: Record<string, unknown> = {
+    ...MOCK_TASKS[0], desc: null, week_focus: false, due: null, next_step: null, reason: null, ai_suggest: null,
+    not_now: [], recurrence: "none", subtasks: [], tags: [], project_id: null, scheduled_start: null,
+    progress: 0, progress_log: [], section_id: null, stage_id: null,
+    created_at: "2026-11-01T00:00:00.000Z", updated_at: "2026-11-01T00:00:00.000Z",
+  };
+  const patchBodies: Record<string, unknown>[] = [];
+  await page.route("**/v1/tasks**", (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const json = (status: number, body: unknown) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (req.method() === "GET" && url.pathname.endsWith("/v1/tasks")) return json(200, { items: [task], nextCursor: null });
+    if (req.method() === "POST" && url.pathname.endsWith("/v1/tasks/t1/progress-notes")) {
+      const b = JSON.parse(req.postData() || "{}");
+      task.progress_log = [...(task.progress_log as unknown[]), { ...b, created_at: new Date().toISOString() }];
+      return json(201, task);
+    }
+    if (req.method() === "PATCH" && url.pathname.endsWith("/v1/tasks/t1")) {
+      const b = JSON.parse(req.postData() || "{}");
+      patchBodies.push(b);
+      // Behave like the real server: a task PATCH never touches the notes.
+      const { progress_log: _ignored, ...fields } = b;
+      Object.assign(task, fields);
+      return json(200, task);
+    }
+    return route.fallback();
+  });
+
+  await page.goto("/#/matrix");
+  await page.getByText("Write integration tests").first().click();
+  const detail = page.getByRole("dialog").first();
+  await expect(detail).toBeVisible({ timeout: 10_000 });
+
+  // Log progress.
+  await detail.getByRole("button", { name: /Progress updates/ }).click();
+  await page.getByRole("textbox", { name: "Progress update" }).fill("Wrote the first 10 tests");
+  await page.getByRole("button", { name: "Add update" }).click();
+  await expect(page.getByText("Wrote the first 10 tests").first()).toBeVisible();
+  await expect.poll(() => (task.progress_log as unknown[]).length).toBe(1);
+  await page.keyboard.press("Escape");
+
+  // Edit the task's settings and save.
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  const title = page.getByRole("dialog").getByRole("textbox").first();
+  await title.fill("Write integration tests (v2)");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect.poll(() => patchBodies.length).toBeGreaterThan(0);
+
+  // The edit did not carry the notes, the server still has the note, and the UI shows it.
+  for (const b of patchBodies) expect(b).not.toHaveProperty("progress_log");
+  expect((task.progress_log as { text: string }[]).map((n) => n.text)).toEqual(["Wrote the first 10 tests"]);
+  await page.reload();
+  await page.getByText("Write integration tests (v2)").first().click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Progress updates (1)" })).toBeVisible({ timeout: 10_000 });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // TC85  Mobile: no horizontal overflow on a Pixel-5-class viewport
 //
 // The most common mobile bug is content wider than the screen (a fixed-width row,

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- fix(tasks): **progress notes were lost after editing a task**. This was a data-loss bug.
+  - **Cause:** the web client's task-update request builder silently dropped `progress_log`. A new note only ever existed on screen and was never stored. The next task edit replaced the task with the server's copy, which had no notes, and a reload lost them too.
+  - **Fix, at the root:** progress notes now have their own endpoints, `POST /v1/tasks/:id/progress-notes` and `PATCH` / `DELETE /v1/tasks/:id/progress-notes/:noteId`.
+    - Each call writes exactly one note.
+    - `progress_log` is no longer part of the task create/update body, so a task edit, even a stale one from another device, can never replace or clear notes.
+    - Writes are compare-and-swap on the stored list, so two notes added at once are both kept. A retried add with the same client id never duplicates.
+    - A note is removed only by an explicit delete.
+  - The store keeps the notes already shown when a task-update response arrives. If a note save fails, only that change is rolled back.
+  - **Also found:** task create was dropping `week_focus`.
+  - **New guard** `requestBodies.contract.test.ts`: every API create/update method (tasks, habits, countdowns, projects, people) is called with every contract field set. The test checks that each field actually reaches `fetch`, so a builder can't silently drop a field again.
+  - **Tests:**
+    - backend note-endpoint tests: edits keep notes, a retry doesn't duplicate, and completing then re-opening a task keeps them;
+    - store tests;
+    - E2E TC91: add a note, edit the task, reload, and the note is still there.
+
 ### Changed
 - feat(habits): **Habits page redesigned**.
   - **Today at a glance** at the top: a progress ring with done/scheduled for today, plus three tiles. They show the longest running streak (and which habit), check-ins this week, and the 30-day completion rate.

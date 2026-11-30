@@ -8,6 +8,8 @@ import {
   primaryAssigneeId,
   MAX_PROGRESS_NOTES,
   MAX_PROGRESS_NOTE_LENGTH,
+  TaskProgressNoteCreateBodySchema,
+  TaskProgressNoteUpdateBodySchema,
 } from "../task.js";
 
 // A canonical, full backend response payload (mirrors rowToTask in
@@ -270,31 +272,35 @@ describe("primary assignee", () => {
 describe("progress log (dated progress notes)", () => {
   const note = { id: "pn_1", date: "2026-11-21", text: "Drafted the outline", created_at: "2026-11-21T09:30:00.000Z" };
 
-  test("a task carries dated notes; the log defaults to empty", () => {
-    assert.deepEqual(TaskCreateBodySchema.parse({ title: { en: "x" } }).progress_log, []);
-    const parsed = TaskUpdateBodySchema.parse({ progress_log: [note, { ...note, id: "pn_2", edited_at: "2026-11-21T10:00:00.000Z" }] });
-    assert.equal(parsed.progress_log?.length, 2);
-    assert.equal(parsed.progress_log?.[1].edited_at, "2026-11-21T10:00:00.000Z");
+  test("notes are NOT part of a task create/update body — an edit can never replace them", () => {
+    // Unknown keys are dropped, so a client that still sends a (possibly stale)
+    // list cannot overwrite the notes stored on the task.
+    assert.equal("progress_log" in TaskCreateBodySchema.parse({ title: { en: "x" }, progress_log: [note] }), false);
+    assert.equal("progress_log" in TaskUpdateBodySchema.parse({ progress: 40, progress_log: [] }), false);
   });
 
-  test("text is trimmed and must not be blank or too long", () => {
-    assert.equal(TaskUpdateBodySchema.parse({ progress_log: [{ ...note, text: "  done  " }] }).progress_log?.[0].text, "done");
-    assert.equal(TaskUpdateBodySchema.safeParse({ progress_log: [{ ...note, text: "   " }] }).success, false);
-    assert.equal(TaskUpdateBodySchema.safeParse({ progress_log: [{ ...note, text: "x".repeat(MAX_PROGRESS_NOTE_LENGTH + 1) }] }).success, false);
+  test("adding a note: a calendar day and trimmed, non-blank text; an optional client id", () => {
+    const parsed = TaskProgressNoteCreateBodySchema.parse({ id: "pn_c1", date: "2026-11-21", text: "  done  " });
+    assert.deepEqual(parsed, { id: "pn_c1", date: "2026-11-21", text: "done" });
+    assert.equal(TaskProgressNoteCreateBodySchema.safeParse({ date: "2026-11-21", text: "ok" }).success, true);
+    assert.equal(TaskProgressNoteCreateBodySchema.safeParse({ date: "2026-11-21", text: "   " }).success, false);
+    assert.equal(TaskProgressNoteCreateBodySchema.safeParse({ date: "21/11/2026", text: "x" }).success, false);
+    assert.equal(
+      TaskProgressNoteCreateBodySchema.safeParse({ date: "2026-11-21", text: "x".repeat(MAX_PROGRESS_NOTE_LENGTH + 1) }).success,
+      false,
+    );
+    assert.equal(TaskProgressNoteCreateBodySchema.safeParse({ id: "bad id!", date: "2026-11-21", text: "x" }).success, false);
   });
 
-  test("the date is a calendar day, and ids are unique", () => {
-    assert.equal(TaskUpdateBodySchema.safeParse({ progress_log: [{ ...note, date: "21/11/2026" }] }).success, false);
-    assert.equal(TaskUpdateBodySchema.safeParse({ progress_log: [note, note] }).success, false);
+  test("editing a note changes its date and/or text, and must change something", () => {
+    assert.deepEqual(TaskProgressNoteUpdateBodySchema.parse({ text: " later " }), { text: "later" });
+    assert.deepEqual(TaskProgressNoteUpdateBodySchema.parse({ date: "2026-11-22" }), { date: "2026-11-22" });
+    assert.equal(TaskProgressNoteUpdateBodySchema.safeParse({}).success, false);
+    assert.equal(TaskProgressNoteUpdateBodySchema.safeParse({ text: "  " }).success, false);
   });
 
-  test(`at most ${MAX_PROGRESS_NOTES} notes per task`, () => {
-    const many = Array.from({ length: MAX_PROGRESS_NOTES + 1 }, (_, i) => ({ ...note, id: `pn_${i}` }));
-    assert.equal(TaskUpdateBodySchema.safeParse({ progress_log: many }).success, false);
-  });
-
-  test("a PATCH without progress_log leaves it alone", () => {
-    assert.equal("progress_log" in TaskUpdateBodySchema.parse({ progress: 40 }), false);
+  test(`a stored log keeps at most ${MAX_PROGRESS_NOTES} notes`, () => {
+    assert.equal(MAX_PROGRESS_NOTES, 200);
   });
 
   test("the wire task carries the log, and older payloads without it still parse", () => {

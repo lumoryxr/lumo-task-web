@@ -1,7 +1,19 @@
 import { Hono } from "hono";
 import { validate } from "../lib/validate.js";
 import { z } from "zod";
-import { TaskCreateBodySchema, TaskUpdateBodySchema, TaskListQuerySchema, TaskWireSchema, type TaskWire, type TaskCompleteResponse } from "@lumo/contracts";
+import {
+  TaskCreateBodySchema,
+  TaskUpdateBodySchema,
+  TaskListQuerySchema,
+  TaskWireSchema,
+  TaskProgressNoteCreateBodySchema,
+  TaskProgressNoteUpdateBodySchema,
+  MAX_PROGRESS_NOTES,
+  type TaskWire,
+  type TaskCompleteResponse,
+  type TaskProgressNote,
+  type ErrorCode,
+} from "@lumo/contracts";
 import { nanoid } from "nanoid";
 import { query, queryOne, execute, batch } from "../db/client.js";
 import { authMiddleware } from "../middleware/auth.js";
@@ -232,7 +244,8 @@ app.post("/", taskMutateLimit, validate("json", TaskCreateBodySchema), async (c)
     ai_suggest: body.ai_suggest ?? null,
     not_now_json: JSON.stringify(body.not_now ?? []),
     subtasks_json: JSON.stringify(body.subtasks ?? []),
-    progress_log_json: JSON.stringify(body.progress_log ?? []),
+    // Notes are added through /progress-notes only; a new task starts empty.
+    progress_log_json: "[]",
     tags_json: JSON.stringify(body.tags ?? []),
     project_id: body.project_id ?? null,
     section_id: body.section_id ?? null,
@@ -321,7 +334,6 @@ app.patch("/:id", taskMutateLimit, validate("param", IdParam), validate("json", 
     stage_id: nextStageId,
     scheduled_start: "scheduled_start" in body ? (body.scheduled_start ?? null) : existing.scheduled_start,
     progress: body.progress ?? existing.progress ?? 0,
-    progress_log_json: "progress_log" in body ? JSON.stringify(body.progress_log) : (existing.progress_log_json ?? "[]"),
   };
 
   await execute(`
@@ -332,7 +344,7 @@ app.patch("/:id", taskMutateLimit, validate("param", IdParam), validate("json", 
       conviction = :conviction, next_step_en = :next_step_en, next_step_zh = :next_step_zh,
       reason_en = :reason_en, reason_zh = :reason_zh, ai_suggest = :ai_suggest,
       not_now_json = :not_now_json, recurrence = :recurrence,
-      subtasks_json = :subtasks_json, tags_json = :tags_json, project_id = :project_id, section_id = :section_id, stage_id = :stage_id, scheduled_start = :scheduled_start, progress = :progress, progress_log_json = :progress_log_json, updated_at = :now
+      subtasks_json = :subtasks_json, tags_json = :tags_json, project_id = :project_id, section_id = :section_id, stage_id = :stage_id, scheduled_start = :scheduled_start, progress = :progress, updated_at = :now
     WHERE id = :id AND user_id = :uid
   `, { ...merged, id: taskId, uid: userId, now });
 
@@ -465,6 +477,113 @@ app.post("/:id/uncomplete", validate("param", IdParam), async (c) => {
 
   const row = await queryOne<TaskRow>("SELECT * FROM tasks WHERE id = :id AND deleted_at IS NULL", { id: taskId });
   return c.json(rowToTask(row!));
+});
+
+// ── Progress notes (进展记录) ──────────────────────────────────────────────────
+// Notes are written one at a time here and nowhere else: the task PATCH above
+// never touches `progress_log_json`, so editing a task cannot clear them.
+// Each write is a compare-and-swap on the stored list (retried on a concurrent
+// change), so two notes added at the same moment are both kept.
+
+const NoteParam = z.object({ id: z.string().min(1).max(50), noteId: z.string().min(1).max(64) });
+
+type NoteFailure = { status: 400 | 404 | 409; code: ErrorCode; message: string };
+type NoteChange = { ok: true; log: TaskProgressNote[] } | ({ ok: false } & NoteFailure);
+
+async function changeProgressLog(
+  userId: string,
+  taskId: string,
+  change: (log: TaskProgressNote[]) => NoteChange,
+): Promise<{ row: TaskRow } | NoteFailure> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const row = await queryOne<TaskRow>(
+      "SELECT * FROM tasks WHERE id = :id AND user_id = :uid AND deleted_at IS NULL",
+      { id: taskId, uid: userId },
+    );
+    if (!row) return { status: 404, code: "NOT_FOUND", message: "Not found" };
+    const stored = row.progress_log_json ?? "[]";
+    const result = change(safeParse<TaskProgressNote[]>(stored, []));
+    if (!result.ok) return result;
+    const next = JSON.stringify(result.log);
+    if (next === stored) return { row };
+    const res = await execute(
+      `UPDATE tasks SET progress_log_json = :next, updated_at = :now
+       WHERE id = :id AND user_id = :uid AND deleted_at IS NULL AND COALESCE(progress_log_json, '[]') = :stored`,
+      { next, now: hlcNow(), id: taskId, uid: userId, stored },
+    );
+    if (res.changes > 0) {
+      const updated = await queryOne<TaskRow>("SELECT * FROM tasks WHERE id = :id AND deleted_at IS NULL", { id: taskId });
+      if (!updated) return { status: 404, code: "NOT_FOUND", message: "Not found" };
+      return { row: updated };
+    }
+  }
+  return { status: 409, code: "WRITE_CONFLICT", message: "The task kept changing while saving — please retry" };
+}
+
+// POST /tasks/:id/progress-notes — add one note
+app.post(
+  "/:id/progress-notes",
+  taskMutateLimit,
+  validate("param", IdParam),
+  validate("json", TaskProgressNoteCreateBodySchema),
+  async (c) => {
+    const userId = c.get("userId") as string;
+    const body = c.req.valid("json");
+    const note: TaskProgressNote = {
+      id: body.id ?? `pn_${nanoid(12)}`,
+      date: body.date,
+      text: body.text,
+      created_at: new Date().toISOString(),
+    };
+    const out = await changeProgressLog(userId, c.req.param("id"), (log) => {
+      // A retried add (same client id) is a no-op, never a duplicate.
+      if (log.some((n) => n.id === note.id)) return { ok: true, log };
+      if (log.length >= MAX_PROGRESS_NOTES) {
+        return { ok: false, status: 400, code: "PROGRESS_LOG_FULL", message: `A task keeps at most ${MAX_PROGRESS_NOTES} progress notes` };
+      }
+      return { ok: true, log: [...log, note] };
+    });
+    if (!("row" in out)) return httpError(c, out.status, out.code, out.message);
+    return c.json(rowToTask(out.row), 201);
+  },
+);
+
+// PATCH /tasks/:id/progress-notes/:noteId — edit one note
+app.patch(
+  "/:id/progress-notes/:noteId",
+  taskMutateLimit,
+  validate("param", NoteParam),
+  validate("json", TaskProgressNoteUpdateBodySchema),
+  async (c) => {
+    const userId = c.get("userId") as string;
+    const { id, noteId } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const out = await changeProgressLog(userId, id, (log) => {
+      if (!log.some((n) => n.id === noteId)) return { ok: false, status: 404, code: "NOT_FOUND", message: "Progress note not found" };
+      const editedAt = new Date().toISOString();
+      return {
+        ok: true,
+        log: log.map((n) =>
+          n.id === noteId ? { ...n, ...(body.date && { date: body.date }), ...(body.text && { text: body.text }), edited_at: editedAt } : n,
+        ),
+      };
+    });
+    if (!("row" in out)) return httpError(c, out.status, out.code, out.message);
+    return c.json(rowToTask(out.row));
+  },
+);
+
+// DELETE /tasks/:id/progress-notes/:noteId — the user deletes one note explicitly
+app.delete("/:id/progress-notes/:noteId", taskMutateLimit, validate("param", NoteParam), async (c) => {
+  const userId = c.get("userId") as string;
+  const { id, noteId } = c.req.valid("param");
+  const out = await changeProgressLog(userId, id, (log) =>
+    log.some((n) => n.id === noteId)
+      ? { ok: true, log: log.filter((n) => n.id !== noteId) }
+      : { ok: false, status: 404, code: "NOT_FOUND", message: "Progress note not found" },
+  );
+  if (!("row" in out)) return httpError(c, out.status, out.code, out.message);
+  return c.json(rowToTask(out.row));
 });
 
 export default app;

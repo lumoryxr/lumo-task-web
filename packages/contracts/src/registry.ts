@@ -6,6 +6,8 @@ import {
   TaskWireSchema,
   TaskListResponseSchema,
   TaskCompleteResponseSchema,
+  TaskProgressNoteCreateBodySchema,
+  TaskProgressNoteUpdateBodySchema,
 } from "./task.js";
 import {
   PersonCreateBodySchema,
@@ -592,6 +594,40 @@ const taskRoutes: RouteDef[] = [
     summary: "Re-open a completed task",
     auth: "bearer",
     responses: [ok("The re-opened task", TaskWireSchema), notFound()],
+  },
+  {
+    method: "post",
+    path: "/v1/tasks/:id/progress-notes",
+    tag: "Tasks",
+    summary: "Add a progress note to a task",
+    description:
+      "Appends one dated note. Notes are only ever written through these endpoints — a task PATCH cannot replace or clear them. Sending an id that is already on the task returns the task unchanged, so a retry never duplicates.",
+    auth: "bearer",
+    request: TaskProgressNoteCreateBodySchema,
+    responses: [
+      created("The task with the note added", TaskWireSchema),
+      { status: 400, description: "Invalid note, or the task already holds the maximum number of notes" },
+      notFound(),
+    ],
+  },
+  {
+    method: "patch",
+    path: "/v1/tasks/:id/progress-notes/:noteId",
+    tag: "Tasks",
+    summary: "Edit one progress note",
+    description: "Changes the note's day and/or text; every other note is left as it is.",
+    auth: "bearer",
+    request: TaskProgressNoteUpdateBodySchema,
+    responses: [ok("The task with the note changed", TaskWireSchema), notFound("Task or note not found")],
+  },
+  {
+    method: "delete",
+    path: "/v1/tasks/:id/progress-notes/:noteId",
+    tag: "Tasks",
+    summary: "Delete one progress note",
+    description: "Removes only this note, when the user deletes it explicitly.",
+    auth: "bearer",
+    responses: [ok("The task with the note removed", TaskWireSchema), notFound("Task or note not found")],
   },
 ];
 

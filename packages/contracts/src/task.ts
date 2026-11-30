@@ -56,12 +56,28 @@ export const TaskProgressNoteSchema = z.object({
 });
 export type TaskProgressNote = z.infer<typeof TaskProgressNoteSchema>;
 
-const ProgressLogFieldSchema = z
-  .array(TaskProgressNoteSchema)
-  .max(MAX_PROGRESS_NOTES)
-  .refine((list) => new Set(list.map((n) => n.id)).size === list.length, {
-    message: "Progress note ids must be unique",
-  });
+const NoteDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const NoteTextSchema = z.string().trim().min(1).max(MAX_PROGRESS_NOTE_LENGTH);
+
+/**
+ * Progress notes are written ONE AT A TIME through their own endpoints
+ * (`/v1/tasks/:id/progress-notes`), never as a list inside a task body. A task
+ * edit therefore cannot replace or clear them, and two devices adding notes at
+ * the same time both keep theirs.
+ */
+/** `POST /v1/tasks/:id/progress-notes` — add one note. A client id makes a retry idempotent. */
+export const TaskProgressNoteCreateBodySchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).optional(),
+  date: NoteDateSchema,
+  text: NoteTextSchema,
+});
+export type TaskProgressNoteCreateBody = z.infer<typeof TaskProgressNoteCreateBodySchema>;
+
+/** `PATCH /v1/tasks/:id/progress-notes/:noteId` — change one note's day and/or text. */
+export const TaskProgressNoteUpdateBodySchema = z
+  .object({ date: NoteDateSchema.optional(), text: NoteTextSchema.optional() })
+  .refine((b) => b.date !== undefined || b.text !== undefined, { message: "Nothing to change" });
+export type TaskProgressNoteUpdateBody = z.infer<typeof TaskProgressNoteUpdateBodySchema>;
 
 const NotNowItemSchema = z.object({
   id: z.string(),
@@ -137,8 +153,8 @@ export const TaskCreateBodySchema = z.object({
   not_now: z.array(NotNowItemSchema).default([]),
   subtasks: z.array(SubtaskSchema).default([]),
   progress: ProgressSchema.default(0),
-  // Dated progress notes (进展记录). The client sends the whole list on change.
-  progress_log: ProgressLogFieldSchema.default([]),
+  // Note: progress notes (进展记录) are deliberately NOT a body field — they
+  // have their own endpoints, so editing a task can never wipe them.
   tags: TagsFieldSchema,
   // Optional owning project (#211). Null/absent = unfiled. The backend verifies
   // the referenced project belongs to the same user before persisting.

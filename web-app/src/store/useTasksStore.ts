@@ -163,7 +163,10 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   async update(id, patch) {
     try {
       const next = await api.updateTask(id, patch);
-      set({ tasks: get().tasks.map((t) => (t.id === id ? next : t)) });
+      // A task update never changes progress notes (they have their own
+      // endpoints), so keep the notes already shown: a note added while this
+      // request was in flight must not disappear when the answer lands.
+      set({ tasks: get().tasks.map((t) => (t.id === id ? { ...next, progress_log: t.progress_log ?? next.progress_log } : t)) });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast.error(t("error.task.update"), msg);
@@ -321,18 +324,38 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     const body = text.trim();
     if (!body) return;
     const note: TaskProgressNote = { id: clientId("pn"), date, text: body, created_at: new Date().toISOString() };
-    await saveProgressLog(taskId, (log) => [...log, note]);
+    await saveProgressNote(
+      taskId,
+      (log) => [...log, note],
+      (log) => log.filter((n) => n.id !== note.id),
+      () => api.addProgressNote(taskId, { id: note.id, date, text: body }),
+    );
   },
 
   async editProgressNote(taskId, noteId, { date, text }) {
     const body = text.trim();
     if (!body) return;
+    const before = noteOf(taskId, noteId);
+    if (!before) return;
     const edited_at = new Date().toISOString();
-    await saveProgressLog(taskId, (log) => log.map((n) => (n.id === noteId ? { ...n, date, text: body, edited_at } : n)));
+    await saveProgressNote(
+      taskId,
+      (log) => log.map((n) => (n.id === noteId ? { ...n, date, text: body, edited_at } : n)),
+      (log) => log.map((n) => (n.id === noteId ? before : n)),
+      () => api.editProgressNote(taskId, noteId, { date, text: body }),
+    );
   },
 
   async deleteProgressNote(taskId, noteId) {
-    await saveProgressLog(taskId, (log) => log.filter((n) => n.id !== noteId));
+    const before = noteOf(taskId, noteId);
+    if (!before) return;
+    const index = (useTasksStore.getState().tasks.find((tk) => tk.id === taskId)?.progress_log ?? []).indexOf(before);
+    await saveProgressNote(
+      taskId,
+      (log) => log.filter((n) => n.id !== noteId),
+      (log) => (log.some((n) => n.id === noteId) ? log : [...log.slice(0, index), before, ...log.slice(index)]),
+      () => api.deleteProgressNote(taskId, noteId),
+    );
   },
 
   async setSubtaskAssignee(taskId, subtaskId, personId) {
@@ -368,20 +391,35 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   },
 }));
 
+function noteOf(taskId: string, noteId: string): TaskProgressNote | undefined {
+  return useTasksStore.getState().tasks.find((tk) => tk.id === taskId)?.progress_log?.find((n) => n.id === noteId);
+}
+
+function setProgressLog(taskId: string, change: (log: TaskProgressNote[]) => TaskProgressNote[]) {
+  useTasksStore.setState({
+    tasks: useTasksStore.getState().tasks.map((tk) => (tk.id === taskId ? { ...tk, progress_log: change(tk.progress_log ?? []) } : tk)),
+  });
+}
+
 /**
- * Applies `change` to a task's progress log optimistically, saves the whole
- * list, and restores the task as it was if the save fails.
+ * Saves ONE progress note change: shows it at once, sends just that change to
+ * the note's own endpoint, then adopts the server's copy of the log. On
+ * failure only this change is undone — other notes, and anything else changed
+ * meanwhile, stay as they are.
  */
-async function saveProgressLog(taskId: string, change: (log: TaskProgressNote[]) => TaskProgressNote[]): Promise<void> {
-  const { tasks } = useTasksStore.getState();
-  const task = tasks.find((tk) => tk.id === taskId);
-  if (!task) return;
-  const progress_log = change(task.progress_log ?? []);
-  useTasksStore.setState({ tasks: tasks.map((tk) => (tk.id === taskId ? { ...tk, progress_log } : tk)) });
+async function saveProgressNote(
+  taskId: string,
+  apply: (log: TaskProgressNote[]) => TaskProgressNote[],
+  undo: (log: TaskProgressNote[]) => TaskProgressNote[],
+  send: () => Promise<Task>,
+): Promise<void> {
+  if (!useTasksStore.getState().tasks.some((tk) => tk.id === taskId)) return;
+  setProgressLog(taskId, apply);
   try {
-    await api.updateTask(taskId, { progress_log });
+    const saved = await send();
+    setProgressLog(taskId, () => saved.progress_log ?? []);
   } catch (e) {
-    useTasksStore.setState({ tasks: useTasksStore.getState().tasks.map((tk) => (tk.id === taskId ? task : tk)) });
+    setProgressLog(taskId, undo);
     throw e;
   }
 }

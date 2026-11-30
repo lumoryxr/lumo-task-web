@@ -287,7 +287,11 @@ async function req<T>(
 
 // ── Type adapters (backend snake_case → frontend camelCase where needed) ──────
 
-/** The PATCH /tasks/:id wire body — shared by online update and offline replay. */
+/**
+ * The PATCH /tasks/:id wire body. Every field of `TaskUpdateBodySchema` must be
+ * forwarded here — `requestBodies.contract.test.ts` fails if one is dropped.
+ * Progress notes are not a task field: they have their own endpoints.
+ */
 export function buildTaskUpdateBody(patch: TaskUpdateInput) {
   return {
     ...(patch.title !== undefined && { title: patch.title }),
@@ -343,7 +347,7 @@ export function buildCountdownUpdateBody(patch: Partial<Omit<CountdownEvent, "id
   };
 }
 
-/** The POST /tasks wire body — shared by online create and offline-queue replay. */
+/** The POST /tasks wire body. Guarded field-by-field against the contract like the update body. */
 export function buildTaskCreateBody(input: TaskCreateInput, id?: string) {
   return {
     ...(id ? { id } : {}),
@@ -351,6 +355,7 @@ export function buildTaskCreateBody(input: TaskCreateInput, id?: string) {
     desc: input.desc ?? null,
     quadrant: input.quadrant,
     today: input.today,
+    ...(input.week_focus !== undefined && { week_focus: input.week_focus }),
     due: input.due ?? null,
     duration: input.duration,
     pomos_total: input.pomos_total,
@@ -701,6 +706,28 @@ export const api = {
 
   async updateTask(id: string, patch: TaskUpdateInput): Promise<Task> {
     const raw = await req<any>("PATCH", `/tasks/${id}`, buildTaskUpdateBody(patch));
+    return adaptTask(raw);
+  },
+
+  // Progress notes (进展记录) are written one at a time through their own
+  // endpoints — never as a list inside a task update — so editing a task can
+  // never replace or clear them.
+  async addProgressNote(taskId: string, note: { id: string; date: string; text: string }): Promise<Task> {
+    const raw = await req<unknown>("POST", `/tasks/${encodeURIComponent(taskId)}/progress-notes`, note);
+    return adaptTask(raw);
+  },
+
+  async editProgressNote(taskId: string, noteId: string, change: { date: string; text: string }): Promise<Task> {
+    const raw = await req<unknown>(
+      "PATCH",
+      `/tasks/${encodeURIComponent(taskId)}/progress-notes/${encodeURIComponent(noteId)}`,
+      change,
+    );
+    return adaptTask(raw);
+  },
+
+  async deleteProgressNote(taskId: string, noteId: string): Promise<Task> {
+    const raw = await req<unknown>("DELETE", `/tasks/${encodeURIComponent(taskId)}/progress-notes/${encodeURIComponent(noteId)}`);
     return adaptTask(raw);
   },
 
