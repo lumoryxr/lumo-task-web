@@ -19,7 +19,10 @@ vi.mock("@/store/usePeopleStore", () => ({
 
 // Mutable so individual tests can populate the project list; defaults to empty
 // (project selector hidden) to keep the pre-existing cases unchanged.
-let mockProjects: Array<{ id: string; name: string; emoji?: string }> = [];
+let mockProjects: Array<{
+  id: string; name: string; emoji?: string;
+  sections?: Array<{ id: string; name: string }>; stages?: Array<{ id: string; name: string }>;
+}> = [];
 vi.mock("@/store/useProjectsStore", () => ({
   useProjectsStore: (sel: any) => sel({ projects: mockProjects }),
 }));
@@ -187,6 +190,7 @@ describe("QuickCreate", () => {
     it("can clear a restored draft back to an empty form", () => {
       useTaskDraftsStore.getState().saveCreateDraft({
         title: "Old idea", quadrant: "Q4", duration: 30, dueDate: "", assigneeIds: [], recurrence: "none", tags: [], projectId: null,
+        desc: "", successRate: null, riskLevel: null, scheduledStart: "", sectionId: null, stageId: null,
       });
       setup();
       expect(getTitleInput().value).toBe("Old idea");
@@ -361,6 +365,7 @@ describe("QuickCreate", () => {
       useTaskDraftsStore.getState().saveCreateDraft({
         title: "Weekly sync", quadrant: "Q2", duration: 30, dueDate: "", assigneeIds: [],
         recurrence: "weekly", tags: [], projectId: null,
+        desc: "", successRate: null, riskLevel: null, scheduledStart: "", sectionId: null, stageId: null,
       });
       setup();
       expect(screen.getByRole("button", { name: /^qc\.more/ })).toHaveAttribute("aria-expanded", "true");
@@ -431,5 +436,89 @@ describe("responsive dialog frame", () => {
     const footer = dialog.querySelector("footer");
     expect(footer).not.toBeNull();
     expect(body?.contains(footer)).toBe(false);
+  });
+});
+
+describe("More options holds every setting a task can have", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCreate.mockResolvedValue({});
+    mockProjects = [];
+    mockPeople = [];
+    localStorage.clear();
+    useTaskDraftsStore.setState({ createDraft: null, editDrafts: {} });
+  });
+
+  it("offers description, success rate, risk level, estimate, start time, repeat and tags", () => {
+    setup();
+    openMore();
+    expect(screen.getByRole("textbox", { name: "edit.desc" })).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "task.successRate" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "task.riskLevel" })).toBeInTheDocument();
+    expect(screen.getByLabelText("edit.scheduledStart")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "edit.tags" })).toBeInTheDocument();
+  });
+
+  it("creates the task with what was set there", async () => {
+    setup();
+    fireEvent.change(getTitleInput(), { target: { value: "Launch pilot" } });
+    openMore();
+    fireEvent.change(screen.getByRole("textbox", { name: "edit.desc" }), { target: { value: "Two regions first" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "task.successRate" }), { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("button", { name: "task.risk.high" }));
+    fireEvent.change(screen.getByLabelText("edit.scheduledStart"), { target: { value: "2026-12-03T09:30" } });
+    fireEvent.click(getCreateBtn());
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    expect(mockCreate.mock.calls[0][0]).toMatchObject({
+      desc: { en: "Two regions first", zh: "Two regions first" },
+      success_rate: 70,
+      risk_level: "high",
+      scheduled_start: "2026-12-03T09:30",
+    });
+  });
+
+  it("leaves them unset when untouched", async () => {
+    setup();
+    fireEvent.change(getTitleInput(), { target: { value: "Plain" } });
+    fireEvent.click(getCreateBtn());
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    const body = mockCreate.mock.calls[0][0];
+    expect(body).toMatchObject({ desc: null, success_rate: null, risk_level: null, scheduled_start: null });
+    expect(body).not.toHaveProperty("stage_id");
+  });
+
+  it("picks the group and stage inside the chosen project", async () => {
+    mockProjects = [{ id: "p1", name: "Launch", sections: [{ id: "s1", name: "Now" }], stages: [{ id: "st1", name: "Plan" }, { id: "st2", name: "Build" }] }];
+    setup({ projectId: "p1" });
+    fireEvent.change(getTitleInput(), { target: { value: "Staged" } });
+    openMore();
+    fireEvent.change(screen.getByRole("combobox", { name: "edit.section" }), { target: { value: "s1" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "edit.stage" }), { target: { value: "st2" } });
+    fireEvent.click(getCreateBtn());
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    expect(mockCreate.mock.calls[0][0]).toMatchObject({ project_id: "p1", section_id: "s1", stage_id: "st2" });
+  });
+
+  it("the folded toggle lists the assessment that is set", () => {
+    setup();
+    openMore();
+    fireEvent.click(screen.getByRole("button", { name: "task.risk.medium" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "task.successRate" }), { target: { value: "55" } });
+    fireEvent.click(screen.getByRole("button", { name: /^qc\.more/ }));
+    const toggle = screen.getByRole("button", { name: /^qc\.more/ });
+    expect(toggle).toHaveTextContent("task.risk.medium");
+    expect(toggle).toHaveTextContent("55%");
+  });
+
+  it("restores a draft saved before these fields existed, without errors", () => {
+    // Shape written by the previous version: no desc / assessment / schedule.
+    useTaskDraftsStore.setState({
+      createDraft: { title: "From last week", quadrant: "Q2", duration: 30, dueDate: "", assigneeIds: [], recurrence: "none", tags: [], projectId: null } as never,
+    });
+    setup();
+    expect(getTitleInput().value).toBe("From last week");
+    openMore();
+    expect(screen.getByRole("textbox", { name: "edit.desc" })).toHaveValue("");
+    expect(screen.getByRole("spinbutton", { name: "task.successRate" })).toHaveValue(null);
   });
 });

@@ -18,6 +18,12 @@ export interface CreateDraft {
   recurrence: TaskRecurrence;
   tags: string[];
   projectId: string | null;
+  desc: string;
+  successRate: number | null;
+  riskLevel: TaskRiskLevel | null;
+  scheduledStart: string;
+  sectionId: string | null;
+  stageId: string | null;
 }
 
 /** The edit-task form (TaskEditModal), one per task. */
