@@ -6,9 +6,11 @@ import { useTasksStore } from "@/store/useTasksStore";
 import { TaskRow } from "@/components/TaskRow";
 import { TaskSortMenu } from "@/components/TaskSortMenu";
 import { sortTasks } from "@/lib/taskSort";
+import { formatValueTotals, valueTotals } from "@/lib/taskValue";
+import { useAppStore } from "@/store/useAppStore";
 import { readSort, sortScope, useTaskSortStore } from "@/store/useTaskSortStore";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { IconChevronRight, IconGrip, IconMore, IconPlus } from "@/components/icons";
+import { IconChevronRight, IconCoin, IconGrip, IconMore, IconPlus } from "@/components/icons";
 import { DND_MIME } from "@/lib/taskDnd";
 import { SECTION_DND_MIME, reorderSections } from "@/lib/sectionDnd";
 import type { Project, ProjectSection, Task } from "@/types/task";
@@ -38,6 +40,7 @@ function newSectionId(): string {
 export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGroupsProps) {
   const t = useT();
   const ls = useLocaleString();
+  const locale = useAppStore((s) => s.locale);
   const updateProject = useProjectsStore((s) => s.update);
   const updateTask = useTasksStore((s) => s.update);
   const sections = project.sections ?? [];
@@ -120,6 +123,12 @@ export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGrou
     }
   }
 
+  /** A group's total value (价值 / 空间), one figure per currency, or undefined. */
+  const groupValue = (list: Task[]) => {
+    const totals = valueTotals(list);
+    return totals.length > 0 ? formatValueTotals(totals, locale) : undefined;
+  };
+
   /** The sort that applies to one group (null = Ungrouped, or the plain list). */
   const sortOf = (sectionId: string | null) => readSort(sorts, sortScope(project.id, sectionId));
 
@@ -135,7 +144,7 @@ export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGrou
   const taskList = (list: Task[], sectionId: string | null) => (
     <div className="flex flex-col gap-1.5">
       {sortTasks(list, sortOf(sectionId), (tk) => ls(tk.title)).map((task) => (
-        <TaskRow key={task.id} task={task} compact draggable />
+        <TaskRow key={task.id} task={task} compact draggable emphasizeValue />
       ))}
     </div>
   );
@@ -183,6 +192,7 @@ export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGrou
           id={null}
           name={t("project.groups.ungrouped")}
           count={ungrouped.length}
+          value={groupValue(ungrouped)}
           collapsed={collapsed.has("__ungrouped")}
           onToggle={() => toggle("__ungrouped")}
           onDropTask={(id) => moveTaskTo(id, null)}
@@ -202,6 +212,7 @@ export function ProjectTaskGroups({ project, tasks, onAddTask }: ProjectTaskGrou
             id={section.id}
             name={section.name}
             count={list.length}
+            value={groupValue(list)}
             collapsed={collapsed.has(section.id)}
             onToggle={() => toggle(section.id)}
             onDropTask={(id) => moveTaskTo(id, section.id)}
@@ -319,6 +330,8 @@ interface TaskGroupProps {
   id: string | null;
   name: string;
   count: number;
+  /** The group's total value, already formatted ("$121K", "¥30万 · $1.2K"). */
+  value?: string;
   collapsed: boolean;
   onToggle: () => void;
   onDropTask: (taskId: string) => void;
@@ -342,7 +355,7 @@ interface TaskGroupProps {
 }
 
 /** One collapsible group that also accepts dropped tasks. */
-function TaskGroup({ name, count, collapsed, onToggle, onDropTask, titleSlot, actions, muted, reorder, children }: TaskGroupProps) {
+function TaskGroup({ name, count, value, collapsed, onToggle, onDropTask, titleSlot, actions, muted, reorder, children }: TaskGroupProps) {
   const t = useT();
   const [over, setOver] = useState(false);
   const [sectionOver, setSectionOver] = useState(false);
@@ -464,6 +477,17 @@ function TaskGroup({ name, count, collapsed, onToggle, onDropTask, titleSlot, ac
         >
           {count}
         </span>
+        {value && (
+          <span
+            data-testid="group-value"
+            title={value}
+            className="flex-shrink-0 inline-flex items-center gap-1 rounded-full px-2 h-[20px] text-[11.5px] font-semibold tabular-nums"
+            style={{ color: "var(--accent-primary)", background: "var(--accent-fog)" }}
+          >
+            <IconCoin size={11} />
+            {value}
+          </span>
+        )}
         <div className="flex-1" />
         {actions && <div className="flex items-center gap-0.5 flex-shrink-0">{actions}</div>}
       </div>

@@ -323,6 +323,15 @@ export const IconSort = (p: IconProps) => (
   </svg>
 );
 
+/** Value (价值 / 空间) — a coin. */
+export const IconCoin = (p: IconProps) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M14.8 9.2c-.6-.8-1.6-1.2-2.8-1.2-1.7 0-3 .9-3 2.1 0 2.8 6 1.4 6 4.1 0 1.2-1.3 2.1-3 2.1-1.3 0-2.4-.5-3-1.3" />
+    <path d="M12 6.5v1.5M12 16v1.5" />
+  </svg>
+);
+
 /** Brand glyph — circular halo + accent core. */
 export function LumoGlyph({ size = 22 }: { size?: number }) {
   return (

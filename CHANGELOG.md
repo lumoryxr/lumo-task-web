@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- feat(projects): **a project's task values stand out.**
+  - On a project's task list, a task with a value shows it as a prominent amount at the row's right edge ("$120K", full amount on hover), instead of a small pill.
+  - On phones the amount moves to the pill line under the title, so the title keeps its room.
+  - Each group header shows its total.
+  - The project overview gains a "Value / opportunity" total of the open tasks.
+  - Totals are kept per currency, never added across currencies (`valueTotals` / `formatValueTotals`).
+- feat(tasks): **"All details" in the task view.** A folded section at the end of the task view lists every field of the task, grouped:
+  - basics: quadrant, status, today's plan, week focus, repeat;
+  - time: due with exact date, start time, estimate, pomodoros, created, last updated;
+  - progress: completion, stage, sub-tasks, progress updates;
+  - assessment: success rate, risk, value;
+  - organize: project, group, owner, collaborators, tags;
+  - notes & AI: next step, AI suggestion, AI reason.
+  - Unset fields show "—". It is also available on completed tasks opened from history.
+
+### Added
 - feat(tasks): **task value (价值 / 空间)**: what finishing a task is worth in money, or the size of the opportunity it opens.
   - **Contract first:**
     - `value_amount` (non-negative, decimals allowed, ≤ 1e15) and `value_currency` (CNY / USD / EUR / JPY / GBP / HKD), both optional and nullable;

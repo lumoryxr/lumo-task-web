@@ -13,7 +13,8 @@ import { AssigneeChip } from "@/components/AssigneeChip";
 import { TaskProgressBar } from "@/components/TaskProgress";
 import { StageTrack } from "@/components/StageTrack";
 import { useProjectsStore } from "@/store/useProjectsStore";
-import { IconArrowRight, IconCheck, IconMore, IconNote, IconRepeat } from "@/components/icons";
+import { IconArrowRight, IconCheck, IconCoin, IconMore, IconNote, IconRepeat } from "@/components/icons";
+import { formatValue } from "@/lib/taskValue";
 import { TaskProgressDrawer } from "@/components/TaskProgressDrawer";
 import { TaskMoreMenu } from "@/components/TaskMoreMenu";
 import { TaskTitle } from "@/components/TaskTitle";
@@ -38,6 +39,12 @@ interface TaskRowProps {
   variant?: "row" | "card";
   /** Make the item draggable (onto a quadrant or a project group). Cards always are. */
   draggable?: boolean;
+  /**
+   * Project lists: show the task's value (价值 / 空间) as a prominent amount at
+   * the row's right edge — what the project's work is worth reads at a glance —
+   * instead of as a small pill among the others.
+   */
+  emphasizeValue?: boolean;
 }
 
 /**
@@ -46,8 +53,9 @@ interface TaskRowProps {
  * same wherever it appears: same complete circle, same meta line, same actions
  * (Log progress, Start focus, ⋯ Edit / Duplicate / Delete), same detail dialog.
  */
-export function TaskRow({ task, compact = false, selectable = false, variant = "row", draggable = false }: TaskRowProps) {
+export function TaskRow({ task, compact = false, selectable = false, variant = "row", draggable = false, emphasizeValue = false }: TaskRowProps) {
   const card = variant === "card";
+  const showRowValue = emphasizeValue && !card && typeof task.value_amount === "number";
   const canDrag = card || draggable;
   const settling = useDragSettleStore((s) => s.settleId === task.id);
   const t = useT();
@@ -187,10 +195,11 @@ export function TaskRow({ task, compact = false, selectable = false, variant = "
               </span>
             )}
             {/* Success rate / risk — loud on purpose, right beside the title */}
-            {!card && <AssessmentBadges task={task} className="hidden sm:inline-flex" />}
+            {!card && <AssessmentBadges task={task} hideValue={showRowValue} className="hidden sm:inline-flex" />}
           </div>
           {/* Cards and phones are narrow: the pills get their own line under the
               title, so the title never gets squeezed out. */}
+          {/* (On phones the value rides on this line too: no room at the right edge.) */}
           <AssessmentBadges task={task} className={`mt-1 flex-wrap ${card ? "" : "sm:hidden"}`} />
           <div className={`flex flex-wrap items-center gap-y-1 mt-0.5 text-text-muted tabular-nums ${card ? "gap-x-2 text-[11px]" : "gap-x-3 text-xs"}`}>
             {due && <span style={{ color: dueColor }}>{due}</span>}
@@ -357,6 +366,25 @@ export function TaskRow({ task, compact = false, selectable = false, variant = "
             size={18}
             className="hidden sm:flex"
           />
+        )}
+
+        {/* Value — emphasised on project lists: always visible, right before the quadrant */}
+        {showRowValue && (
+          <span
+            data-testid="row-value"
+            title={`${t("task.value")} ${formatValue(task.value_amount!, task.value_currency ?? "USD", locale)}`}
+            className="flex-shrink-0 hidden sm:inline-flex items-center gap-1 rounded-lg px-2 h-7 tabular-nums"
+            style={{
+              color: "var(--accent-primary)",
+              background: "var(--accent-fog)",
+              boxShadow: "inset 0 0 0 1px var(--accent-edge)",
+            }}
+          >
+            <IconCoin size={13} />
+            <span className="text-[13px] font-semibold leading-none">
+              {formatValue(task.value_amount!, task.value_currency ?? "USD", locale, { compact: true })}
+            </span>
+          </span>
         )}
 
         {/* Quadrant chip — always visible on a row (a card's column already says it) */}
