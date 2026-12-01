@@ -85,6 +85,8 @@ test.describe("Electron app", () => {
     });
 
     page = await electronApp.firstWindow({ timeout: 60_000 });
+    // The window opens on a splash while the backend starts; wait for the app.
+    await page.waitForURL(/index\.html/, { timeout: 60_000 });
     await page.waitForLoadState("domcontentloaded");
 
     backendPort = await page.evaluate(() =>

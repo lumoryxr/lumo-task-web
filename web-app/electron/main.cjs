@@ -23,6 +23,7 @@ const {
   validateCloudEndpoint,
   resolveCloudApiBase,
 } = require("./cloudEndpoint.cjs");
+const { copyDatabaseFiles } = require("./dbFiles.cjs");
 
 // ── File logger ───────────────────────────────────────────────────────────────
 
@@ -217,6 +218,10 @@ function getCloudApiBase() {
 
 let backendProcess = null;
 let apiPort = 47291;
+// Settles when the backend first answers (or fails to start). The renderer can
+// ask for the port while the splash is still up; it gets it once it is usable.
+let resolveBackendReady;
+const backendReady = new Promise((resolve) => { resolveBackendReady = resolve; });
 
 async function startBackend() {
   apiPort = await findFreePort(47291);
@@ -306,9 +311,43 @@ async function startBackend() {
   }
 }
 
+/**
+ * Stop the backend and wait for it to exit (bounded), so its database files
+ * are closed — e.g. before copying them elsewhere.
+ */
+function stopBackend(timeoutMs = 5000) {
+  const proc = backendProcess;
+  backendProcess = null;
+  if (!proc) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    proc.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    try {
+      proc.kill();
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
+}
+
 // ── Window ────────────────────────────────────────────────────────────────────
 
-function createWindow() {
+const APP_INDEX = path.join(__dirname, "../dist/index.html");
+const SPLASH_PAGE = path.join(__dirname, "splash.html");
+
+/**
+ * The app window. It is created the moment Electron is ready and first shows a
+ * small splash page while the bundled backend starts (on a fresh Windows
+ * install that includes creating the database). Previously the window was only
+ * created once the backend answered, so for several seconds after the
+ * installer's Finish nothing appeared at all — and the installer, which waits
+ * for the launched app to become responsive, looked frozen too.
+ */
+function createWindow({ splash = false } = {}) {
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -317,14 +356,20 @@ function createWindow() {
     title: "Lumo Task",
     backgroundColor: "#080b0a",
     frame: false,
+    show: false,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
+  win.once("ready-to-show", () => win.show());
 
-  win.loadFile(path.join(__dirname, "../dist/index.html"));
+  if (splash) {
+    win.loadFile(SPLASH_PAGE, { query: { lang: app.getLocale().toLowerCase().startsWith("zh") ? "zh" : "en" } });
+  } else {
+    win.loadFile(APP_INDEX);
+  }
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -338,7 +383,10 @@ function createWindow() {
   });
   ipcMain.on("win:close", () => win.close());
 
-  ipcMain.handle("get-api-port", () => apiPort);
+  ipcMain.handle("get-api-port", async () => {
+    await backendReady;
+    return apiPort;
+  });
 
   // ── Storage / database path IPC ───────────────────────────────────────────
 
@@ -377,8 +425,11 @@ function createWindow() {
       // Ensure destination directory exists
       fs.mkdirSync(newDir, { recursive: true });
 
-      // Copy current DB to new location (keeps original as safety backup)
-      fs.copyFileSync(currentDbPath, newDbPath);
+      // Stop the backend first so the database (WAL mode) is closed and its
+      // files are a consistent pair, then copy it with its WAL — recent writes
+      // may still live there. The original stays as a safety backup.
+      await stopBackend();
+      copyDatabaseFiles(currentDbPath, newDbPath);
 
       // Persist the new preference
       saveDbDirPref(newDir);
@@ -388,7 +439,12 @@ function createWindow() {
       app.exit(0);
       return { ok: true };
     } catch (err) {
-      console.error("[db:moveTo] failed:", err);
+      log(`[db:moveTo] failed: ${err?.stack ?? err}`);
+      // The copy failed after the backend was stopped: bring it back on the
+      // current database so the app keeps working.
+      if (!backendProcess) {
+        try { await startBackend(); } catch (restartErr) { log(`[db:moveTo] backend restart failed: ${restartErr}`); }
+      }
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
@@ -481,6 +537,8 @@ function createWindow() {
       win.center();
     }
   });
+
+  return win;
 }
 
 app.whenReady().then(async () => {
@@ -488,12 +546,17 @@ app.whenReady().then(async () => {
   log(`[main] App ready — version ${app.getVersion()}, userData=${app.getPath("userData")}`);
   log(`[main] Log file: ${logFile}`);
 
-  let backendReady = false;
+  // Show a window right away (splash), and start the backend alongside it.
+  const startedAt = Date.now();
+  const win = createWindow({ splash: true });
+
   try {
     await startBackend();
-    backendReady = true;
+    log(`[main] Backend ready after ${Date.now() - startedAt} ms`);
+    resolveBackendReady();
   } catch (err) {
     log(`[main] FATAL: Failed to start backend — ${err?.stack ?? err}`);
+    if (!win.isDestroyed()) win.destroy();
     const { response } = await dialog.showMessageBox({
       type: "error",
       title: "Lumo Task — Backend Error",
@@ -513,7 +576,8 @@ app.whenReady().then(async () => {
     return;
   }
 
-  if (backendReady) createWindow();
+  // The user may have closed the splash meanwhile (the app is then quitting).
+  if (!win.isDestroyed()) win.loadFile(APP_INDEX);
 });
 
 app.on("window-all-closed", () => {
@@ -524,5 +588,5 @@ app.on("window-all-closed", () => {
 });
 
 app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  if (BrowserWindow.getAllWindows().length === 0 && backendProcess) createWindow();
 });

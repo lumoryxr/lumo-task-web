@@ -1,4 +1,4 @@
-import { query, execute, execRaw, batch } from "./client.js";
+import { query, execute, execRaw, batch, prepareLocalDatabase } from "./client.js";
 
 // The backend NEVER seeds any account, in any environment. There is no default
 // or demo user: real users register via POST /v1/auth/register, and test
@@ -6,6 +6,9 @@ import { query, execute, execRaw, batch } from "./client.js";
 // account would be a publicly loginable hole on the live backend.
 
 export async function runMigrations() {
+  // Desktop: WAL first, so the schema writes below are cheap on Windows.
+  await prepareLocalDatabase();
+
   // ── Core tables ──────────────────────────────────────────────────────────────
   await execRaw(`
     CREATE TABLE IF NOT EXISTS users (
