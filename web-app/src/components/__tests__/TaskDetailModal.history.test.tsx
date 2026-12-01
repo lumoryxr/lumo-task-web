@@ -79,7 +79,8 @@ describe("TaskDetailModal — viewing a task from history (read-only)", () => {
   it("is the same task view: title, quadrant, assessment, progress, steps and updates", () => {
     const { dialog } = setup();
     expect(within(dialog).getByRole("heading", { name: "Ship v2" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("region", { name: en["task.assessment"] })).toHaveTextContent("75%");
+    expect(within(dialog).getByTestId("meta-success-rate")).toHaveTextContent("75%");
+    expect(within(dialog).getByTestId("meta-risk")).toHaveTextContent(en["task.risk.medium"]);
     expect(within(dialog).getByRole("region", { name: en["progress.card"] })).toBeInTheDocument();
     expect(within(dialog).getByText("Build")).toBeInTheDocument();
     expect(within(dialog).getByText("Announce")).toBeInTheDocument();

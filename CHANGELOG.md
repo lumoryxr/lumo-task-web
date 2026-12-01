@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Tests:** a backend test checks that WAL is on after boot and across restarts, plus `dbFiles` unit tests. The Electron E2E tests wait for the app page after the splash.
 
 ### Changed
+- feat(tasks): **the task view shows success rate and risk level as ordinary property rows** (next to Due and Estimate) instead of two large tiles.
+  - The verdict colour is kept: a small green / amber / red pill, plus the success verdict ("Likely to succeed").
+  - `AssessmentPanel` is replaced by `AssessmentMetaRows`, and the unused `task.assessment` string is removed.
 - feat(tasks): **"More options" in New task now holds every setting a task can have,** in the same groups and order as the Edit form:
   - description;
   - assessment (success rate, risk level);

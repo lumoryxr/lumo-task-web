@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { AssessmentBadges, AssessmentPanel } from "../TaskAssessment";
+import { AssessmentBadges, AssessmentMetaRows } from "../TaskAssessment";
 
 vi.mock("@/i18n/useT", () => ({ useT: () => (key: string) => key }));
 
@@ -33,24 +33,34 @@ describe("AssessmentBadges", () => {
   });
 });
 
-describe("AssessmentPanel", () => {
+describe("AssessmentMetaRows (task view: compact property rows)", () => {
   it("renders nothing when neither value is set", () => {
-    const { container } = render(<AssessmentPanel task={{}} />);
+    const { container } = render(<AssessmentMetaRows task={{}} />);
     expect(container.firstChild).toBeNull();
   });
 
-  it("spotlights both values with their verdicts", () => {
-    render(<AssessmentPanel task={{ success_rate: 55, risk_level: "medium" }} />);
-    const panel = screen.getByRole("region", { name: "task.assessment" });
-    expect(panel).toHaveTextContent("55%");
-    expect(panel).toHaveTextContent("task.successRate.mid");
-    expect(panel).toHaveTextContent("task.riskShort.medium");
-    expect(screen.getByRole("meter", { name: "task.successRate" })).toHaveAttribute("aria-valuenow", "55");
+  it("shows each set value as an ordinary label/value row, keeping its colour", () => {
+    render(<AssessmentMetaRows task={{ success_rate: 55, risk_level: "medium" }} />);
+    const rate = screen.getByTestId("meta-success-rate");
+    expect(rate).toHaveTextContent("task.successRate");
+    expect(rate).toHaveTextContent("55%");
+    expect(rate).toHaveTextContent("task.successRate.mid");
+    expect(rate.querySelector("[data-tone]")).toHaveAttribute("data-tone", "mid");
+    const risk = screen.getByTestId("meta-risk");
+    expect(risk).toHaveTextContent("task.riskLevel");
+    expect(risk).toHaveTextContent("task.risk.medium");
+    expect(risk.querySelector("[data-level]")).toHaveAttribute("data-level", "medium");
+  });
+
+  it("is compact: no big number, meter or tile", () => {
+    render(<AssessmentMetaRows task={{ success_rate: 90, risk_level: "high" }} />);
+    expect(screen.queryByRole("meter")).toBeNull();
+    expect(screen.queryByRole("region")).toBeNull();
   });
 
   it("shows only the value that is set", () => {
-    render(<AssessmentPanel task={{ risk_level: "low" }} />);
-    expect(screen.queryByText("task.successRate")).toBeNull();
-    expect(screen.getByText("task.riskLevel")).toBeInTheDocument();
+    render(<AssessmentMetaRows task={{ risk_level: "low" }} />);
+    expect(screen.queryByTestId("meta-success-rate")).toBeNull();
+    expect(screen.getByTestId("meta-risk")).toBeInTheDocument();
   });
 });

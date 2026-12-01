@@ -1927,7 +1927,8 @@ test("TC93 – a completed task on Today opens in the normal task view, read-onl
   await expect(detail).toBeVisible({ timeout: 8_000 });
   // The same view as any task: description, assessment, steps, progress updates.
   await expect(detail.getByText("The quarterly summary for the board meeting on Friday.")).toBeVisible();
-  await expect(detail.getByRole("region", { name: "Assessment" })).toContainText("70%");
+  await expect(detail.getByTestId("meta-success-rate")).toContainText("70%");
+  await expect(detail.getByTestId("meta-risk")).toContainText("Medium risk");
   await expect(detail.getByText("Proofread")).toBeVisible();
   await expect(detail.getByText("Summary drafted, waiting on final numbers")).toBeVisible();
   // Read-only: no editing from here — reopen first.
