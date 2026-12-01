@@ -415,3 +415,23 @@ describe("task success rate and risk level over sync", () => {
     }
   });
 });
+
+// ── Task value over sync ───────────────────────────────────────────────────────
+describe("task value over sync", () => {
+  test("pushed value round-trips on pull", async () => {
+    const res = await push({ tasks: [taskRow("val-rt", "Valued", now(), { value_amount: 4200.5, value_currency: "EUR" })] });
+    assert.equal(res.status, 200);
+    const { body } = await pull();
+    const row = body.entities.tasks.find((r: any) => r.id === "val-rt");
+    assert.equal(row?.value_amount, 4200.5);
+    assert.equal(row?.value_currency, "EUR");
+  });
+
+  test("a negative amount or unknown currency → 400 INVALID_ROW", async () => {
+    for (const [id, extra] of [["val-neg", { value_amount: -1 }], ["val-cur", { value_currency: "XYZ" }]] as const) {
+      const res = await push({ tasks: [taskRow(id, "Bad", now(), extra)] });
+      assert.equal(res.status, 400, id);
+      assert.equal(res.body.error.code, "INVALID_ROW");
+    }
+  });
+});

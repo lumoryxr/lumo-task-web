@@ -10,6 +10,7 @@ const KEY_LABEL: Record<TaskSortKey, string> = {
   progress: "sort.progress",
   due: "sort.due",
   risk: "sort.risk",
+  value: "sort.value",
 };
 
 /**

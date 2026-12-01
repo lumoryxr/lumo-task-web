@@ -29,12 +29,14 @@ import type {
   ProjectStage,
   TaskProgressNote,
   TaskRiskLevel,
+  TaskValueCurrency,
 } from "@lumo/contracts";
 
-export { RISK_LEVELS } from "@lumo/contracts";
+export { RISK_LEVELS, TASK_VALUE_CURRENCIES, MAX_TASK_VALUE } from "@lumo/contracts";
 
 export type {
   TaskRiskLevel,
+  TaskValueCurrency,
   Task,
   Quadrant,
   LocalizedString,

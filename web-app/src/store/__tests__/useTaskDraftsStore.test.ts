@@ -4,12 +4,13 @@ import { useTaskDraftsStore, MAX_EDIT_DRAFTS, type CreateDraft, type EditDraftFi
 const createDraft: CreateDraft = {
   title: "Write spec", quadrant: "Q1", duration: 45, dueDate: "2026-11-21",
   assigneeIds: ["p1"], recurrence: "none", tags: ["work"], projectId: null,
+  desc: "", successRate: 60, riskLevel: "low", valueAmount: 3000, valueCurrency: "CNY", scheduledStart: "", sectionId: null, stageId: null,
 };
 
 const fields = (title: string): EditDraftFields => ({
   title, desc: "", quadrant: "Q2", duration: 30, dueDate: "", scheduledStart: "",
   recurrence: "none", assigneeIds: [], tags: [], projectId: null, progress: 0, sectionId: null, stageId: null,
-  successRate: null, riskLevel: null,
+  successRate: null, riskLevel: null, valueAmount: null, valueCurrency: null,
 });
 
 beforeEach(() => {

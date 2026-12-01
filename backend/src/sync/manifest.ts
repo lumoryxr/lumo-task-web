@@ -18,7 +18,7 @@
  * four-tuple columns, so the "generic" guarantee is enforced, not promised.
  */
 import { z } from "zod";
-import { SyncRowSchema, TaskRiskLevelSchema } from "@lumo/contracts";
+import { SyncRowSchema, TaskRiskLevelSchema, TaskValueCurrencySchema, MAX_TASK_VALUE } from "@lumo/contracts";
 
 export interface SyncEntity {
   /** SQLite table name (also the key used in the pull/push entity maps). */
@@ -68,6 +68,8 @@ const taskRowSchema = requiringNotNull({
   // be one the task contract accepts, so a GET can never fail on it.
   success_rate: z.number().int().min(0).max(100).nullable().optional(),
   risk_level: TaskRiskLevelSchema.nullable().optional(),
+  value_amount: z.number().finite().min(0).max(MAX_TASK_VALUE).nullable().optional(),
+  value_currency: TaskValueCurrencySchema.nullable().optional(),
 });
 const personRowSchema = requiringNotNull({
   name: z.string(),
@@ -108,7 +110,7 @@ export const SYNC_MANIFEST: SyncEntity[] = [
       "pomos_total", "conviction", "next_step_en", "next_step_zh", "reason_en",
       "reason_zh", "ai_suggest", "completed", "not_now_json", "created_at",
       "updated_at", "recurrence", "week_focus", "subtasks_json",
-      "tags_json", "project_id", "section_id", "stage_id", "scheduled_start", "remind_at", "progress", "success_rate", "risk_level", "progress_log_json", "deleted_at",
+      "tags_json", "project_id", "section_id", "stage_id", "scheduled_start", "remind_at", "progress", "success_rate", "risk_level", "value_amount", "value_currency", "progress_log_json", "deleted_at",
     ],
   },
   {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconClose, IconCalendar, IconClock, IconArrowRight, IconCheck, IconChevronRight, IconEdit, IconNote, IconProject, IconRepeat, IconUndo } from "@/components/icons";
 import { TaskTitle } from "@/components/TaskTitle";
-import { AssessmentPanel } from "@/components/TaskAssessment";
+import { AssessmentMetaRows } from "@/components/TaskAssessment";
 import { useT, useLocaleString } from "@/i18n/useT";
 import { useModalA11y } from "@/hooks/useModalA11y";
 import { useAppStore } from "@/store/useAppStore";
@@ -327,9 +327,6 @@ export function TaskDetailModal({ task, onClose, history }: Props) {
           </p>
         )}
 
-        {/* Assessment (成功率 / 风险等级) — spotlighted when set */}
-        <AssessmentPanel task={liveTask} className="mx-5 mb-4" />
-
         {/* Properties — label / value pairs, two columns where there is room */}
         <div className="px-5 pb-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
           {/* Scheduled time */}
@@ -350,6 +347,9 @@ export function TaskDetailModal({ task, onClose, history }: Props) {
               valueColor={dueColor}
             />
           )}
+
+          {/* Success rate / risk level — ordinary rows, verdict colour kept */}
+          <AssessmentMetaRows task={liveTask} />
 
           {/* Duration */}
           {(!readOnly || liveTask.duration > 0) && (

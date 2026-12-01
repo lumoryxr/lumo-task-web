@@ -44,6 +44,25 @@ export function dbMode(): "local" | "replica" | "cloud" {
   return "local";
 }
 
+/**
+ * Local (desktop) mode only: put the SQLite file in WAL journal mode.
+ *
+ * In the default rollback-journal mode every auto-commit creates, fsyncs and
+ * deletes a `<db>-journal` file. On Windows — NTFS plus real-time antivirus
+ * scanning each new file — that costs tens of milliseconds per write, and the
+ * ~140 schema writes of a first launch (40+ on every later one) made the app
+ * look frozen after the installer's Finish. In WAL mode a commit appends to one
+ * long-lived `<db>-wal` file instead. The setting is stored in the database
+ * file, so it is set once and every pooled connection inherits it.
+ *
+ * Not for cloud (remote Turso) or embedded-replica mode, which manage their own
+ * storage.
+ */
+export async function prepareLocalDatabase(): Promise<void> {
+  if (dbMode() !== "local") return;
+  await db.execute("PRAGMA journal_mode = WAL");
+}
+
 /** SELECT multiple rows */
 export async function query<T = Record<string, unknown>>(
   sql: string,

@@ -51,6 +51,8 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page; port: n
     env: { ...env, NODE_ENV: "test", ELECTRON_DISABLE_SECURITY_WARNINGS: "true", LUMO_USE_DIST: "1" },
   });
   const page = await app.firstWindow({ timeout: 60_000 });
+  // The window opens on a splash while the backend starts; wait for the app.
+  await page.waitForURL(/index\.html/, { timeout: 60_000 });
   await page.waitForLoadState("domcontentloaded");
   const port = await page.evaluate(() =>
     (window as unknown as { electronAPI: { getApiPort: () => Promise<number> } })

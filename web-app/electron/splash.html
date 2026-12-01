@@ -1,0 +1,107 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Lumo Task</title>
+  <!--
+    Shown the moment the desktop app starts, while the bundled backend boots
+    (electron/main.cjs swaps in the real app as soon as it answers). Same
+    palette and glyph as the app, so the hand-over is seamless.
+  -->
+  <style>
+    :root {
+      --bg: #0d1210;
+      --text: #e8ede9;
+      --muted: #889992;
+      --accent: #3dffa0;
+      --accent-fog: rgba(61, 255, 160, 0.1);
+      --accent-edge: rgba(61, 255, 160, 0.5);
+    }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      user-select: none;
+      -webkit-app-region: drag; /* frameless window: let it be moved */
+      overflow: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      background:
+        radial-gradient(520px 360px at 50% 42%, var(--accent-fog), transparent 70%),
+        var(--bg);
+    }
+    .glyph {
+      position: relative;
+      width: 56px;
+      height: 56px;
+    }
+    .halo, .core {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      border-radius: 50%;
+    }
+    .halo {
+      width: 56px;
+      height: 56px;
+      box-shadow: inset 0 0 0 2px var(--accent-edge), 0 0 32px var(--accent-fog);
+      animation: breathe 2.4s ease-in-out infinite;
+    }
+    .core {
+      width: 16px;
+      height: 16px;
+      background: var(--accent);
+      box-shadow: 0 0 18px var(--accent-edge);
+    }
+    .name {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .status {
+      margin-top: -10px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .hint {
+      max-width: 320px;
+      text-align: center;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--muted);
+      opacity: 0;
+      animation: appear 0.6s ease 4s forwards;
+    }
+    @keyframes breathe {
+      0%, 100% { transform: scale(1); opacity: 0.85; }
+      50% { transform: scale(1.12); opacity: 1; }
+    }
+    @keyframes appear { to { opacity: 0.85; } }
+    @media (prefers-reduced-motion: reduce) {
+      .halo { animation: none; }
+      .hint { animation: none; opacity: 0.85; }
+    }
+  </style>
+</head>
+<body>
+  <div class="glyph" aria-hidden="true"><div class="halo"></div><div class="core"></div></div>
+  <div class="name">Lumo Task</div>
+  <div class="status" id="status" role="status">Starting…</div>
+  <div class="hint" id="hint">The first launch takes a little longer while Lumo sets up your data.</div>
+  <script>
+    if (new URLSearchParams(location.search).get("lang") === "zh") {
+      document.documentElement.lang = "zh";
+      document.getElementById("status").textContent = "正在启动…";
+      document.getElementById("hint").textContent = "首次启动需要准备数据，会稍慢一些，请稍候。";
+    }
+  </script>
+</body>
+</html>

@@ -16,9 +16,16 @@ import { RecurrencePicker } from "@/components/taskForm/RecurrencePicker";
 import { useTaskDraftsStore, type CreateDraft } from "@/store/useTaskDraftsStore";
 import { ProjectSelect } from "@/components/ProjectSelect";
 import { TagInput } from "@/components/TagInput";
+import { RiskLevelPicker, SuccessRateField } from "@/components/taskForm/AssessmentFields";
+import { ValueField } from "@/components/taskForm/ValueField";
+import { formatValue } from "@/lib/taskValue";
+import { ScheduledStartField } from "@/components/taskForm/ScheduledStartField";
+import { ProjectPlacementFields } from "@/components/taskForm/ProjectPlacementFields";
+import { FormGroupTitle } from "@/components/taskForm/FormGroupTitle";
+import { FieldLabel } from "@/components/taskForm/FieldLabel";
 import { derivePlanTags } from "@/utils/planFilters";
-import { fmtDuration, toISODate } from "@/lib/format";
-import type { Quadrant, TaskRecurrence } from "@/types/task";
+import { fmtDuration, fmtScheduledStart, toISODate } from "@/lib/format";
+import type { Quadrant, TaskRecurrence, TaskRiskLevel, TaskValueCurrency } from "@/types/task";
 
 
 interface QuickCreateProps {
@@ -62,6 +69,14 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
     recurrence: "none",
     tags: [],
     projectId: projectId ?? null,
+    desc: "",
+    successRate: null,
+    riskLevel: null,
+    valueAmount: null,
+    valueCurrency: null,
+    scheduledStart: "",
+    sectionId: sectionId ?? null,
+    stageId: null,
   };
   const saveCreateDraft = useTaskDraftsStore((s) => s.saveCreateDraft);
   const clearCreateDraft = useTaskDraftsStore((s) => s.clearCreateDraft);
@@ -70,7 +85,8 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
   const [restored, setRestored] = useState<CreateDraft | null>(() =>
     initialTitle ? null : useTaskDraftsStore.getState().createDraft,
   );
-  const start = restored ?? defaults;
+  // A draft saved by an older version lacks the newer fields: fill them in.
+  const start: CreateDraft = restored ? { ...defaults, ...restored } : defaults;
 
   const [title, setTitle] = useState(start.title);
   const [busy, setBusy] = useState(false);
@@ -83,6 +99,27 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
   // Owning project — prefilled from the `projectId` prop (e.g. when opened from
   // a project detail page) but user-selectable everywhere else (#211).
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(start.projectId);
+  const [desc, setDesc] = useState(start.desc);
+  const [successRate, setSuccessRate] = useState<number | null>(start.successRate);
+  const [riskLevel, setRiskLevel] = useState<TaskRiskLevel | null>(start.riskLevel);
+  const [valueAmount, setValueAmount] = useState<number | null>(start.valueAmount);
+  const [valueCurrency, setValueCurrency] = useState<TaskValueCurrency | null>(start.valueCurrency);
+  const [scheduledStart, setScheduledStart] = useState(start.scheduledStart);
+  const [sectionChoice, setSectionChoice] = useState<string | null>(start.sectionId);
+  const [stageChoice, setStageChoice] = useState<string | null>(start.stageId);
+  // Group and stage belong to the selected project: offer its own, and drop a
+  // choice that isn't one of them. The group the form was opened into counts
+  // even before the project's groups have loaded.
+  const selectedProject = projects.find((p) => p.id === selectedProjectId);
+  const projectSections = selectedProject?.sections ?? [];
+  const projectStages = selectedProject?.stages ?? [];
+  const effectiveSectionId =
+    sectionChoice &&
+    (projectSections.some((s) => s.id === sectionChoice) ||
+      (selectedProjectId === (projectId ?? null) && sectionChoice === sectionId))
+      ? sectionChoice
+      : null;
+  const effectiveStageId = stageChoice && projectStages.some((s) => s.id === stageChoice) ? stageChoice : null;
   const [exitOpen, setExitOpen] = useState(false);
   // "More options" starts folded, unless a restored draft set something there.
   const [moreOpen, setMoreOpen] = useState(
@@ -91,21 +128,37 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
       start.recurrence !== defaults.recurrence ||
       start.tags.length > 0 ||
       start.assigneeIds.length > 1 ||
-      start.projectId !== defaults.projectId,
+      start.projectId !== defaults.projectId ||
+      start.desc.trim() !== "" ||
+      start.successRate !== null ||
+      start.riskLevel !== null ||
+      start.valueAmount !== null ||
+      start.scheduledStart !== "" ||
+      start.stageId !== null,
   );
 
   const snapshot: CreateDraft = {
     title, quadrant, duration, dueDate, assigneeIds, recurrence, tags, projectId: selectedProjectId,
+    desc, successRate, riskLevel, valueAmount, valueCurrency, scheduledStart, sectionId: sectionChoice, stageId: stageChoice,
   };
   const snapshotKey = JSON.stringify(snapshot);
 
   // What is set under "More options", shown on its toggle while folded.
   const moreSummary: string[] = [];
+  if (desc.trim()) moreSummary.push(t("edit.desc"));
+  if (riskLevel) moreSummary.push(t(`task.risk.${riskLevel}`));
+  if (successRate !== null) moreSummary.push(`${successRate}%`);
+  if (valueAmount !== null && valueCurrency) moreSummary.push(formatValue(valueAmount, valueCurrency, locale, { compact: true }));
+  if (scheduledStart) moreSummary.push(fmtScheduledStart(scheduledStart, locale));
   if (assigneeIds.length > 1) {
     moreSummary.push(t("qc.more.collaborators").replace("{n}", String(assigneeIds.length - 1)));
   }
   const projectName = selectedProjectId ? projects.find((p) => p.id === selectedProjectId)?.name : undefined;
   if (projectName) moreSummary.push(projectName);
+  const sectionName = projectSections.find((s) => s.id === effectiveSectionId)?.name;
+  if (sectionName && effectiveSectionId !== defaults.sectionId) moreSummary.push(sectionName);
+  const stageName = projectStages.find((s) => s.id === effectiveStageId)?.name;
+  if (stageName) moreSummary.push(stageName);
   if (duration !== defaults.duration) moreSummary.push(fmtDuration(duration, locale));
   if (recurrence !== "none") moreSummary.push(t(`task.recurrence.${recurrence}`));
   if (tags.length > 0) moreSummary.push(tags.map((tag) => `#${tag}`).join(" "));
@@ -136,6 +189,14 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
     setRecurrence(defaults.recurrence);
     setTags(defaults.tags);
     setSelectedProjectId(defaults.projectId);
+    setDesc(defaults.desc);
+    setSuccessRate(defaults.successRate);
+    setRiskLevel(defaults.riskLevel);
+    setValueAmount(defaults.valueAmount);
+    setValueCurrency(defaults.valueCurrency);
+    setScheduledStart(defaults.scheduledStart);
+    setSectionChoice(defaults.sectionId);
+    setStageChoice(defaults.stageId);
     clearCreateDraft();
     setRestored(null);
   }
@@ -196,9 +257,15 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
         assignee_ids: assigneeIds,
         recurrence,
         tags,
+        desc: desc.trim() ? { en: desc.trim(), zh: desc.trim() } : null,
+        success_rate: successRate,
+        risk_level: riskLevel,
+        value_amount: valueAmount,
+        value_currency: valueAmount === null ? null : valueCurrency,
+        scheduled_start: scheduledStart || null,
         ...(selectedProjectId ? { project_id: selectedProjectId } : {}),
-        // The group belongs to the project the dialog was opened from.
-        ...(sectionId && selectedProjectId === projectId ? { section_id: sectionId } : {}),
+        ...(effectiveSectionId ? { section_id: effectiveSectionId } : {}),
+        ...(effectiveStageId ? { stage_id: effectiveStageId } : {}),
       });
       // Created: the draft has done its job.
       lastSaved.current = JSON.stringify(defaults);
@@ -359,7 +426,39 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
           </div>
 
           {moreOpen && (
+            // Everything the task can carry, in the same groups and order as
+            // the Edit form, so nothing has to wait for a later edit.
             <div id="qc-more" className="flex flex-col gap-4 -mt-1">
+              <div>
+                <FieldLabel>{t("edit.desc")}</FieldLabel>
+                <textarea
+                  value={desc}
+                  onChange={(e) => setDesc(e.target.value)}
+                  placeholder={t("edit.desc.placeholder")}
+                  aria-label={t("edit.desc")}
+                  rows={2}
+                  className="input resize-y"
+                  style={{ height: "auto", fontSize: 13, paddingTop: 8, paddingBottom: 8, lineHeight: "1.5" }}
+                />
+              </div>
+
+              <FormGroupTitle>{t("edit.group.assessment")}</FormGroupTitle>
+              <SuccessRateField value={successRate} onChange={setSuccessRate} />
+              <RiskLevelPicker value={riskLevel} onChange={setRiskLevel} />
+              <ValueField
+                amount={valueAmount}
+                currency={valueCurrency}
+                onChange={(a, c) => { setValueAmount(a); setValueCurrency(c); }}
+              />
+
+              <FormGroupTitle>{t("edit.group.schedule")}</FormGroupTitle>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <DurationStepper value={duration} onChange={setDuration} />
+                <ScheduledStartField value={scheduledStart} onChange={setScheduledStart} />
+              </div>
+              <RecurrencePicker value={recurrence} onChange={setRecurrence} />
+
+              <FormGroupTitle>{t("edit.group.organize")}</FormGroupTitle>
               {people.length > 0 && (
                 <AssigneePicker people={people} value={assigneeIds} onChange={setAssigneeIds} part="collaborators" />
               )}
@@ -367,9 +466,7 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
               {/* Project — single owning project (#211) */}
               {projects.length > 0 && (
                 <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-text-faint mb-1.5">
-                    {t("project.select.label")}
-                  </div>
+                  <FieldLabel>{t("project.select.label")}</FieldLabel>
                   <ProjectSelect
                     label={t("project.select.label")}
                     value={selectedProjectId}
@@ -378,18 +475,18 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
                   />
                 </div>
               )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <DurationStepper value={duration} onChange={setDuration} />
-              </div>
-
-              <RecurrencePicker value={recurrence} onChange={setRecurrence} />
+              <ProjectPlacementFields
+                sections={projectSections}
+                stages={projectStages}
+                sectionId={effectiveSectionId}
+                stageId={effectiveStageId}
+                onSectionChange={setSectionChoice}
+                onStageChange={setStageChoice}
+              />
 
               {/* Tags */}
               <div>
-                <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-text-faint mb-1.5">
-                  {t("edit.tags")}
-                </div>
+                <FieldLabel>{t("edit.tags")}</FieldLabel>
                 <TagInput
                   tags={tags}
                   onChange={setTags}

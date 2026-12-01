@@ -111,7 +111,7 @@ export function TaskProgressLog({ task, autoFocus = false }: TaskProgressLogProp
   return (
     <div>
       {/* Composer */}
-      <div className="progress-composer rounded-lg border" style={{ background: "var(--bg-surface)" }}>
+      <div className="progress-composer field-within rounded-lg border" style={{ background: "var(--bg-surface)" }}>
         <textarea
           autoFocus={autoFocus}
           value={text}
@@ -194,7 +194,7 @@ export function TaskProgressLog({ task, autoFocus = false }: TaskProgressLogProp
                               max={todayISO}
                               onChange={(e) => setEditing({ ...editing, date: e.target.value || editing.date })}
                               aria-label={t("progressLog.dateLabel")}
-                              className="rounded-md border bg-transparent px-1.5 h-7 text-[11.5px] text-text-secondary"
+                              className="field rounded-md border bg-transparent px-1.5 h-7 text-[11.5px] text-text-secondary"
                               style={{ borderColor: "var(--border-default)", colorScheme: "dark" }}
                             />
                             <div className="flex-1" />

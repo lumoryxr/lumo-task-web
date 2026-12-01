@@ -1,4 +1,4 @@
-import { query, execute, execRaw, batch } from "./client.js";
+import { query, execute, execRaw, batch, prepareLocalDatabase } from "./client.js";
 
 // The backend NEVER seeds any account, in any environment. There is no default
 // or demo user: real users register via POST /v1/auth/register, and test
@@ -6,6 +6,9 @@ import { query, execute, execRaw, batch } from "./client.js";
 // account would be a publicly loginable hole on the live backend.
 
 export async function runMigrations() {
+  // Desktop: WAL first, so the schema writes below are cheap on Windows.
+  await prepareLocalDatabase();
+
   // ── Core tables ──────────────────────────────────────────────────────────────
   await execRaw(`
     CREATE TABLE IF NOT EXISTS users (
@@ -294,6 +297,15 @@ export async function runMigrations() {
   }
   if (!taskColsRisk.some((c) => c.name === "risk_level")) {
     await execRaw("ALTER TABLE tasks ADD COLUMN risk_level TEXT");
+  }
+
+  // Migrate: the task's value (价值 / 空间) — an amount and its currency. Both
+  // optional; existing tasks start NULL ("not estimated").
+  if (!taskColsRisk.some((c) => c.name === "value_amount")) {
+    await execRaw("ALTER TABLE tasks ADD COLUMN value_amount REAL");
+  }
+  if (!taskColsRisk.some((c) => c.name === "value_currency")) {
+    await execRaw("ALTER TABLE tasks ADD COLUMN value_currency TEXT");
   }
 
   // Migrate: dated progress notes on a task (JSON array). Existing tasks start

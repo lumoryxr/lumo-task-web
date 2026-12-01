@@ -81,7 +81,7 @@ export function TagInput({ tags, onChange, placeholder, inputAriaLabel, suggesti
   return (
     <div>
     <div
-      className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 rounded-lg bg-elevated border border-border-faint focus-within:border-accent-edge transition-colors"
+      className="flex flex-wrap items-center gap-1.5 px-2 py-1.5 rounded-lg bg-elevated border border-border-faint field-within"
     >
       {tags.map((tag) => (
         <span

@@ -11,6 +11,9 @@ import {
   MAX_PROGRESS_NOTES,
   RISK_LEVELS,
   type TaskRiskLevel,
+  TASK_VALUE_CURRENCIES,
+  MAX_TASK_VALUE,
+  type TaskValueCurrency,
   type TaskWire,
   type TaskCompleteResponse,
   type TaskProgressNote,
@@ -90,6 +93,8 @@ export function rowToTask(row: TaskRow): TaskWire {
     stage_id: row.stage_id ?? null,
     success_rate: cleanSuccessRate(row.success_rate),
     risk_level: cleanRiskLevel(row.risk_level),
+    value_amount: cleanValueAmount(row.value_amount),
+    value_currency: cleanValueCurrency(row.value_currency),
     created_at: row.created_at,
     updated_at: row.updated_at,
   });
@@ -103,6 +108,13 @@ function cleanSuccessRate(v: number | null | undefined): number | null {
 }
 function cleanRiskLevel(v: string | null | undefined): TaskRiskLevel | null {
   return (RISK_LEVELS as readonly string[]).includes(v ?? "") ? (v as TaskRiskLevel) : null;
+}
+
+function cleanValueAmount(v: number | null | undefined): number | null {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAX_TASK_VALUE ? v : null;
+}
+function cleanValueCurrency(v: string | null | undefined): TaskValueCurrency | null {
+  return (TASK_VALUE_CURRENCIES as readonly string[]).includes(v ?? "") ? (v as TaskValueCurrency) : null;
 }
 
 // A task may only reference a project the caller owns. Returns true when the
@@ -233,12 +245,12 @@ app.post("/", taskMutateLimit, validate("json", TaskCreateBodySchema), async (c)
       id, user_id, assignee_ids, title_en, title_zh, desc_en, desc_zh,
       quadrant, today, week_focus, due, duration, pomos_done, pomos_total, conviction,
       next_step_en, next_step_zh, reason_en, reason_zh, ai_suggest, not_now_json,
-      recurrence, subtasks_json, tags_json, project_id, section_id, stage_id, scheduled_start, progress, success_rate, risk_level, progress_log_json, created_at, updated_at
+      recurrence, subtasks_json, tags_json, project_id, section_id, stage_id, scheduled_start, progress, success_rate, risk_level, value_amount, value_currency, progress_log_json, created_at, updated_at
     ) VALUES (
       :id, :user_id, :assignee_ids, :title_en, :title_zh, :desc_en, :desc_zh,
       :quadrant, :today, :week_focus, :due, :duration, 0, :pomos_total, :conviction,
       :next_step_en, :next_step_zh, :reason_en, :reason_zh, :ai_suggest, :not_now_json,
-      :recurrence, :subtasks_json, :tags_json, :project_id, :section_id, :stage_id, :scheduled_start, :progress, :success_rate, :risk_level, :progress_log_json, :now, :sync_ts
+      :recurrence, :subtasks_json, :tags_json, :project_id, :section_id, :stage_id, :scheduled_start, :progress, :success_rate, :risk_level, :value_amount, :value_currency, :progress_log_json, :now, :sync_ts
     )
   `, {
     id, user_id: userId,
@@ -268,6 +280,8 @@ app.post("/", taskMutateLimit, validate("json", TaskCreateBodySchema), async (c)
     progress: body.progress ?? 0,
     success_rate: body.success_rate ?? null,
     risk_level: body.risk_level ?? null,
+    value_amount: body.value_amount ?? null,
+    value_currency: body.value_currency ?? null,
     now, sync_ts: syncTs,
   });
 
@@ -352,6 +366,8 @@ app.patch("/:id", taskMutateLimit, validate("param", IdParam), validate("json", 
     progress: body.progress ?? existing.progress ?? 0,
     success_rate: "success_rate" in body ? (body.success_rate ?? null) : (existing.success_rate ?? null),
     risk_level: "risk_level" in body ? (body.risk_level ?? null) : (existing.risk_level ?? null),
+    value_amount: "value_amount" in body ? (body.value_amount ?? null) : (existing.value_amount ?? null),
+    value_currency: "value_currency" in body ? (body.value_currency ?? null) : (existing.value_currency ?? null),
   };
 
   await execute(`
@@ -362,7 +378,7 @@ app.patch("/:id", taskMutateLimit, validate("param", IdParam), validate("json", 
       conviction = :conviction, next_step_en = :next_step_en, next_step_zh = :next_step_zh,
       reason_en = :reason_en, reason_zh = :reason_zh, ai_suggest = :ai_suggest,
       not_now_json = :not_now_json, recurrence = :recurrence,
-      subtasks_json = :subtasks_json, tags_json = :tags_json, project_id = :project_id, section_id = :section_id, stage_id = :stage_id, scheduled_start = :scheduled_start, progress = :progress, success_rate = :success_rate, risk_level = :risk_level, updated_at = :now
+      subtasks_json = :subtasks_json, tags_json = :tags_json, project_id = :project_id, section_id = :section_id, stage_id = :stage_id, scheduled_start = :scheduled_start, progress = :progress, success_rate = :success_rate, risk_level = :risk_level, value_amount = :value_amount, value_currency = :value_currency, updated_at = :now
     WHERE id = :id AND user_id = :uid
   `, { ...merged, id: taskId, uid: userId, now });
 

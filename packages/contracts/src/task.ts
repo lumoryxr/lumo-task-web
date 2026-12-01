@@ -139,6 +139,17 @@ export const RISK_LEVELS = ["low", "medium", "high"] as const;
 export const TaskRiskLevelSchema = z.enum(RISK_LEVELS);
 export type TaskRiskLevel = z.infer<typeof TaskRiskLevelSchema>;
 
+// Value (价值 / 空间): what finishing the task is worth in money — or the size
+// of the opportunity it opens. A non-negative amount (decimals allowed) and its
+// currency. Both optional; null/absent means "not estimated".
+/** Largest accepted value amount (a quadrillion — far beyond any real task). */
+export const MAX_TASK_VALUE = 1e15;
+const TaskValueAmountSchema = z.number().finite().min(0).max(MAX_TASK_VALUE);
+/** Currencies a task value can be given in. */
+export const TASK_VALUE_CURRENCIES = ["CNY", "USD", "EUR", "JPY", "GBP", "HKD"] as const;
+export const TaskValueCurrencySchema = z.enum(TASK_VALUE_CURRENCIES);
+export type TaskValueCurrency = z.infer<typeof TaskValueCurrencySchema>;
+
 // ── Request bodies ────────────────────────────────────────────────────────────
 
 export const TaskCreateBodySchema = z.object({
@@ -165,6 +176,8 @@ export const TaskCreateBodySchema = z.object({
   progress: ProgressSchema.default(0),
   success_rate: SuccessRateSchema.nullable().optional(),
   risk_level: TaskRiskLevelSchema.nullable().optional(),
+  value_amount: TaskValueAmountSchema.nullable().optional(),
+  value_currency: TaskValueCurrencySchema.nullable().optional(),
   // Note: progress notes (进展记录) are deliberately NOT a body field — they
   // have their own endpoints, so editing a task can never wipe them.
   tags: TagsFieldSchema,
@@ -230,6 +243,8 @@ export const TaskWireSchema = z.object({
   stage_id: z.string().nullable(),
   success_rate: SuccessRateSchema.nullable(),
   risk_level: TaskRiskLevelSchema.nullable(),
+  value_amount: TaskValueAmountSchema.nullable(),
+  value_currency: TaskValueCurrencySchema.nullable(),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -321,6 +336,10 @@ export interface Task {
   success_rate?: number | null;
   /** Risk level (风险等级), or null when not assessed. */
   risk_level?: TaskRiskLevel | null;
+  /** Value (价值 / 空间): what the task is worth, in `value_currency`; null when not estimated. */
+  value_amount?: number | null;
+  /** Currency of `value_amount`, or null. */
+  value_currency?: TaskValueCurrency | null;
   /** Dated progress notes (进展记录), in no particular order. */
   progress_log?: TaskProgressNote[];
   /** Custom group inside the owning project (ProjectSection id), or null when ungrouped. */

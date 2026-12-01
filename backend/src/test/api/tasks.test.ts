@@ -649,3 +649,45 @@ describe("task success rate and risk level (成功率 / 风险等级)", () => {
     assert.equal(bad.status, 400);
   });
 });
+
+describe("task value (价值 / 空间)", () => {
+  test("201 → a new task has no value", async () => {
+    const { body } = await req("POST", "/v1/tasks", { token: demoToken, body: { title: { en: "No value" } } });
+    TaskWireSchema.parse(body);
+    assert.equal(body.value_amount, null);
+    assert.equal(body.value_currency, null);
+  });
+
+  test("201 → create with a value persists it, decimals included", async () => {
+    const created = await req("POST", "/v1/tasks", {
+      token: demoToken,
+      body: { title: { en: "Big deal" }, value_amount: 125000.75, value_currency: "CNY" },
+    });
+    assert.equal(created.status, 201);
+    const got = await req("GET", `/v1/tasks/${created.body.id}`, { token: demoToken });
+    TaskWireSchema.parse(got.body);
+    assert.equal(got.body.value_amount, 125000.75);
+    assert.equal(got.body.value_currency, "CNY");
+  });
+
+  test("200 → PATCH sets, keeps and clears the value", async () => {
+    const { body: t } = await req("POST", "/v1/tasks", { token: demoToken, body: { title: { en: "Worth it" } } });
+    const set = await req("PATCH", `/v1/tasks/${t.id}`, { token: demoToken, body: { value_amount: 900, value_currency: "USD" } });
+    assert.equal(set.body.value_amount, 900);
+    assert.equal(set.body.value_currency, "USD");
+    const kept = await req("PATCH", `/v1/tasks/${t.id}`, { token: demoToken, body: { progress: 10 } });
+    assert.equal(kept.body.value_amount, 900);
+    assert.equal(kept.body.value_currency, "USD");
+    const cleared = await req("PATCH", `/v1/tasks/${t.id}`, { token: demoToken, body: { value_amount: null, value_currency: null } });
+    assert.equal(cleared.body.value_amount, null);
+    assert.equal(cleared.body.value_currency, null);
+  });
+
+  test("400 → a negative amount or unknown currency is rejected", async () => {
+    const { body: t } = await req("POST", "/v1/tasks", { token: demoToken, body: { title: { en: "Bounds" } } });
+    for (const body of [{ value_amount: -5 }, { value_currency: "BTC" }]) {
+      const r = await req("PATCH", `/v1/tasks/${t.id}`, { token: demoToken, body });
+      assert.equal(r.status, 400, JSON.stringify(body));
+    }
+  });
+});

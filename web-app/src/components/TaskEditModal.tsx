@@ -12,17 +12,21 @@ import { useTasksStore } from "@/store/useTasksStore";
 import { usePeopleStore } from "@/store/usePeopleStore";
 import { useProjectsStore } from "@/store/useProjectsStore";
 import { AssigneePicker } from "@/components/AssigneePicker";
-import { FieldAction, FieldLabel } from "@/components/taskForm/FieldLabel";
+import { FieldLabel } from "@/components/taskForm/FieldLabel";
 import { QuadrantPicker } from "@/components/taskForm/QuadrantPicker";
 import { DuePicker } from "@/components/taskForm/DuePicker";
 import { DurationStepper } from "@/components/taskForm/DurationStepper";
 import { RecurrencePicker } from "@/components/taskForm/RecurrencePicker";
 import { RiskLevelPicker, SuccessRateField } from "@/components/taskForm/AssessmentFields";
+import { ValueField } from "@/components/taskForm/ValueField";
+import { ScheduledStartField } from "@/components/taskForm/ScheduledStartField";
+import { ProjectPlacementFields } from "@/components/taskForm/ProjectPlacementFields";
+import { FormGroupTitle } from "@/components/taskForm/FormGroupTitle";
 import { DraftExitDialog } from "@/components/DraftExitDialog";
 import { useTaskDraftsStore, type EditDraftFields } from "@/store/useTaskDraftsStore";
 import { ProjectSelect } from "@/components/ProjectSelect";
 import { toISODate } from "@/lib/format";
-import type { Quadrant, Task, TaskRecurrence, TaskRiskLevel } from "@/types/task";
+import type { Quadrant, Task, TaskRecurrence, TaskRiskLevel, TaskValueCurrency } from "@/types/task";
 
 interface Props {
   task: Task;
@@ -69,6 +73,8 @@ export function TaskEditModal({ task, onClose }: Props) {
     stageId: task.stage_id ?? null,
     successRate: typeof task.success_rate === "number" ? task.success_rate : null,
     riskLevel: task.risk_level ?? null,
+    valueAmount: typeof task.value_amount === "number" ? task.value_amount : null,
+    valueCurrency: task.value_currency ?? null,
   };
   const baseKey = JSON.stringify(base);
   const saveEditDraft = useTaskDraftsStore((s) => s.saveEditDraft);
@@ -100,6 +106,8 @@ export function TaskEditModal({ task, onClose }: Props) {
   const [stageId, setStageId] = useState<string | null>(start.stageId);
   const [successRate, setSuccessRate] = useState<number | null>(start.successRate ?? null);
   const [riskLevel, setRiskLevel] = useState<TaskRiskLevel | null>(start.riskLevel ?? null);
+  const [valueAmount, setValueAmount] = useState<number | null>(start.valueAmount ?? null);
+  const [valueCurrency, setValueCurrency] = useState<TaskValueCurrency | null>(start.valueCurrency ?? null);
   const projectStages = projects.find((p) => p.id === projectId)?.stages ?? [];
   const effectiveStageId = projectStages.some((s) => s.id === stageId) ? stageId : null;
   const [busy, setBusy] = useState(false);
@@ -108,7 +116,7 @@ export function TaskEditModal({ task, onClose }: Props) {
 
   const snapshot: EditDraftFields = {
     title, desc, quadrant, duration, dueDate, scheduledStart, recurrence,
-    assigneeIds, tags, projectId, progress, sectionId, stageId, successRate, riskLevel,
+    assigneeIds, tags, projectId, progress, sectionId, stageId, successRate, riskLevel, valueAmount, valueCurrency,
   };
   const snapshotKey = JSON.stringify(snapshot);
   const dirty = snapshotKey !== baseKey;
@@ -165,6 +173,8 @@ export function TaskEditModal({ task, onClose }: Props) {
     setStageId(base.stageId);
     setSuccessRate(base.successRate);
     setRiskLevel(base.riskLevel);
+    setValueAmount(base.valueAmount);
+    setValueCurrency(base.valueCurrency);
     forgetDraft();
     setRestored(null);
   }
@@ -208,6 +218,8 @@ export function TaskEditModal({ task, onClose }: Props) {
         stage_id: effectiveStageId,
         success_rate: successRate,
         risk_level: riskLevel,
+        value_amount: valueAmount,
+        value_currency: valueAmount === null ? null : valueCurrency,
         // Completion is adjusted from the task view, not here.
       });
       forgetDraft();
@@ -314,24 +326,17 @@ export function TaskEditModal({ task, onClose }: Props) {
           <FormGroupTitle>{t("edit.group.assessment")}</FormGroupTitle>
           <SuccessRateField value={successRate} onChange={setSuccessRate} />
           <RiskLevelPicker value={riskLevel} onChange={setRiskLevel} />
+          <ValueField
+            amount={valueAmount}
+            currency={valueCurrency}
+            onChange={(a, c) => { setValueAmount(a); setValueCurrency(c); }}
+          />
 
           {/* ── Schedule ── */}
           <FormGroupTitle>{t("edit.group.schedule")}</FormGroupTitle>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <DurationStepper value={duration} onChange={setDuration} />
-            <div>
-              <FieldLabel action={scheduledStart ? <FieldAction onClick={() => setScheduledStart("")}>{t("edit.clearSchedule")}</FieldAction> : undefined}>
-                {t("edit.scheduledStart")}
-              </FieldLabel>
-              <input
-                type="datetime-local"
-                value={scheduledStart}
-                onChange={(e) => setScheduledStart(e.target.value)}
-                aria-label={t("edit.scheduledStart")}
-                className="input"
-                style={{ colorScheme: "dark", cursor: "pointer", fontSize: 13, height: 34 }}
-              />
-            </div>
+            <ScheduledStartField value={scheduledStart} onChange={setScheduledStart} />
           </div>
           <RecurrencePicker value={recurrence} onChange={setRecurrence} />
 
@@ -348,46 +353,14 @@ export function TaskEditModal({ task, onClose }: Props) {
               />
             </div>
           )}
-          {(projectSections.length > 0 || projectStages.length > 0) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Group inside the project — also the touch-friendly way to move a task */}
-              {projectSections.length > 0 && (
-                <div>
-                  <FieldLabel>{t("edit.section")}</FieldLabel>
-                  <select
-                    value={effectiveSectionId ?? ""}
-                    onChange={(e) => setSectionId(e.target.value || null)}
-                    aria-label={t("edit.section")}
-                    className="input"
-                    style={{ colorScheme: "dark", cursor: "pointer", fontSize: 13, height: 34 }}
-                  >
-                    <option value="">{t("edit.section.none")}</option>
-                    {projectSections.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              {/* Stage in the project's workflow */}
-              {projectStages.length > 0 && (
-                <div>
-                  <FieldLabel>{t("edit.stage")}</FieldLabel>
-                  <select
-                    value={effectiveStageId ?? ""}
-                    onChange={(e) => setStageId(e.target.value || null)}
-                    aria-label={t("edit.stage")}
-                    className="input"
-                    style={{ colorScheme: "dark", cursor: "pointer", fontSize: 13, height: 34 }}
-                  >
-                    <option value="">{t("edit.stage.none")}</option>
-                    {projectStages.map((s, i) => (
-                      <option key={s.id} value={s.id}>{`${i + 1}. ${s.name}`}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-          )}
+          <ProjectPlacementFields
+            sections={projectSections}
+            stages={projectStages}
+            sectionId={effectiveSectionId}
+            stageId={effectiveStageId}
+            onSectionChange={setSectionId}
+            onStageChange={setStageId}
+          />
           <div>
             <FieldLabel>{t("edit.tags")}</FieldLabel>
             <TagInput
@@ -448,15 +421,5 @@ export function TaskEditModal({ task, onClose }: Props) {
       />
     </div>,
     document.body
-  );
-}
-
-/** A quiet divider-with-label that groups the less common fields. */
-function FormGroupTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-2 pt-1">
-      <span className="text-[11px] font-semibold text-text-muted">{children}</span>
-      <span className="flex-1 h-px" style={{ background: "var(--border-faint)" }} />
-    </div>
   );
 }

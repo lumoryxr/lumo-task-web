@@ -100,7 +100,7 @@ export function FeedbackPanel({ t }: { t: T }) {
             onChange={(e) => setMessage(e.target.value)}
             rows={3}
             maxLength={4000}
-            className="w-full text-[13px] rounded-lg px-3 py-2 bg-surface text-text-primary border border-border-faint resize-y outline-none focus:border-[var(--accent-primary)]"
+            className="w-full text-[13px] rounded-lg px-3 py-2 bg-surface text-text-primary border border-border-faint resize-y field"
           />
 
           <div className="flex items-center gap-3 mt-3 flex-wrap">
@@ -110,7 +110,7 @@ export function FeedbackPanel({ t }: { t: T }) {
                 aria-label={t("settings.feedback.category")}
                 value={category}
                 onChange={(e) => setCategory(e.target.value as FeedbackCategory)}
-                className="text-[12px] rounded-lg px-2 py-1 bg-surface text-text-primary border border-border-faint outline-none"
+                className="field text-[12px] rounded-lg px-2 py-1 bg-surface text-text-primary border border-border-faint"
               >
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -268,7 +268,7 @@ export function AdminFeedbackSection({ t }: { t: T }) {
                       aria-label={`${t("settings.feedback.status.open")} — ${f.id}`}
                       value={draft.status}
                       onChange={(e) => setDraft(f.id, { status: e.target.value as FeedbackStatus })}
-                      className="text-[12px] rounded-lg px-2 py-1 bg-surface text-text-primary border border-border-faint outline-none"
+                      className="field text-[12px] rounded-lg px-2 py-1 bg-surface text-text-primary border border-border-faint"
                     >
                       {STATUSES.map((s) => (
                         <option key={s} value={s}>
@@ -285,7 +285,7 @@ export function AdminFeedbackSection({ t }: { t: T }) {
                     onChange={(e) => setDraft(f.id, { response: e.target.value })}
                     rows={2}
                     maxLength={4000}
-                    className="w-full text-[12.5px] rounded-lg px-3 py-2 bg-surface text-text-primary border border-border-faint resize-y outline-none focus:border-[var(--accent-primary)]"
+                    className="w-full text-[12.5px] rounded-lg px-3 py-2 bg-surface text-text-primary border border-border-faint resize-y field"
                   />
 
                   <div className="mt-2 flex">

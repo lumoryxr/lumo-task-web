@@ -136,7 +136,7 @@ export function ProjectsPage() {
             value={sort}
             onChange={(e) => setSort(e.target.value as ProjectSort)}
             aria-label={t("project.sort.label")}
-            className="text-xs bg-transparent text-text-secondary rounded-md px-1.5 py-1 outline-none"
+            className="field text-xs bg-transparent text-text-secondary rounded-md px-1.5 py-1"
             style={{ border: "1px solid var(--border-default)" }}
           >
             <option value="recent">{t("project.sort.recent")}</option>

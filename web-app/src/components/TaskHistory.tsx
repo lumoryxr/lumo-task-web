@@ -174,7 +174,7 @@ export function TaskHistoryDrawer({
         </header>
 
         <div className="px-4 pb-3">
-          <label className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 border" style={{ background: "var(--bg-surface)", borderColor: "var(--border-faint)" }}>
+          <label className="field-within flex items-center gap-2 rounded-lg px-2.5 py-1.5 border" style={{ background: "var(--bg-surface)", borderColor: "var(--border-faint)" }}>
             <IconSearch size={12} className="text-text-faint flex-shrink-0" />
             <input
               type="search"

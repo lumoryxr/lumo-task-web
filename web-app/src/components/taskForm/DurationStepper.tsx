@@ -18,7 +18,7 @@ export function DurationStepper({ value, onChange }: { value: number; onChange: 
   return (
     <div>
       <FieldLabel id={labelId}>{t("qc.duration")}</FieldLabel>
-      <div className="flex items-center rounded-md border overflow-hidden" style={{ height: 34, borderColor: "var(--border-default)", background: "var(--bg-surface)" }}>
+      <div className="field-within flex items-center rounded-md border overflow-hidden" style={{ height: 34, borderColor: "var(--border-default)", background: "var(--bg-surface)" }}>
         <button type="button" aria-label={t("form.lessTime")} onClick={() => onChange(Math.max(1, value - STEP))} className={btn} style={{ width: 32, fontSize: 16, height: "100%" }}>−</button>
         <div className="flex-1 flex items-center justify-center gap-1 min-w-0">
           <input

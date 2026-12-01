@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- feat(tasks): **task value (价值 / 空间)**: what finishing a task is worth in money, or the size of the opportunity it opens.
+  - **Contract first:**
+    - `value_amount` (non-negative, decimals allowed, ≤ 1e15) and `value_currency` (CNY / USD / EUR / JPY / GBP / HKD), both optional and nullable;
+    - `TASK_VALUE_CURRENCIES` and `MAX_TASK_VALUE` are exported;
+    - OpenAPI regenerated.
+  - **Backend:**
+    - additive columns;
+    - create, PATCH (kept unless sent, `null` clears) and the wire mapping handle both fields;
+    - sync validation (bad values → 400 INVALID_ROW).
+  - **Web:**
+    - a "Value / opportunity" field (amount plus currency, default from the language) in Edit and in New task's More options;
+    - a compact pill on rows and cards ("$120K", "¥150万");
+    - a full amount row in the task view;
+    - a "Value" sort for project groups;
+    - drafts keep the field, and the request-body guard covers it.
+
+### Changed
+- fix(ui): **every text field focuses the same calm way**, like the progress-update composer: the border turns `--accent-edge` with a soft 3px `--accent-fog` glow.
+  - **What was wrong:** most fields (and fields nested inside a box) got the global 2px keyboard outline offset outside them. Others had their own louder looks: the Feedback form's full-accent border, Settings' `focus:ring-1`, the habit form's border-only change.
+  - **How it works now:** text fields never take the outline.
+    - A bordered field uses `.input` / `.field`.
+    - A box around a borderless field uses `.field-within`: tag input, history search, duration stepper, progress composer.
+    - `.inline-input` follows the same look.
+    - A field in error (`aria-invalid`) keeps its red border while focused.
+  - **Guard:** a new standards test forbids per-component `focus:ring` / `focus:border-…` utilities.
+  - **Also:** the success-rate field's "%" shows only once a rate is set.
+
+### Fixed
+- fix(desktop): **the Windows app no longer seems to freeze after the installer's Finish or on first launch.**
+  - **Cause 1, no window:** the window was only created after the bundled backend answered. On first launch the backend first creates the database, so nothing appeared for several seconds, and the installer (which waits for the launched app to respond) looked stuck on Finish.
+    - The window now opens at once on a small branded splash ("Starting…"; after 4 s also "The first launch takes a little longer…") and switches to the app when the backend is ready.
+    - `get-api-port` resolves only once the backend is up.
+  - **Cause 2, slow database writes:** the local database used SQLite's rollback journal. Every write created, fsynced and deleted a `lumo.db-journal` file: about 140 writes on first launch and 40+ on every later one. That is slow on NTFS with real-time antivirus scanning.
+    - Local (desktop) mode now runs in WAL mode (`prepareLocalDatabase`), so a commit appends to one long-lived `-wal` file. Fresh-database setup measured about 2× faster even on Linux.
+    - Cloud and replica modes are unchanged.
+  - **Database move:** "Move database" now stops the backend and copies the WAL along with the database (`electron/dbFiles.cjs`), so the newest writes are not left behind. If the copy fails, the backend is restarted.
+  - **Tests:** a backend test checks that WAL is on after boot and across restarts, plus `dbFiles` unit tests. The Electron E2E tests wait for the app page after the splash.
+
+### Changed
+- feat(tasks): **the task view shows success rate and risk level as ordinary property rows** (next to Due and Estimate) instead of two large tiles.
+  - The verdict colour is kept: a small green / amber / red pill, plus the success verdict ("Likely to succeed").
+  - `AssessmentPanel` is replaced by `AssessmentMetaRows`, and the unused `task.assessment` string is removed.
+- feat(tasks): **"More options" in New task now holds every setting a task can have,** in the same groups and order as the Edit form:
+  - description;
+  - assessment (success rate, risk level);
+  - schedule (estimate, start time, repeat);
+  - organize (collaborators, project, group, stage, tags).
+  - The folded toggle summarises what is set. Drafts keep the new fields, and older drafts still restore.
+  - The start-time, group/stage and group-title pieces are shared with the Edit form.
+
 ### Fixed
 - fix(ui): **a visual pass over every page for consistency and phone layouts.**
   - **Phones:**

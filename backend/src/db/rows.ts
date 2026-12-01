@@ -59,6 +59,10 @@ export interface TaskRow {
   success_rate: number | null;
   /** 风险等级 low/medium/high, or NULL when not assessed. */
   risk_level: string | null;
+  /** 价值 amount (non-negative), or NULL when not estimated. */
+  value_amount: number | null;
+  /** Currency of value_amount (CNY/USD/…), or NULL. */
+  value_currency: string | null;
   created_at: string;
   updated_at: string;
 }
