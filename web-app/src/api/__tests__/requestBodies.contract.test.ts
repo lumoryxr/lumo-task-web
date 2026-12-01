@@ -79,6 +79,8 @@ const TASK_INPUT = {
   progress: 40,
   success_rate: 65,
   risk_level: "high" as const,
+  value_amount: 1200.5,
+  value_currency: "USD" as const,
   tags: ["a"],
   project_id: "pr1",
   section_id: "se1",

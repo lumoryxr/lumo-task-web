@@ -64,3 +64,23 @@ describe("AssessmentMetaRows (task view: compact property rows)", () => {
     expect(screen.getByTestId("meta-risk")).toBeInTheDocument();
   });
 });
+
+describe("task value (价值 / 空间) display", () => {
+  it("rows and cards get a compact value pill next to the others", () => {
+    render(<AssessmentBadges task={{ value_amount: 120000, value_currency: "USD" }} />);
+    expect(screen.getByTestId("badge-value")).toHaveTextContent("$120K");
+  });
+
+  it("the task view shows the full amount as a property row", () => {
+    render(<AssessmentMetaRows task={{ value_amount: 120000.5, value_currency: "USD" }} />);
+    const row = screen.getByTestId("meta-value");
+    expect(row).toHaveTextContent("task.value");
+    expect(row).toHaveTextContent("$120,000.50");
+  });
+
+  it("nothing is shown without a value", () => {
+    const { container } = render(<AssessmentBadges task={{ value_amount: null }} />);
+    expect(container.firstChild).toBeNull();
+  });
+});
+

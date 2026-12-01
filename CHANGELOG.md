@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- feat(tasks): **task value (价值 / 空间)**: what finishing a task is worth in money, or the size of the opportunity it opens.
+  - **Contract first:**
+    - `value_amount` (non-negative, decimals allowed, ≤ 1e15) and `value_currency` (CNY / USD / EUR / JPY / GBP / HKD), both optional and nullable;
+    - `TASK_VALUE_CURRENCIES` and `MAX_TASK_VALUE` are exported;
+    - OpenAPI regenerated.
+  - **Backend:**
+    - additive columns;
+    - create, PATCH (kept unless sent, `null` clears) and the wire mapping handle both fields;
+    - sync validation (bad values → 400 INVALID_ROW).
+  - **Web:**
+    - a "Value / opportunity" field (amount plus currency, default from the language) in Edit and in New task's More options;
+    - a compact pill on rows and cards ("$120K", "¥150万");
+    - a full amount row in the task view;
+    - a "Value" sort for project groups;
+    - drafts keep the field, and the request-body guard covers it.
+
+### Changed
+- fix(ui): **every text field focuses the same calm way**, like the progress-update composer: the border turns `--accent-edge` with a soft 3px `--accent-fog` glow.
+  - **What was wrong:** most fields (and fields nested inside a box) got the global 2px keyboard outline offset outside them. Others had their own louder looks: the Feedback form's full-accent border, Settings' `focus:ring-1`, the habit form's border-only change.
+  - **How it works now:** text fields never take the outline.
+    - A bordered field uses `.input` / `.field`.
+    - A box around a borderless field uses `.field-within`: tag input, history search, duration stepper, progress composer.
+    - `.inline-input` follows the same look.
+    - A field in error (`aria-invalid`) keeps its red border while focused.
+  - **Guard:** a new standards test forbids per-component `focus:ring` / `focus:border-…` utilities.
+  - **Also:** the success-rate field's "%" shows only once a rate is set.
+
 ### Fixed
 - fix(desktop): **the Windows app no longer seems to freeze after the installer's Finish or on first launch.**
   - **Cause 1, no window:** the window was only created after the bundled backend answered. On first launch the backend first creates the database, so nothing appeared for several seconds, and the installer (which waits for the launched app to respond) looked stuck on Finish.

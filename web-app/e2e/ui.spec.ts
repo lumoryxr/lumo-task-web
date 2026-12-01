@@ -1995,3 +1995,53 @@ test("TC94 – project tasks show success rate and risk, and a group sorts by su
   await page.reload();
   await expect.poll(order, { timeout: 10_000 }).toEqual(["Customer interviews", "Billing migration", "Pilot rollout"]);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TC95  Task value (价值 / 空间): shown compact on rows, in full in the task
+// view, and a project group can sort by it
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("TC95 – a task's value shows on its row and in its details, and groups sort by value", async ({ page }) => {
+  await skipOnboardingAndSignIn(page);
+  await mockAPIWithData(page);
+  const base = {
+    ...MOCK_TASKS[0], desc: null, week_focus: false, due: null, next_step: null, reason: null, ai_suggest: null,
+    not_now: [], recurrence: "none", subtasks: [], tags: [], scheduled_start: null, progress: 0, progress_log: [],
+    stage_id: null, project_id: "prj_v", section_id: "sec_v", completed: false, today: false,
+    success_rate: null, risk_level: null,
+    created_at: "2026-11-01T00:00:00.000Z", updated_at: "2026-11-01T00:00:00.000Z",
+  };
+  const tasks = [
+    { ...base, id: "v1", title: { en: "Small upsell" }, value_amount: 800, value_currency: "USD" },
+    { ...base, id: "v2", title: { en: "Enterprise deal" }, value_amount: 120000, value_currency: "USD" },
+    { ...base, id: "v3", title: { en: "Internal tooling" }, value_amount: null, value_currency: null },
+  ];
+  const project = {
+    id: "prj_v", name: "Sales", category: null, color: "green", emoji: null, goals: [], content: null,
+    status: "active", pinned: false, stages: [], sections: [{ id: "sec_v", name: "Pipeline" }],
+    createdAt: "2026-06-30T00:00:00.000Z", updatedAt: "2026-06-30T00:00:00.000Z",
+  };
+  await page.route("**/v1/**", (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (req.method() === "GET" && url.pathname.endsWith("/v1/tasks")) return json({ items: tasks, nextCursor: null });
+    if (req.method() === "GET" && url.pathname.endsWith("/v1/projects")) return json({ items: [project], nextCursor: null });
+    if (req.method() === "GET" && url.pathname.endsWith("/v1/projects/prj_v")) return json(project);
+    return route.fallback();
+  });
+
+  await page.goto("/#/projects/prj_v");
+  const group = page.getByRole("region", { name: "Pipeline" });
+  await expect(group.getByText("Enterprise deal")).toBeVisible({ timeout: 10_000 });
+  await expect(group.getByTestId("badge-value").filter({ hasText: "$120K" }).first()).toBeVisible();
+
+  const order = () => group.getByText(/^(Small upsell|Enterprise deal|Internal tooling)$/).allTextContents();
+  await group.getByRole("button", { name: "Sort tasks in Pipeline" }).click();
+  await page.getByRole("menuitemradio", { name: "Value" }).click();
+  await expect.poll(order).toEqual(["Enterprise deal", "Small upsell", "Internal tooling"]);
+
+  await group.getByText("Enterprise deal").click();
+  const detail = page.getByRole("dialog", { name: "Enterprise deal" });
+  await expect(detail.getByTestId("meta-value")).toContainText("$120,000");
+});

@@ -383,6 +383,22 @@
             ],
             "nullable": true
           },
+          "value_amount": {
+            "type": "number",
+            "nullable": true
+          },
+          "value_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "USD",
+              "EUR",
+              "JPY",
+              "GBP",
+              "HKD"
+            ],
+            "nullable": true
+          },
           "created_at": {
             "type": "string"
           },
@@ -414,6 +430,8 @@
           "stage_id",
           "success_rate",
           "risk_level",
+          "value_amount",
+          "value_currency",
           "created_at",
           "updated_at"
         ]
@@ -608,6 +626,22 @@
               "low",
               "medium",
               "high"
+            ],
+            "nullable": true
+          },
+          "value_amount": {
+            "type": "number",
+            "nullable": true
+          },
+          "value_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "USD",
+              "EUR",
+              "JPY",
+              "GBP",
+              "HKD"
             ],
             "nullable": true
           },
@@ -828,6 +862,22 @@
               "low",
               "medium",
               "high"
+            ],
+            "nullable": true
+          },
+          "value_amount": {
+            "type": "number",
+            "nullable": true
+          },
+          "value_currency": {
+            "type": "string",
+            "enum": [
+              "CNY",
+              "USD",
+              "EUR",
+              "JPY",
+              "GBP",
+              "HKD"
             ],
             "nullable": true
           },
@@ -1128,6 +1178,22 @@
                   ],
                   "nullable": true
                 },
+                "value_amount": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "value_currency": {
+                  "type": "string",
+                  "enum": [
+                    "CNY",
+                    "USD",
+                    "EUR",
+                    "JPY",
+                    "GBP",
+                    "HKD"
+                  ],
+                  "nullable": true
+                },
                 "created_at": {
                   "type": "string"
                 },
@@ -1159,6 +1225,8 @@
                 "stage_id",
                 "success_rate",
                 "risk_level",
+                "value_amount",
+                "value_currency",
                 "created_at",
                 "updated_at"
               ]

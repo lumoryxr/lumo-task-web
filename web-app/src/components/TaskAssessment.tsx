@@ -1,9 +1,14 @@
 import { IconAlert, IconTarget } from "@/components/icons";
 import { useT } from "@/i18n/useT";
+import { useAppStore } from "@/store/useAppStore";
+import { formatValue, hasValue } from "@/lib/taskValue";
 import type { Task } from "@/types/task";
 import { hasAssessment, riskColor, successColor, successTone } from "@/lib/assessment";
 
-type Assessed = Pick<Task, "success_rate" | "risk_level">;
+type Assessed = Pick<Task, "success_rate" | "risk_level" | "value_amount" | "value_currency">;
+
+/** Value (价值 / 空间) reads in the accent: a quantity, not a verdict. */
+const VALUE_COLOR = "var(--accent-primary)";
 
 /** `color` mixed into transparent at `pct`% (status colours are CSS variables). */
 const tint = (color: string, pct: number) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
@@ -16,9 +21,11 @@ const tint = (color: string, pct: number) => `color-mix(in srgb, ${color} ${pct}
  */
 export function AssessmentBadges({ task, className = "" }: { task: Assessed; className?: string }) {
   const t = useT();
-  if (!hasAssessment(task)) return null;
+  const locale = useAppStore((s) => s.locale);
+  if (!hasAssessment(task) && !hasValue(task)) return null;
   const rate = typeof task.success_rate === "number" ? task.success_rate : null;
   const risk = task.risk_level ?? null;
+  const value = typeof task.value_amount === "number" ? task.value_amount : null;
 
   return (
     <span className={`inline-flex items-center gap-1 flex-shrink-0 ${className}`}>
@@ -37,6 +44,16 @@ export function AssessmentBadges({ task, className = "" }: { task: Assessed; cla
         >
           <IconTarget size={10} strokeWidth={2} />
           {t("task.successRate.badge").replace("{n}", String(rate))}
+        </Pill>
+      )}
+      {value !== null && (
+        <Pill
+          testId="badge-value"
+          color={VALUE_COLOR}
+          data={{}}
+          title={`${t("task.value")} ${formatValue(value, task.value_currency ?? "USD", locale)}`}
+        >
+          {formatValue(value, task.value_currency ?? "USD", locale, { compact: true })}
         </Pill>
       )}
     </span>
@@ -78,9 +95,11 @@ function Pill({
  */
 export function AssessmentMetaRows({ task }: { task: Assessed }) {
   const t = useT();
-  if (!hasAssessment(task)) return null;
+  const locale = useAppStore((s) => s.locale);
+  if (!hasAssessment(task) && !hasValue(task)) return null;
   const rate = typeof task.success_rate === "number" ? task.success_rate : null;
   const risk = task.risk_level ?? null;
+  const value = typeof task.value_amount === "number" ? task.value_amount : null;
 
   return (
     <>
@@ -99,6 +118,13 @@ export function AssessmentMetaRows({ task }: { task: Assessed }) {
           <Pill testId="meta-risk-value" color={riskColor(risk)} data={{ "data-level": risk }} title={t("task.riskLevel")}>
             {t(`task.risk.${risk}`)}
           </Pill>
+        </MetaLine>
+      )}
+      {value !== null && (
+        <MetaLine testId="meta-value" color={VALUE_COLOR} icon={<IconValue />} label={t("task.value")}>
+          <span className="text-[12px] font-semibold tabular-nums" style={{ color: "var(--text-primary)" }}>
+            {formatValue(value, task.value_currency ?? "USD", locale)}
+          </span>
         </MetaLine>
       )}
     </>
@@ -125,5 +151,16 @@ function MetaLine({
       <span className="text-[11px] font-medium" style={{ color: "var(--text-faint)", minWidth: 40 }}>{label}</span>
       <span className="flex items-center gap-1.5 min-w-0">{children}</span>
     </div>
+  );
+}
+
+/** A coin — the value (价值 / 空间) row's icon. */
+function IconValue() {
+  return (
+    <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M14.8 9.2c-.6-.8-1.6-1.2-2.8-1.2-1.7 0-3 .9-3 2.1 0 2.8 6 1.4 6 4.1 0 1.2-1.3 2.1-3 2.1-1.3 0-2.4-.5-3-1.3" />
+      <path d="M12 6.5v1.5M12 16v1.5" />
+    </svg>
   );
 }

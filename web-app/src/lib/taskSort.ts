@@ -1,7 +1,7 @@
 import { RISK_LEVELS, type Task } from "@/types/task";
 
 /** Ways to order the tasks inside one project group. `manual` = as listed. */
-export const SORT_KEYS = ["manual", "name", "successRate", "progress", "due", "risk"] as const;
+export const SORT_KEYS = ["manual", "name", "successRate", "progress", "due", "risk", "value"] as const;
 export type TaskSortKey = (typeof SORT_KEYS)[number];
 export type SortDir = "asc" | "desc";
 export interface TaskSort {
@@ -27,6 +27,9 @@ function valueOf(task: Task, key: Exclude<TaskSortKey, "manual" | "name">): numb
       return task.due && /^\d{4}-\d{2}-\d{2}$/.test(task.due) ? task.due : null;
     case "risk":
       return task.risk_level ? RISK_LEVELS.indexOf(task.risk_level) : null;
+    case "value":
+      // Amounts compare as entered; one group rarely mixes currencies.
+      return typeof task.value_amount === "number" ? task.value_amount : null;
   }
 }
 

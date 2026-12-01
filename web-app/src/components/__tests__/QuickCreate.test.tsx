@@ -190,7 +190,7 @@ describe("QuickCreate", () => {
     it("can clear a restored draft back to an empty form", () => {
       useTaskDraftsStore.getState().saveCreateDraft({
         title: "Old idea", quadrant: "Q4", duration: 30, dueDate: "", assigneeIds: [], recurrence: "none", tags: [], projectId: null,
-        desc: "", successRate: null, riskLevel: null, scheduledStart: "", sectionId: null, stageId: null,
+        desc: "", successRate: null, riskLevel: null, valueAmount: null, valueCurrency: null, scheduledStart: "", sectionId: null, stageId: null,
       });
       setup();
       expect(getTitleInput().value).toBe("Old idea");
@@ -365,7 +365,7 @@ describe("QuickCreate", () => {
       useTaskDraftsStore.getState().saveCreateDraft({
         title: "Weekly sync", quadrant: "Q2", duration: 30, dueDate: "", assigneeIds: [],
         recurrence: "weekly", tags: [], projectId: null,
-        desc: "", successRate: null, riskLevel: null, scheduledStart: "", sectionId: null, stageId: null,
+        desc: "", successRate: null, riskLevel: null, valueAmount: null, valueCurrency: null, scheduledStart: "", sectionId: null, stageId: null,
       });
       setup();
       expect(screen.getByRole("button", { name: /^qc\.more/ })).toHaveAttribute("aria-expanded", "true");
@@ -520,5 +520,15 @@ describe("More options holds every setting a task can have", () => {
     openMore();
     expect(screen.getByRole("textbox", { name: "edit.desc" })).toHaveValue("");
     expect(screen.getByRole("spinbutton", { name: "task.successRate" })).toHaveValue(null);
+  });
+
+  it("sets the task's value (价值 / 空间) in the language's default currency", async () => {
+    setup();
+    fireEvent.change(getTitleInput(), { target: { value: "Enterprise deal" } });
+    openMore();
+    fireEvent.change(screen.getByRole("textbox", { name: "task.value" }), { target: { value: "50000" } });
+    fireEvent.click(getCreateBtn());
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    expect(mockCreate.mock.calls[0][0]).toMatchObject({ value_amount: 50000, value_currency: "USD" });
   });
 });

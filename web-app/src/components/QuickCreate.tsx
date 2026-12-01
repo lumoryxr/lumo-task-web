@@ -17,13 +17,15 @@ import { useTaskDraftsStore, type CreateDraft } from "@/store/useTaskDraftsStore
 import { ProjectSelect } from "@/components/ProjectSelect";
 import { TagInput } from "@/components/TagInput";
 import { RiskLevelPicker, SuccessRateField } from "@/components/taskForm/AssessmentFields";
+import { ValueField } from "@/components/taskForm/ValueField";
+import { formatValue } from "@/lib/taskValue";
 import { ScheduledStartField } from "@/components/taskForm/ScheduledStartField";
 import { ProjectPlacementFields } from "@/components/taskForm/ProjectPlacementFields";
 import { FormGroupTitle } from "@/components/taskForm/FormGroupTitle";
 import { FieldLabel } from "@/components/taskForm/FieldLabel";
 import { derivePlanTags } from "@/utils/planFilters";
 import { fmtDuration, fmtScheduledStart, toISODate } from "@/lib/format";
-import type { Quadrant, TaskRecurrence, TaskRiskLevel } from "@/types/task";
+import type { Quadrant, TaskRecurrence, TaskRiskLevel, TaskValueCurrency } from "@/types/task";
 
 
 interface QuickCreateProps {
@@ -70,6 +72,8 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
     desc: "",
     successRate: null,
     riskLevel: null,
+    valueAmount: null,
+    valueCurrency: null,
     scheduledStart: "",
     sectionId: sectionId ?? null,
     stageId: null,
@@ -98,6 +102,8 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
   const [desc, setDesc] = useState(start.desc);
   const [successRate, setSuccessRate] = useState<number | null>(start.successRate);
   const [riskLevel, setRiskLevel] = useState<TaskRiskLevel | null>(start.riskLevel);
+  const [valueAmount, setValueAmount] = useState<number | null>(start.valueAmount);
+  const [valueCurrency, setValueCurrency] = useState<TaskValueCurrency | null>(start.valueCurrency);
   const [scheduledStart, setScheduledStart] = useState(start.scheduledStart);
   const [sectionChoice, setSectionChoice] = useState<string | null>(start.sectionId);
   const [stageChoice, setStageChoice] = useState<string | null>(start.stageId);
@@ -126,13 +132,14 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
       start.desc.trim() !== "" ||
       start.successRate !== null ||
       start.riskLevel !== null ||
+      start.valueAmount !== null ||
       start.scheduledStart !== "" ||
       start.stageId !== null,
   );
 
   const snapshot: CreateDraft = {
     title, quadrant, duration, dueDate, assigneeIds, recurrence, tags, projectId: selectedProjectId,
-    desc, successRate, riskLevel, scheduledStart, sectionId: sectionChoice, stageId: stageChoice,
+    desc, successRate, riskLevel, valueAmount, valueCurrency, scheduledStart, sectionId: sectionChoice, stageId: stageChoice,
   };
   const snapshotKey = JSON.stringify(snapshot);
 
@@ -141,6 +148,7 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
   if (desc.trim()) moreSummary.push(t("edit.desc"));
   if (riskLevel) moreSummary.push(t(`task.risk.${riskLevel}`));
   if (successRate !== null) moreSummary.push(`${successRate}%`);
+  if (valueAmount !== null && valueCurrency) moreSummary.push(formatValue(valueAmount, valueCurrency, locale, { compact: true }));
   if (scheduledStart) moreSummary.push(fmtScheduledStart(scheduledStart, locale));
   if (assigneeIds.length > 1) {
     moreSummary.push(t("qc.more.collaborators").replace("{n}", String(assigneeIds.length - 1)));
@@ -184,6 +192,8 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
     setDesc(defaults.desc);
     setSuccessRate(defaults.successRate);
     setRiskLevel(defaults.riskLevel);
+    setValueAmount(defaults.valueAmount);
+    setValueCurrency(defaults.valueCurrency);
     setScheduledStart(defaults.scheduledStart);
     setSectionChoice(defaults.sectionId);
     setStageChoice(defaults.stageId);
@@ -250,6 +260,8 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
         desc: desc.trim() ? { en: desc.trim(), zh: desc.trim() } : null,
         success_rate: successRate,
         risk_level: riskLevel,
+        value_amount: valueAmount,
+        value_currency: valueAmount === null ? null : valueCurrency,
         scheduled_start: scheduledStart || null,
         ...(selectedProjectId ? { project_id: selectedProjectId } : {}),
         ...(effectiveSectionId ? { section_id: effectiveSectionId } : {}),
@@ -433,6 +445,11 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
               <FormGroupTitle>{t("edit.group.assessment")}</FormGroupTitle>
               <SuccessRateField value={successRate} onChange={setSuccessRate} />
               <RiskLevelPicker value={riskLevel} onChange={setRiskLevel} />
+              <ValueField
+                amount={valueAmount}
+                currency={valueCurrency}
+                onChange={(a, c) => { setValueAmount(a); setValueCurrency(c); }}
+              />
 
               <FormGroupTitle>{t("edit.group.schedule")}</FormGroupTitle>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

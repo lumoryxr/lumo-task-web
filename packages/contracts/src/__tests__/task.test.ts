@@ -9,6 +9,8 @@ import {
   MAX_PROGRESS_NOTES,
   RISK_LEVELS,
   TaskRiskLevelSchema,
+  TASK_VALUE_CURRENCIES,
+  MAX_TASK_VALUE,
   MAX_PROGRESS_NOTE_LENGTH,
   TaskProgressNoteCreateBodySchema,
   TaskProgressNoteUpdateBodySchema,
@@ -42,6 +44,8 @@ const wireTask = {
   stage_id: null,
   success_rate: null,
   risk_level: null,
+  value_amount: null,
+  value_currency: null,
   created_at: "2026-06-20T10:00:00.000Z",
   updated_at: "2026-06-20T10:00:00.000Z",
 };
@@ -361,5 +365,46 @@ describe("success rate and risk level (成功率 / 风险等级)", () => {
     const other = TaskUpdateBodySchema.parse({ today: true });
     assert.equal("success_rate" in other, false);
     assert.equal("risk_level" in other, false);
+  });
+});
+
+describe("task value (价值 / 空间): an amount of money and its currency", () => {
+  test("the wire task carries a nullable value_amount and value_currency", () => {
+    const parsed = TaskWireSchema.parse(wireTask);
+    assert.equal(parsed.value_amount, null);
+    assert.equal(parsed.value_currency, null);
+    const set = TaskWireSchema.parse({ ...wireTask, value_amount: 120000.5, value_currency: "CNY" });
+    assert.equal(set.value_amount, 120000.5);
+    assert.equal(set.value_currency, "CNY");
+    const { value_amount: _a, ...noAmount } = wireTask;
+    assert.throws(() => TaskWireSchema.parse(noAmount));
+  });
+
+  test("supported currencies", () => {
+    assert.deepEqual([...TASK_VALUE_CURRENCIES], ["CNY", "USD", "EUR", "JPY", "GBP", "HKD"]);
+  });
+
+  test("create accepts a non-negative amount (decimals allowed) with a known currency", () => {
+    const body = TaskCreateBodySchema.parse({ title: { en: "x" }, value_amount: 99.99, value_currency: "USD" });
+    assert.equal(body.value_amount, 99.99);
+    assert.equal(body.value_currency, "USD");
+    assert.equal(TaskCreateBodySchema.parse({ title: { en: "x" }, value_amount: 0 }).value_amount, 0);
+    assert.equal(TaskCreateBodySchema.parse({ title: { en: "x" } }).value_amount, undefined);
+  });
+
+  test("create rejects a negative, non-finite or huge amount and an unknown currency", () => {
+    for (const bad of [-1, Number.POSITIVE_INFINITY, Number.NaN, MAX_TASK_VALUE + 1, "100"]) {
+      assert.equal(TaskCreateBodySchema.safeParse({ title: { en: "x" }, value_amount: bad }).success, false, String(bad));
+    }
+    assert.equal(TaskCreateBodySchema.safeParse({ title: { en: "x" }, value_currency: "BTC" }).success, false);
+    assert.equal(TaskCreateBodySchema.safeParse({ title: { en: "x" }, value_currency: "usd" }).success, false);
+  });
+
+  test("a patch can set or clear the value, and omitting it leaves it alone", () => {
+    assert.deepEqual(TaskUpdateBodySchema.parse({ value_amount: 5000, value_currency: "EUR" }), { value_amount: 5000, value_currency: "EUR" });
+    assert.deepEqual(TaskUpdateBodySchema.parse({ value_amount: null, value_currency: null }), { value_amount: null, value_currency: null });
+    const other = TaskUpdateBodySchema.parse({ today: true });
+    assert.equal("value_amount" in other, false);
+    assert.equal("value_currency" in other, false);
   });
 });

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Quadrant, Task, TaskRecurrence, TaskRiskLevel } from "@/types/task";
+import type { Quadrant, Task, TaskRecurrence, TaskRiskLevel, TaskValueCurrency } from "@/types/task";
 
 /**
  * Unsaved task-form drafts, kept in browser storage so closing a form — or
@@ -21,6 +21,8 @@ export interface CreateDraft {
   desc: string;
   successRate: number | null;
   riskLevel: TaskRiskLevel | null;
+  valueAmount: number | null;
+  valueCurrency: TaskValueCurrency | null;
   scheduledStart: string;
   sectionId: string | null;
   stageId: string | null;
@@ -43,6 +45,8 @@ export interface EditDraftFields {
   stageId: string | null;
   successRate: number | null;
   riskLevel: TaskRiskLevel | null;
+  valueAmount: number | null;
+  valueCurrency: TaskValueCurrency | null;
 }
 
 export interface EditDraft {

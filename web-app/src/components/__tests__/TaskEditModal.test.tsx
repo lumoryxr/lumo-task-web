@@ -545,4 +545,24 @@ describe("responsive dialog frame", () => {
       );
     });
   });
+
+  describe("value (价值 / 空间)", () => {
+    it("pre-fills the value and saves a change", async () => {
+      setup({ ...TASK, value_amount: 8000, value_currency: "EUR" });
+      expect(screen.getByRole("textbox", { name: "task.value" })).toHaveValue("8000");
+      fireEvent.change(screen.getByRole("textbox", { name: "task.value" }), { target: { value: "12,500" } });
+      fireEvent.click(getSaveBtn());
+      await waitFor(() =>
+        expect(mockUpdate).toHaveBeenCalledWith("t1", expect.objectContaining({ value_amount: 12500, value_currency: "EUR" })),
+      );
+    });
+
+    it("saves no value when none is set", async () => {
+      setup();
+      fireEvent.click(getSaveBtn());
+      await waitFor(() =>
+        expect(mockUpdate).toHaveBeenCalledWith("t1", expect.objectContaining({ value_amount: null, value_currency: null })),
+      );
+    });
+  });
 });

@@ -318,6 +318,8 @@ export function buildTaskUpdateBody(patch: TaskUpdateInput) {
     ...(patch.stage_id !== undefined && { stage_id: patch.stage_id }),
     ...(patch.success_rate !== undefined && { success_rate: patch.success_rate }),
     ...(patch.risk_level !== undefined && { risk_level: patch.risk_level }),
+    ...(patch.value_amount !== undefined && { value_amount: patch.value_amount }),
+    ...(patch.value_currency !== undefined && { value_currency: patch.value_currency }),
   };
 }
 
@@ -377,6 +379,8 @@ export function buildTaskCreateBody(input: TaskCreateInput, id?: string) {
     progress: input.progress ?? 0,
     success_rate: input.success_rate ?? null,
     risk_level: input.risk_level ?? null,
+    value_amount: input.value_amount ?? null,
+    value_currency: input.value_currency ?? null,
   };
 }
 
@@ -410,6 +414,8 @@ function adaptTask(raw: any): Task {
     stage_id: raw.stage_id ?? null,
     success_rate: raw.success_rate ?? null,
     risk_level: raw.risk_level ?? null,
+    value_amount: raw.value_amount ?? null,
+    value_currency: raw.value_currency ?? null,
     created_at: raw.created_at ?? undefined,
     updated_at: raw.updated_at ?? undefined,
   };

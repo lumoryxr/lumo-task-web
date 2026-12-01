@@ -299,6 +299,15 @@ export async function runMigrations() {
     await execRaw("ALTER TABLE tasks ADD COLUMN risk_level TEXT");
   }
 
+  // Migrate: the task's value (价值 / 空间) — an amount and its currency. Both
+  // optional; existing tasks start NULL ("not estimated").
+  if (!taskColsRisk.some((c) => c.name === "value_amount")) {
+    await execRaw("ALTER TABLE tasks ADD COLUMN value_amount REAL");
+  }
+  if (!taskColsRisk.some((c) => c.name === "value_currency")) {
+    await execRaw("ALTER TABLE tasks ADD COLUMN value_currency TEXT");
+  }
+
   // Migrate: dated progress notes on a task (JSON array). Existing tasks start
   // with none.
   const taskColsProgressLog = await query<{ name: string }>("PRAGMA table_info(tasks)");

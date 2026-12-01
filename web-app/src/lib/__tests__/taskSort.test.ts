@@ -50,11 +50,24 @@ describe("sortTasks", () => {
   });
 
   it("has a natural default direction per key", () => {
-    expect(SORT_KEYS).toEqual(["manual", "name", "successRate", "progress", "due", "risk"]);
+    expect(SORT_KEYS).toEqual(["manual", "name", "successRate", "progress", "due", "risk", "value"]);
+    expect(defaultDir("value")).toBe("desc");
     expect(defaultDir("name")).toBe("asc");
     expect(defaultDir("due")).toBe("asc");
     expect(defaultDir("successRate")).toBe("desc");
     expect(defaultDir("progress")).toBe("desc");
     expect(defaultDir("risk")).toBe("desc");
   });
+
+  it("sorts by value, highest first; tasks without a value go last", () => {
+    const valued = [
+      task("a", { value_amount: 500, value_currency: "USD" }),
+      task("b", { value_amount: null }),
+      task("c", { value_amount: 90000, value_currency: "CNY" }),
+      task("d", { value_amount: 0, value_currency: "USD" }),
+    ];
+    expect(ids(sortTasks(valued, { key: "value", dir: "desc" }, title))).toEqual(["c", "a", "d", "b"]);
+    expect(ids(sortTasks(valued, { key: "value", dir: "asc" }, title))).toEqual(["d", "a", "c", "b"]);
+  });
 });
+
