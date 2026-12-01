@@ -335,6 +335,39 @@ body {
   outline: none;
 }
 
+/* ── Text fields: one calm focus look everywhere ─────────────────────────
+   Typing in a text field always counts as :focus-visible, so the 2px outline
+   above landed on every field (and on fields nested in a box, outside the
+   box). Text fields never take it; instead a bordered field (.input / .field)
+   or the box around a borderless one (.field-within) lights up the way the
+   progress-update composer does: the border turns --accent-edge with a soft
+   --accent-fog glow. !important on the border colour so fields that set their
+   border inline still follow it. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):focus,
+textarea:focus,
+select:focus {
+  outline: none;
+}
+.input,
+.field,
+.field-within,
+.inline-input {
+  transition: border-color 150ms var(--ease-default), box-shadow 150ms var(--ease-default), background-color 150ms var(--ease-default);
+}
+.input:focus,
+.field:focus,
+.field-within:focus-within,
+.inline-input:focus {
+  border-color: var(--accent-edge) !important;
+  box-shadow: 0 0 0 3px var(--accent-fog);
+}
+/* A field in error keeps saying so while focused. */
+.input[aria-invalid="true"]:focus,
+.field[aria-invalid="true"]:focus {
+  border-color: var(--status-urgent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-urgent) 16%, transparent);
+}
+
 /* ── Quadrant accents ──────────────────────────────────────────────── */
 .qdot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
 .qdot-q1 { background: var(--q1-color); }
@@ -454,10 +487,9 @@ body {
   border-radius: var(--radius-md);
   background: var(--bg-surface); border: 1px solid var(--border-default);
   color: var(--text-primary); font-family: inherit; font-size: 14px;
-  transition: all 120ms var(--ease-default);
 }
 .input::placeholder { color: var(--text-muted); }
-.input:focus { outline: none; border-color: var(--border-strong); box-shadow: 0 0 0 2px var(--accent-fog); }
+/* Focus: see "Text fields: one calm focus look" above. */
 
 /* Borderless inline editing (project title, add-rows). Transparent at rest so
    it reads as text, but on focus adopts the same soft ring as .input instead
@@ -466,15 +498,10 @@ body {
   background: transparent; border: 1px solid transparent;
   border-radius: var(--radius-sm); padding: 3px 8px;
   color: var(--text-primary); font-family: inherit;
-  transition: all 120ms var(--ease-default);
 }
 .inline-input::placeholder { color: var(--text-muted); }
 .inline-input:hover { border-color: var(--border-faint); }
-.inline-input:focus,
-.inline-input:focus-visible {
-  outline: none; background: var(--bg-surface);
-  border-color: var(--border-default); box-shadow: 0 0 0 2px var(--accent-fog);
-}
+.inline-input:focus { background: var(--bg-surface); }
 
 /* Sidebar nav item */
 .nav-item {
@@ -1067,18 +1094,9 @@ input[type="number"] { -moz-appearance: textfield; }
   }
 }
 
-/* Progress composer: the whole box lights up on focus instead of an outline
-   around the bare textarea spilling over the date row. */
+/* Progress composer: the box (a .field-within) lights up on focus — the
+   reference for every text field's focus look. Its inner date field is a
+   .field of its own; only the bare textarea stays unstyled. */
 .progress-composer {
   border-color: var(--border-default);
-  transition: border-color 0.15s, box-shadow 0.15s;
-}
-.progress-composer:focus-within {
-  border-color: var(--accent-edge);
-  box-shadow: 0 0 0 3px var(--accent-fog);
-}
-.progress-composer textarea:focus,
-.progress-composer textarea:focus-visible {
-  outline: none;
-  box-shadow: none;
 }

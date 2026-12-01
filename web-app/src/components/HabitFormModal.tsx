@@ -158,7 +158,7 @@ export function HabitFormModal({ habit, onSave, onClose }: Props) {
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
               placeholder={t("habit.form.title")}
               aria-label={t("habit.form.title")}
-              className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-faint text-[13px] text-text-primary placeholder:text-text-faint outline-none focus:border-accent-edge transition-colors"
+              className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-faint text-[13px] text-text-primary placeholder:text-text-faint field"
             />
             {errors.title && (
               <p className="mt-1 text-[11px]" style={{ color: "var(--status-urgent)" }}>
@@ -176,7 +176,7 @@ export function HabitFormModal({ habit, onSave, onClose }: Props) {
               value={form.emoji}
               onChange={(e) => setForm((f) => ({ ...f, emoji: e.target.value }))}
               placeholder="🔥"
-              className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-faint text-[18px] text-center outline-none focus:border-accent-edge transition-colors"
+              className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-faint text-[18px] text-center field"
               maxLength={4}
             />
           </div>
@@ -322,7 +322,7 @@ export function HabitFormModal({ habit, onSave, onClose }: Props) {
               value={form.note}
               onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
               rows={2}
-              className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-faint text-[13px] text-text-primary placeholder:text-text-faint outline-none focus:border-accent-edge transition-colors resize-none"
+              className="w-full px-3 py-2 rounded-lg bg-elevated border border-border-faint text-[13px] text-text-primary placeholder:text-text-faint field resize-none"
             />
             {errors.note && (
               <p className="mt-1 text-[11px]" style={{ color: "var(--status-urgent)" }}>

@@ -38,7 +38,9 @@ export function SuccessRateField({ value, onChange }: { value: number | null; on
             className="input pr-6 tabular-nums"
             style={{ fontSize: 13, height: 34, color: accent, fontWeight: value !== null ? 600 : undefined }}
           />
-          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-text-faint">%</span>
+          {value !== null && (
+            <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[12px] text-text-faint">%</span>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-1 min-w-0">
           {RATE_PRESETS.map((p) => {

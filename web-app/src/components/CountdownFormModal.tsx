@@ -187,6 +187,7 @@ export function CountdownFormModal({ event, onSave, onClose }: CountdownFormModa
             <div style={{ flexShrink: 0 }}>
               <Label text={t("countdown.form.emoji")} />
               <input
+                className="field"
                 value={form.emoji}
                 onChange={(e) => set("emoji", e.target.value)}
                 placeholder="🎂"
@@ -208,11 +209,13 @@ export function CountdownFormModal({ event, onSave, onClose }: CountdownFormModa
             <div style={{ flex: 1 }}>
               <Label text={t("countdown.form.title")} required />
               <input
+                className="field"
                 ref={inputRef}
                 value={form.title}
                 onChange={(e) => set("title", e.target.value)}
                 placeholder={t("countdown.form.title.ph")}
                 aria-label={t("countdown.form.title")}
+                aria-invalid={errors.title ? true : undefined}
                 style={inputStyle(!!errors.title)}
               />
               {errors.title && <FieldError msg={errors.title} />}
@@ -256,8 +259,10 @@ export function CountdownFormModal({ event, onSave, onClose }: CountdownFormModa
             <Label text={t("countdown.form.date")} required />
             {form.calendar === "solar" ? (
               <input
+                className="field"
                 type="date"
                 aria-label={t("countdown.form.date")}
+                aria-invalid={errors.date ? true : undefined}
                 value={form.date}
                 onChange={(e) => set("date", e.target.value)}
                 style={{
@@ -346,6 +351,7 @@ export function CountdownFormModal({ event, onSave, onClose }: CountdownFormModa
           <div>
             <Label text={t("countdown.form.note")} />
             <textarea
+              className="field"
               value={form.note}
               onChange={(e) => set("note", e.target.value)}
               placeholder={t("countdown.form.note.ph")}
@@ -458,6 +464,7 @@ function LunarPicker({ sel, onChange, labels }: LunarPickerProps) {
   return (
     <div style={{ display: "flex", gap: 8 }}>
       <select
+        className="field"
         aria-label={labels.year}
         value={sel.lYear}
         onChange={(e) => onChange(Number(e.target.value), sel.lMonth, sel.lDay, sel.isLeap)}
@@ -468,6 +475,7 @@ function LunarPicker({ sel, onChange, labels }: LunarPickerProps) {
         ))}
       </select>
       <select
+        className="field"
         aria-label={labels.month}
         value={monthValue}
         onChange={(e) => {
@@ -483,6 +491,7 @@ function LunarPicker({ sel, onChange, labels }: LunarPickerProps) {
         ))}
       </select>
       <select
+        className="field"
         aria-label={labels.day}
         value={sel.lDay}
         onChange={(e) => onChange(sel.lYear, sel.lMonth, Number(e.target.value), sel.isLeap)}

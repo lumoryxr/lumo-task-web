@@ -277,7 +277,7 @@ function PetPanel({
             value={petName}
             onChange={(e) => onNameChange(e.target.value.slice(0, 20))}
             placeholder={t("settings.pet.name.placeholder")}
-            className="w-full text-[13px] text-text-primary bg-transparent outline-none rounded-lg px-3 py-2"
+            className="field w-full text-[13px] text-text-primary bg-transparent rounded-lg px-3 py-2"
             style={{
               border: "1px solid var(--border-default)",
               background: "var(--bg-deep)",
@@ -804,7 +804,7 @@ function CloudEndpointPanel({ t }: { t: (k: string) => string }) {
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
                   placeholder={t("settings.cloud.placeholder")}
-                  className="w-full text-[12px] rounded-lg px-3 py-2 outline-none focus:ring-1"
+                  className="field w-full text-[12px] rounded-lg px-3 py-2"
                   style={{ background: "var(--bg-deep)", border: "1px solid var(--border-default)", color: "var(--text-primary)", fontFamily: "monospace" }}
                 />
                 {error && (
@@ -999,7 +999,7 @@ function SyncPanel({ t }: { t: (k: string) => string }) {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={t("settings.sync.email.placeholder")}
                     required
-                    className="w-full text-[12px] rounded-lg px-3 py-2 outline-none focus:ring-1"
+                    className="field w-full text-[12px] rounded-lg px-3 py-2"
                     style={{ background: "var(--bg-deep)", border: "1px solid var(--border-default)", color: "var(--text-primary)" }}
                   />
                 </label>
@@ -1012,7 +1012,7 @@ function SyncPanel({ t }: { t: (k: string) => string }) {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={t("settings.sync.password.placeholder")}
                     required
-                    className="w-full text-[12px] rounded-lg px-3 py-2 outline-none focus:ring-1"
+                    className="field w-full text-[12px] rounded-lg px-3 py-2"
                     style={{ background: "var(--bg-deep)", border: "1px solid var(--border-default)", color: "var(--text-primary)" }}
                   />
                 </label>
