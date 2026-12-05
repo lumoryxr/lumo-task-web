@@ -36,8 +36,9 @@ vi.mock("@/store/useProjectsStore", () => ({
     }),
 }));
 
+let tasksState: any[] = [];
 vi.mock("@/store/useTasksStore", () => ({
-  useTasksStore: (sel: any) => sel({ tasks: [], create: vi.fn() }),
+  useTasksStore: (sel: any) => sel({ tasks: tasksState, create: vi.fn() }),
 }));
 
 const mockOpenQuickCreate = vi.fn();
@@ -85,6 +86,24 @@ describe("ProjectDetailPage polish", () => {
     project.goals = [];
     projectsState = [project];
     loadedState = true;
+    tasksState = [];
+  });
+
+  it("the overview shows the total value of the project's open tasks, per currency", () => {
+    const t = (id: string, amount: number | null, currency: string | null, completed = false) => ({
+      id, title: { en: id }, quadrant: "Q2", today: false, week_focus: false, due: null, duration: 0,
+      pomos_done: 0, pomos_total: 0, completed, project_id: project.id, value_amount: amount, value_currency: currency,
+    });
+    tasksState = [t("a", 1000, "USD"), t("b", 2500, "USD"), t("c", null, null), t("d", 9999, "USD", true)];
+    renderPage();
+    const stat = screen.getByTestId("overview-value");
+    expect(stat).toHaveTextContent("$3.5K");
+    expect(stat).toHaveTextContent("task.value");
+  });
+
+  it("has no value stat when no task has a value", () => {
+    renderPage();
+    expect(screen.queryByTestId("overview-value")).toBeNull();
   });
 
   // Cold deep-link/refresh: the projects list is still loading async, so the

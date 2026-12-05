@@ -22,7 +22,9 @@ vi.mock("@/store/useAppStore", () => {
 });
 // TaskRow pulls in half the app; a title stub is enough to see where tasks land.
 vi.mock("@/components/TaskRow", () => ({
-  TaskRow: ({ task }: { task: Task }) => <div data-testid="task">{task.title.en}</div>,
+  TaskRow: ({ task, emphasizeValue }: { task: Task; emphasizeValue?: boolean }) => (
+    <div data-testid="task" data-emphasize-value={emphasizeValue ? "true" : undefined}>{task.title.en}</div>
+  ),
 }));
 
 const task = (id: string, section_id: string | null): Task => ({
@@ -301,4 +303,28 @@ describe("ProjectTaskGroups", () => {
       expect(screen.getAllByTestId("task").map((el) => el.textContent)).toEqual(["a", "b"]);
     });
   });
+
+  describe("value (价值 / 空间)", () => {
+    const valued = (id: string, section_id: string | null, amount: number | null, currency: "USD" | "CNY" | null = "USD"): Task =>
+      ({ ...task(id, section_id), value_amount: amount, value_currency: amount === null ? null : currency });
+
+    it("asks every project row to show its value prominently", () => {
+      setup(baseProject, [valued("a", "s_design", 1000)]);
+      expect(screen.getByTestId("task")).toHaveAttribute("data-emphasize-value", "true");
+    });
+
+    it("a group's header shows the total value of its tasks", () => {
+      setup(baseProject, [valued("a", "s_design", 1000), valued("b", "s_design", 500), valued("c", "s_build", null)]);
+      expect(within(group("Design")).getByTestId("group-value")).toHaveTextContent("$1.5K");
+      expect(within(group("Build")).queryByTestId("group-value")).toBeNull();
+    });
+
+    it("never adds different currencies together", () => {
+      setup(baseProject, [valued("a", "s_design", 300000, "CNY"), valued("b", "s_design", 200, "USD")]);
+      const total = within(group("Design")).getByTestId("group-value");
+      expect(total).toHaveTextContent("¥300K");
+      expect(total).toHaveTextContent("$200");
+    });
+  });
 });
+

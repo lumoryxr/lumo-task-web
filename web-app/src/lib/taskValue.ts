@@ -48,3 +48,32 @@ export function formatValue(
 export function hasValue(task: Pick<Task, "value_amount">): boolean {
   return typeof task.value_amount === "number";
 }
+
+/** One currency's total across some tasks. */
+export interface ValueTotal {
+  currency: TaskValueCurrency;
+  amount: number;
+  /** How many tasks carry a value in this currency. */
+  count: number;
+}
+
+/**
+ * Sum of the tasks' values, one total per currency (amounts in different
+ * currencies are never added together), largest amount first.
+ */
+export function valueTotals(tasks: ReadonlyArray<Pick<Task, "value_amount" | "value_currency">>): ValueTotal[] {
+  const by = new Map<TaskValueCurrency, ValueTotal>();
+  for (const t of tasks) {
+    if (typeof t.value_amount !== "number" || !t.value_currency) continue;
+    const cur = by.get(t.value_currency) ?? { currency: t.value_currency, amount: 0, count: 0 };
+    cur.amount = Math.round((cur.amount + t.value_amount) * 100) / 100;
+    cur.count += 1;
+    by.set(t.value_currency, cur);
+  }
+  return [...by.values()].sort((a, b) => b.amount - a.amount);
+}
+
+/** Totals as one short line, e.g. "¥30万 · $1.3K". */
+export function formatValueTotals(totals: ValueTotal[], locale: Locale | string): string {
+  return totals.map((x) => formatValue(x.amount, x.currency, locale, { compact: true })).join(" · ");
+}

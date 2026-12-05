@@ -91,6 +91,14 @@ describe("TaskDetailModal — viewing a task from history (read-only)", () => {
     ]);
   });
 
+  it("can unfold every detail of the completed task", () => {
+    const { dialog } = setup();
+    fireEvent.click(within(dialog).getByRole("button", { name: new RegExp(en["detail.all.title"]) }));
+    const all = within(dialog).getByRole("region", { name: en["detail.all.title"] });
+    expect(all).toHaveTextContent(en["detail.all.status.done"]);
+    expect(all).toHaveTextContent("75%");
+  });
+
   it("says it is completed and read-only, with when and how long", () => {
     const { dialog } = setup();
     const banner = within(dialog).getByRole("status");

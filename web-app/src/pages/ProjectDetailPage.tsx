@@ -3,6 +3,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useT } from "@/i18n/useT";
 import { useProjectsStore } from "@/store/useProjectsStore";
 import { useTasksStore } from "@/store/useTasksStore";
+import { useAppStore } from "@/store/useAppStore";
+import { formatValueTotals, valueTotals } from "@/lib/taskValue";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { ProjectColor, ProjectGoal, GoalConfidence } from "@/types/task";
 import { ProjectBoard } from "@/components/ProjectBoard";
@@ -37,6 +39,7 @@ const COLOR_PRIMARY: Record<ProjectColor, string> = {
 
 export function ProjectDetailPage() {
   const t = useT();
+  const locale = useAppStore((s) => s.locale);
   const navigate = useNavigate();
   const { openQuickCreate } = useShellOutlet();
   const { id } = useParams<{ id: string }>();
@@ -105,6 +108,8 @@ export function ProjectDetailPage() {
 
   const pid = project.id;
   const projectTasks = tasks.filter((tk) => tk.project_id === pid && !tk.completed);
+  // What the project's open work is worth (价值 / 空间), one figure per currency.
+  const openValue = valueTotals(projectTasks);
   const goals = project.goals;
 
   function setGoals(next: ProjectGoal[]) {
@@ -316,6 +321,15 @@ export function ProjectDetailPage() {
           label={t("project.overview.status")}
           value={project.status === "archived" ? t("project.status.archived") : t("project.status.active")}
         />
+        {openValue.length > 0 && (
+          <OverviewStat
+            testId="overview-value"
+            label={t("task.value")}
+            value={formatValueTotals(openValue, locale)}
+            color="var(--accent-primary)"
+            className="col-span-4 sm:col-span-1"
+          />
+        )}
       </div>
 
 
@@ -627,10 +641,24 @@ function GoalItem({
   );
 }
 
-function OverviewStat({ label, value, icon }: { label: string; value: string; icon?: string }) {
+function OverviewStat({
+  label,
+  value,
+  icon,
+  color,
+  testId,
+  className = "",
+}: {
+  label: string;
+  value: string;
+  icon?: string;
+  color?: string;
+  testId?: string;
+  className?: string;
+}) {
   return (
-    <div className="leading-tight">
-      <div className="text-lg font-semibold tabular-nums text-text-primary">
+    <div data-testid={testId} className={`leading-tight ${className}`}>
+      <div className="text-lg font-semibold tabular-nums text-text-primary" style={color ? { color } : undefined}>
         {icon && <span className="mr-1">{icon}</span>}
         {value}
       </div>

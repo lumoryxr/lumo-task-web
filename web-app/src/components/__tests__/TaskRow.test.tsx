@@ -136,6 +136,28 @@ describe("TaskRow", () => {
     expect(screen.queryByTestId("badge-risk")).toBeNull();
   });
 
+  it("on a project list, a task's value stands out at the right instead of as a small pill", () => {
+    render(<MemoryRouter><TaskRow task={{ ...TASK, value_amount: 120000, value_currency: "USD" }} emphasizeValue /></MemoryRouter>);
+    const value = screen.getByTestId("row-value");
+    expect(value).toHaveTextContent("$120K");
+    expect(value).toHaveAttribute("title", expect.stringContaining("$120,000"));
+    expect(value.className).toContain("hidden sm:inline-flex");
+    // Beside the title (sm and up) it is not repeated as a pill; on phones,
+    // where the right edge has no room, it rides on the pill line instead.
+    const pills = screen.getAllByTestId("badge-value");
+    expect(pills).toHaveLength(1);
+    expect(pills[0].parentElement!.className).toContain("sm:hidden");
+  });
+
+  it("elsewhere the value stays a small pill, and nothing shows without a value", () => {
+    const { unmount } = renderRow({ ...TASK, value_amount: 500, value_currency: "USD" });
+    expect(screen.getAllByTestId("badge-value").length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("row-value")).toBeNull();
+    unmount();
+    render(<MemoryRouter><TaskRow task={TASK} emphasizeValue /></MemoryRouter>);
+    expect(screen.queryByTestId("row-value")).toBeNull();
+  });
+
   it("shows no assessment pills when neither is set", () => {
     renderRow();
     expect(screen.queryByTestId("badge-risk")).toBeNull();

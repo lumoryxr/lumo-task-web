@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { defaultCurrency, formatValue, hasValue, parseValueAmount } from "../taskValue";
+import { defaultCurrency, formatValue, formatValueTotals, hasValue, parseValueAmount, valueTotals } from "../taskValue";
 
 describe("task value helpers", () => {
   it("defaults the currency from the language: 中文 → CNY, otherwise USD", () => {
@@ -30,4 +30,25 @@ describe("task value helpers", () => {
     expect(hasValue({ value_amount: null })).toBe(false);
     expect(hasValue({ value_amount: 0 })).toBe(true);
   });
+
+  it("totals values per currency (never adding different currencies), largest first", () => {
+    const totals = valueTotals([
+      { value_amount: 1000, value_currency: "USD" },
+      { value_amount: null, value_currency: null },
+      { value_amount: 300000, value_currency: "CNY" },
+      { value_amount: 250.5, value_currency: "USD" },
+      { value_amount: 0, value_currency: "CNY" },
+    ]);
+    expect(totals).toEqual([
+      { currency: "CNY", amount: 300000, count: 2 },
+      { currency: "USD", amount: 1250.5, count: 2 },
+    ]);
+    expect(valueTotals([{ value_amount: null }])).toEqual([]);
+  });
+
+  it("formats totals compactly, one per currency", () => {
+    expect(formatValueTotals([{ currency: "USD", amount: 121000, count: 3 }], "en")).toBe("$121K");
+    expect(formatValueTotals([{ currency: "CNY", amount: 300000, count: 1 }, { currency: "USD", amount: 1250, count: 2 }], "zh")).toBe("¥30万 · $1250");
+  });
 });
+

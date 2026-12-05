@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { IconClose, IconCalendar, IconClock, IconArrowRight, IconCheck, IconChevronRight, IconEdit, IconNote, IconProject, IconRepeat, IconUndo } from "@/components/icons";
 import { TaskTitle } from "@/components/TaskTitle";
 import { AssessmentMetaRows } from "@/components/TaskAssessment";
+import { TaskAllDetails } from "@/components/TaskAllDetails";
 import { useT, useLocaleString } from "@/i18n/useT";
 import { useModalA11y } from "@/hooks/useModalA11y";
 import { useAppStore } from "@/store/useAppStore";
@@ -767,6 +768,9 @@ export function TaskDetailModal({ task, onClose, history }: Props) {
             {ls(liveTask.next_step)}
           </div>
         )}
+
+        {/* Everything else, folded: every field of the task, grouped */}
+        <TaskAllDetails task={liveTask} quadrantLabel={qLabel} />
 
         </div>
 

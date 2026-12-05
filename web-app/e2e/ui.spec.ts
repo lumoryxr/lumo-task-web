@@ -2034,7 +2034,11 @@ test("TC95 – a task's value shows on its row and in its details, and groups so
   await page.goto("/#/projects/prj_v");
   const group = page.getByRole("region", { name: "Pipeline" });
   await expect(group.getByText("Enterprise deal")).toBeVisible({ timeout: 10_000 });
-  await expect(group.getByTestId("badge-value").filter({ hasText: "$120K" }).first()).toBeVisible();
+  // On a project list the value stands out at the row's right edge, and the
+  // group header totals it.
+  await expect(group.getByTestId("row-value").filter({ hasText: "$120K" })).toBeVisible();
+  await expect(group.getByTestId("group-value")).toHaveText(/\$120\.8K/);
+  await expect(page.getByTestId("overview-value")).toContainText("$120.8K");
 
   const order = () => group.getByText(/^(Small upsell|Enterprise deal|Internal tooling)$/).allTextContents();
   await group.getByRole("button", { name: "Sort tasks in Pipeline" }).click();
@@ -2044,4 +2048,7 @@ test("TC95 – a task's value shows on its row and in its details, and groups so
   await group.getByText("Enterprise deal").click();
   const detail = page.getByRole("dialog", { name: "Enterprise deal" });
   await expect(detail.getByTestId("meta-value")).toContainText("$120,000");
+  // Every field, one click away.
+  await detail.getByRole("button", { name: /All details/ }).click();
+  await expect(detail.getByRole("region", { name: "All details" })).toContainText("$120,000");
 });

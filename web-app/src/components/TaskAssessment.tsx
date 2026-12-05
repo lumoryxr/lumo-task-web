@@ -1,4 +1,4 @@
-import { IconAlert, IconTarget } from "@/components/icons";
+import { IconAlert, IconCoin, IconTarget } from "@/components/icons";
 import { useT } from "@/i18n/useT";
 import { useAppStore } from "@/store/useAppStore";
 import { formatValue, hasValue } from "@/lib/taskValue";
@@ -19,13 +19,22 @@ const tint = (color: string, pct: number) => `color-mix(in srgb, ${color} ${pct}
  * tint and an outline in the verdict's colour (green / amber / red). Nothing is
  * rendered when neither value is set.
  */
-export function AssessmentBadges({ task, className = "" }: { task: Assessed; className?: string }) {
+export function AssessmentBadges({
+  task,
+  className = "",
+  hideValue = false,
+}: {
+  task: Assessed;
+  className?: string;
+  /** The value is shown elsewhere (e.g. emphasised at the row's right edge). */
+  hideValue?: boolean;
+}) {
   const t = useT();
   const locale = useAppStore((s) => s.locale);
-  if (!hasAssessment(task) && !hasValue(task)) return null;
+  const value = !hideValue && typeof task.value_amount === "number" ? task.value_amount : null;
+  if (!hasAssessment(task) && value === null) return null;
   const rate = typeof task.success_rate === "number" ? task.success_rate : null;
   const risk = task.risk_level ?? null;
-  const value = typeof task.value_amount === "number" ? task.value_amount : null;
 
   return (
     <span className={`inline-flex items-center gap-1 flex-shrink-0 ${className}`}>
@@ -121,7 +130,7 @@ export function AssessmentMetaRows({ task }: { task: Assessed }) {
         </MetaLine>
       )}
       {value !== null && (
-        <MetaLine testId="meta-value" color={VALUE_COLOR} icon={<IconValue />} label={t("task.value")}>
+        <MetaLine testId="meta-value" color={VALUE_COLOR} icon={<IconCoin size={13} />} label={t("task.value")}>
           <span className="text-[12px] font-semibold tabular-nums" style={{ color: "var(--text-primary)" }}>
             {formatValue(value, task.value_currency ?? "USD", locale)}
           </span>
@@ -154,13 +163,3 @@ function MetaLine({
   );
 }
 
-/** A coin — the value (价值 / 空间) row's icon. */
-function IconValue() {
-  return (
-    <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M14.8 9.2c-.6-.8-1.6-1.2-2.8-1.2-1.7 0-3 .9-3 2.1 0 2.8 6 1.4 6 4.1 0 1.2-1.3 2.1-3 2.1-1.3 0-2.4-.5-3-1.3" />
-      <path d="M12 6.5v1.5M12 16v1.5" />
-    </svg>
-  );
-}
