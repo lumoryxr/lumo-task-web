@@ -21,6 +21,29 @@
 
 下文用 `<后端域名>` / `<前端域名>` 指代 Render 分配的实际地址（服务页面顶部可见）。
 
+## 先把所有键建好（只需做一次）
+
+Blueprint 创建时，`sync: false` 的键如果没填值，Render **不会**把它们建到服务上，
+所以事后在 Environment 页面看不到这些键。一次性补齐的方法：
+
+lumo-task-backend → **Environment → Edit → Add variable 右侧箭头 → Import from .env**，
+粘贴下面内容（把 `<后端域名>` 换成实际地址），然后选 **Save only**：
+
+```
+LUMO_GITHUB_CLIENT_ID=
+LUMO_GITHUB_CLIENT_SECRET=
+LUMO_GITHUB_CALLBACK_URL=https://<后端域名>/v1/auth/github/callback
+LUMO_EMAIL_PROVIDER=
+LUMO_EMAIL_FROM=
+LUMO_RESEND_API_KEY=
+LUMO_AI_KEY=
+LUMO_AI_CLOUD_GLOBAL_CAP=500
+LUMO_ADMIN_EMAILS=
+```
+
+空值等同于未设置（后端对这些变量都先 `trim()` 再判空），功能保持关闭，不会影响启动。
+之后只需逐项填值。
+
 ## 在 Render 上改变量的方法
 
 服务页 → **Environment** → **Edit** → 填值 → **Save, rebuild, and deploy**。
