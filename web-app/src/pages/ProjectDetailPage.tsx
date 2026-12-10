@@ -6,13 +6,13 @@ import { useTasksStore } from "@/store/useTasksStore";
 import { useAppStore } from "@/store/useAppStore";
 import { formatValueTotals, valueTotals } from "@/lib/taskValue";
 import { useAuthStore } from "@/store/useAuthStore";
-import type { ProjectColor, ProjectGoal, GoalConfidence } from "@/types/task";
+import type { CompletedEntry, ProjectColor, ProjectGoal, GoalConfidence } from "@/types/task";
 import { ProjectBoard } from "@/components/ProjectBoard";
 import { ProjectTaskGroups } from "@/components/ProjectTaskGroups";
 import { ProjectStagesEditor } from "@/components/ProjectStagesEditor";
 import { ProjectNotesModal } from "@/components/ProjectNotesModal";
 import { ProjectFormModal } from "@/components/ProjectFormModal";
-import { ProjectRecapCard } from "@/components/ProjectRecapCard";
+import { ProjectBriefCard } from "@/components/ProjectBriefCard";
 import { TaskHistoryButton } from "@/components/TaskHistory";
 import { ProgressRing } from "@/components/ProgressRing";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -20,9 +20,12 @@ import { useShellOutlet } from "@/components/shellOutletContext";
 import { AddExistingTaskModal } from "@/components/AddExistingTaskModal";
 import { EmptyState } from "@/components/EmptyState";
 import { ProjectDetailSkeleton } from "@/components/skeletons";
-import { computeProjectRecap } from "@/utils/projectRecap";
+import { computeProjectBrief } from "@/utils/projectBrief";
 import { isKpiGoal, goalPct, parseTarget, nextConfidence } from "@/utils/goalKpi";
 import { IconArrowLeft, IconCheck, IconEdit, IconClose, IconMore, IconNote, IconPlus, IconProject, IconShare, IconStages, IconTrash } from "@/components/icons";
+
+/** Stable empty history, so the store selector doesn't return a new [] each render. */
+const NO_HISTORY: CompletedEntry[] = [];
 
 // OKR check-in status → token color (green on track, amber at risk, red off track).
 const CONFIDENCE_COLOR: Record<GoalConfidence, string> = {
@@ -49,12 +52,13 @@ export function ProjectDetailPage() {
   const tasks = useTasksStore((s) => s.tasks);
   const doneCount = useProjectsStore((s) => (id ? s.doneCounts[id] ?? 0 : 0));
   const focusMinutes = useProjectsStore((s) => (id ? s.focusMinutes[id] ?? 0 : 0));
+  const completedHistory = useProjectsStore((s) => (id ? s.completedByProject[id] : undefined)) ?? NO_HISTORY;
   const loadProgress = useProjectsStore((s) => s.loadProgress);
   const loaded = useProjectsStore((s) => s.loaded);
   const userName = useAuthStore((s) => s.user.name);
   const [confirmKind, setConfirmKind] = useState<null | "archive" | "delete">(null);
   const [pendingGoalRemove, setPendingGoalRemove] = useState<number | null>(null);
-  const [recapOpen, setRecapOpen] = useState(false);
+  const [briefOpen, setBriefOpen] = useState(false);
   const [taskView, setTaskView] = useState<"list" | "board">("list");
   const [notesOpen, setNotesOpen] = useState(false);
   const [addExistingOpen, setAddExistingOpen] = useState(false);
@@ -252,9 +256,9 @@ export function ProjectDetailPage() {
           projectName={project.name}
           className="btn btn-secondary flex-shrink-0"
         />
-        <button type="button" onClick={() => setRecapOpen(true)} className="btn btn-secondary flex-shrink-0">
+        <button type="button" onClick={() => setBriefOpen(true)} className="btn btn-secondary flex-shrink-0">
           <IconShare size={13} />
-          {t("project.recap.button")}
+          {t("project.brief.button")}
         </button>
         <div className="flex-1" />
         <div className="relative" ref={moreWrapRef}>
@@ -315,7 +319,7 @@ export function ProjectDetailPage() {
           </div>
         </div>
         <OverviewStat label={t("project.tasks.title")} value={`${doneCount}/${totalTasks}`} />
-        <OverviewStat label={t("project.recap.goals")} value={`${goalsDone}/${goals.length}`} icon="🎯" />
+        <OverviewStat label={t("project.overview.goals")} value={`${goalsDone}/${goals.length}`} icon="🎯" />
         <OverviewStat label={t("project.overview.focus")} value={`${focusHours}h`} />
         <OverviewStat
           label={t("project.overview.status")}
@@ -455,12 +459,17 @@ export function ProjectDetailPage() {
         </div>
       </Section>
 
-      {recapOpen && (
-        <ProjectRecapCard
+      {briefOpen && (
+        <ProjectBriefCard
           project={project}
-          recap={computeProjectRecap(project, doneCount, projectTasks.length, focusMinutes)}
+          brief={computeProjectBrief({
+            project,
+            tasks: tasks.filter((tk) => tk.project_id === pid),
+            completed: completedHistory,
+            today: new Date(),
+          })}
           userName={userName}
-          onClose={() => setRecapOpen(false)}
+          onClose={() => setBriefOpen(false)}
         />
       )}
 

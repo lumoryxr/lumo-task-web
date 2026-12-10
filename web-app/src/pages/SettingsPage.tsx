@@ -15,6 +15,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Spinner } from "@/components/Spinner";
 import { PET_SPECIES_LIST, PetSvg } from "@/components/PetSvg";
 import { FeedbackPanel } from "@/components/FeedbackPanel";
+import { VersionInfo } from "@/components/settings/VersionInfo";
+import { getBuildInfo } from "@/lib/buildInfo";
 import type { SyncStatusResponse } from "@lumo/contracts";
 
 const ACCENT_SWATCHES: Array<{ id: Accent; hex: string; labelKey: string }> = [
@@ -181,6 +183,7 @@ const GITHUB_ISSUES_URL = "https://github.com/lumoryxr/lumo-task-web/issues/new"
 function AboutPanel({ t }: { t: (k: string) => string }) {
   return (
     <Panel title={t("settings.about")}>
+      <VersionInfo info={getBuildInfo()} />
       <Row label={t("settings.about.reportBug")} helper={t("settings.about.reportBug.helper")}>
         <a
           href={GITHUB_ISSUES_URL}

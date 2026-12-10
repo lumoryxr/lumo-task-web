@@ -55,7 +55,7 @@ export type ShareSurface =
   | "share-wrapped"
   | "share-streak"
   | "share-pet"
-  | "share-recap";
+  | "share-brief";
 
 export function shareLink(surface: ShareSurface): string {
   return `${SITE_URL}/?ref=${surface}`;

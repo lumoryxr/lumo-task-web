@@ -7,7 +7,7 @@
  */
 import { create } from "zustand";
 import { api, projectApi, type ProjectCreateInput, type ProjectUpdateInput } from "@/api/client";
-import type { Project } from "@/types/task";
+import type { CompletedEntry, Project } from "@/types/task";
 import { toast } from "@/store/useToastStore";
 import { t } from "@/i18n/useT";
 import { clientId } from "@/lib/id";
@@ -18,8 +18,10 @@ interface ProjectsState {
   loaded: boolean;
   /** Completed-task count per project_id (#223), for the real done/total ring. */
   doneCounts: Record<string, number>;
-  /** Completed focus minutes per project_id (#211 V2 ⭐5), for project recaps. */
+  /** Completed focus minutes per project_id (#211 V2 ⭐5). */
   focusMinutes: Record<string, number>;
+  /** Each project's completion history (newest first), for its weekly brief. */
+  completedByProject: Record<string, CompletedEntry[]>;
   byId: (id: string | null | undefined) => Project | undefined;
   load: () => Promise<void>;
   /** Fetch all completed entries once and aggregate per-project done + focus. */
@@ -35,6 +37,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
   loaded: false,
   doneCounts: {},
   focusMinutes: {},
+  completedByProject: {},
 
   byId: (id) => (id ? get().projects.find((p) => p.id === id) : undefined),
 
@@ -56,20 +59,22 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       const entries = await api.listAllCompleted();
       const counts: Record<string, number> = {};
       const minutes: Record<string, number> = {};
+      const byProject: Record<string, CompletedEntry[]> = {};
       for (const e of entries) {
         if (e.projectId) {
           counts[e.projectId] = (counts[e.projectId] ?? 0) + 1;
           minutes[e.projectId] = (minutes[e.projectId] ?? 0) + (e.duration ?? 0);
+          (byProject[e.projectId] ??= []).push(e);
         }
       }
-      set({ doneCounts: counts, focusMinutes: minutes });
+      set({ doneCounts: counts, focusMinutes: minutes, completedByProject: byProject });
     } catch {
       // Progress ring is best-effort; on failure cards fall back to 0 done.
     }
   },
 
   clear() {
-    set({ projects: [], loaded: false, doneCounts: {}, focusMinutes: {} });
+    set({ projects: [], loaded: false, doneCounts: {}, focusMinutes: {}, completedByProject: {} });
   },
 
   async create(input) {

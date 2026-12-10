@@ -2,7 +2,7 @@ import { useRef, useState, useEffect } from "react";
 import { useT } from "@/i18n/useT";
 import { useAppStore } from "@/store/useAppStore";
 import { toast } from "@/store/useToastStore";
-import { isShareCancellation } from "@/utils/share";
+import { isShareCancellation, renderToCanvas } from "@/utils/share";
 import { useAIStore } from "@/store/useAIStore";
 import { useDogStore } from "@/store/useDogStore";
 import { DogSvg } from "@/components/DogSvg";
@@ -105,13 +105,7 @@ Data: ${stats.tasksCompleted} tasks, ${focusHours}h focus, Q1 urgent+important $
     if (!cardRef.current || busy) return;
     setBusy(true);
     try {
-      const { default: html2canvas } = await import("html2canvas");
-      const canvas = await html2canvas(cardRef.current, {
-        useCORS: true,
-        scale: 2,
-        backgroundColor: null,
-        logging: false,
-      });
+      const canvas = await renderToCanvas(cardRef.current);
       const blob = await new Promise<Blob>((res, rej) =>
         canvas.toBlob((b) => (b ? res(b) : rej(new Error("export failed"))), "image/png")
       );

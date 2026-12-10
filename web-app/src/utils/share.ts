@@ -12,6 +12,37 @@ export function isShareCancellation(e: unknown): boolean {
 }
 
 /**
+ * html2canvas 1.4 finds each font's baseline by appending a hidden `<div>` to
+ * the live page's <body>, holding a sample `<span>` and a 1×1 `<img>` aligned
+ * to the baseline. Tailwind's preflight makes every `<img>` a block, which
+ * breaks that measurement, so all captured text is drawn a few pixels too low:
+ * clipped in any `overflow: hidden` box, and sitting on the bottom border of
+ * every pill. While a capture runs, put that one sample image back inline. The
+ * selector matches only html2canvas's hidden measuring box, nothing the user
+ * sees. Returns the cleanup.
+ */
+export function fixTextBaseline(doc: Document = document): () => void {
+  const style = doc.createElement("style");
+  style.textContent = 'body > div[style*="visibility: hidden"] > img { display: inline !important; }';
+  doc.head.appendChild(style);
+  return () => style.remove();
+}
+
+/**
+ * Render a share card to a canvas at 2× (crisp on phones), with the text
+ * baseline fix in place for exactly the duration of the render.
+ */
+export async function renderToCanvas(el: HTMLElement): Promise<HTMLCanvasElement> {
+  const { default: html2canvas } = await import("html2canvas");
+  const restore = fixTextBaseline();
+  try {
+    return await html2canvas(el, { useCORS: true, scale: 2, backgroundColor: null, logging: false });
+  } finally {
+    restore();
+  }
+}
+
+/**
  * Capture a DOM node to a PNG and share it: the Web Share API where the browser
  * supports sharing files, otherwise a plain download. Resolves with which path
  * was taken. Rejects on real failures (html2canvas/toBlob) and propagates the
@@ -23,13 +54,7 @@ export async function captureAndShare(
   filename: string,
   title: string,
 ): Promise<"shared" | "downloaded"> {
-  const { default: html2canvas } = await import("html2canvas");
-  const canvas = await html2canvas(el, {
-    useCORS: true,
-    scale: 2,
-    backgroundColor: null,
-    logging: false,
-  });
+  const canvas = await renderToCanvas(el);
   const blob = await new Promise<Blob>((res, rej) =>
     canvas.toBlob(
       (b) => (b ? res(b) : rej(new Error("Canvas export failed"))),

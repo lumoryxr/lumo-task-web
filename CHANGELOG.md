@@ -8,6 +8,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- feat(settings): **see which version you are running.** Settings → About & Support now shows:
+  - **Version**: the release tag you published, e.g. `v3.1.5`, with a link to its release notes. A build made after a release shows `v3.1.5 +2` (2 commits after v3.1.5, not a release build). A build with no tag shows "Development build".
+  - **Commit**: the short SHA, linked to the commit on GitHub (the full SHA shows on hover).
+  - **Built**: when the bundle was built.
+  - **Copy**: copies "Lumo Task v3.1.5 · commit 74c33e7 · built …" for bug reports.
+  - Resolved once at build time (`web-app/build-info.ts`, called from `vite.config.ts`) and baked into the bundle as `__BUILD_INFO__`.
+  - Desktop releases pass the released version in (`LUMO_APP_VERSION` in `release-desktop.yml`), because the frontend is built before `package.json` is stamped.
+  - The VPS image passes the commit and `git describe --long` as build args, because Docker has no `.git`.
+  - Render uses `RENDER_GIT_COMMIT`.
+- feat(projects): **weekly project brief (项目周报) as a shareable image.** "Weekly brief" on a project page, replacing "Recap", opens a one-page brief and exports it as a PNG (2×, or the system share sheet where supported). Built for leadership readers, it leads with:
+  - **Health**: on track / needs attention / off track.
+    - Off track: a goal is off track, an overdue task is high risk, or 3+ tasks are overdue.
+    - Needs attention: a goal is at risk, or any task is flagged.
+  - **A one-line summary**, e.g. "2 tasks closed this week, 38% complete overall, 1 item needs attention."
+  - **Four numbers** (overall progress, done this week, open, need attention), a progress bar, and the open value.
+  - **Goals** with progress and check-in colour, and **where the work is** (open tasks per stage).
+  - **Latest progress**: this week's progress notes across the project's tasks.
+  - **Risks & blockers**: overdue, high-risk or <50%-success tasks, with the reasons and the owner.
+  - **Completed this week**, and **next 7 days**.
+  - Lists are capped with "+N more"; empty sections say so or are left out.
+  - The numbers come from `computeProjectBrief` (`src/utils/projectBrief.ts`). `loadProgress` now keeps each project's completion history (`completedByProject`); no new API.
+- fix(share): exported share images no longer draw text a few pixels low.
+  - Cause: html2canvas 1.4 measures font baselines with a sample `<img>` in the live page, and Tailwind's preflight makes images blocks. Titles in `overflow: hidden` boxes were clipped, and pill labels sat on their borders.
+  - `renderToCanvas` (`src/utils/share.ts`) restores that one hidden sample image while a capture runs.
+  - It is used by every share card: weekly stats, Wrapped, streak, pet level-up and the project brief.
+- fix(deps): **react-router-dom 6.30 → 7.18.7** for a high-severity react-router advisory (open redirect via backslash / tab, ReDoS in `matchPath`; GHSA-wrjc-x8rr-h8h6, GHSA-7m2v-44vx-v55w, GHSA-x8j4-g9rr-8j87) that has no v6 fix and failed the `npm audit` gate on `main`. The app's router usage (hooks, `HashRouter`, `Routes`, `NavLink`, `Navigate`) is unchanged in v7. The lockfile also picks up patched `@tiptap/core` 2.27.3 and `fflate` 0.8.4 (moderate advisories).
+- fix(deps): backend `ws` 8.21.0 → 8.23.2 (transitive via `@libsql/client`), for a high-severity memory-exhaustion DoS advisory (GHSA-37g9-w4hg-h9qr) that failed the backend `npm audit` gate. Lockfile only.
+- fix(build): `tsconfig.node.json` now emits into `node_modules/.tmp`, so `tsc -b` no longer writes `.js` files next to the sources it type-checks.
 - feat(projects): **a project's task values stand out.**
   - On a project's task list, a task with a value shows it as a prominent amount at the row's right edge ("$120K", full amount on hover), instead of a small pill.
   - On phones the amount moves to the pill line under the title, so the title keeps its room.

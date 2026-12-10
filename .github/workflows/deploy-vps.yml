@@ -76,6 +76,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.inputs.ref || github.sha }}
+          # Full history + tags so the build can name the nearest release tag.
+          fetch-depth: 0
+
+      - name: Resolve build version
+        id: version
+        run: |
+          # The image builds without .git, so resolve the commit and the
+          # nearest release tag here and pass them in (Settings → About).
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "describe=$(git describe --tags --long --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
 
       - name: Resolve image tags
         id: meta
@@ -103,6 +113,8 @@ jobs:
           file: deploy/vps/Dockerfile
           build-args: |
             VITE_API_BASE=/v1
+            LUMO_GIT_SHA=${{ steps.version.outputs.sha }}
+            LUMO_GIT_DESCRIBE=${{ steps.version.outputs.describe }}
           push: true
           tags: |
             ${{ steps.meta.outputs.image_lc }}:latest

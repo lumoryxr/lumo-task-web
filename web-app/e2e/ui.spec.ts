@@ -993,6 +993,132 @@ test("TC53 – Settings: Pet tab shows pet management controls", async ({ page }
   }
 });
 
+test("TC96 – Settings: About shows the app version, the commit it was built from, and when", async ({ page }) => {
+  await skipOnboardingAndSignIn(page);
+  await mockAPI(page);
+  // The About tab also lists the caller's feedback; the catch-all mock has no list.
+  await page.route("**/v1/feedback", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feedback: [], isAdmin: false }) }),
+  );
+  await page.goto("/#/settings");
+  await page.getByRole("button", { name: /^about/i }).first().click();
+  // The dev server bakes in the nearest vX.Y.Z tag (or "Development build"
+  // without one) and the commit, so this reads like the real thing.
+  await expect(page.getByTestId("app-version")).toHaveText(/^(v\d+\.\d+\.\d+( \+\d+)?|Development build)$/, { timeout: 8_000 });
+  await expect(page.getByRole("link", { name: /^[0-9a-f]{7}$/ })).toHaveAttribute("href", /github\.com\/lumoryxr\/lumo-task-web\/commit\/[0-9a-f]{40}$/);
+  await expect(page.getByTestId("app-build-time")).not.toHaveText("");
+  await expect(page.getByRole("button", { name: /copy version info/i })).toBeVisible();
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TC97  Project weekly brief (项目周报) — exported as an image
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** A local calendar day `offset` days from today, YYYY-MM-DD (browser and runner share a TZ). */
+function dayFromToday(offset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** A launch project mid-flight: stages, goals, notes this week, risks, closed work. */
+async function mockBriefProject(page: Page) {
+  await mockAPIWithData(page);
+  const today = dayFromToday(0);
+  const monday = (() => { const d = new Date(); return dayFromToday(-((d.getDay() + 6) % 7)); })();
+  const base = {
+    ...MOCK_TASKS[0], desc: null, week_focus: false, due: null, next_step: null, reason: null, ai_suggest: null,
+    not_now: [], recurrence: "none", subtasks: [], tags: [], scheduled_start: null, progress: 0, progress_log: [],
+    stage_id: null, project_id: "prj_b", section_id: null, completed: false, today: false,
+    success_rate: null, risk_level: null, value_amount: null, value_currency: null, assignee_ids: [],
+    created_at: "2026-11-01T00:00:00.000Z", updated_at: "2026-11-01T00:00:00.000Z",
+  };
+  const note = (id: string, date: string, text: string) => ({ id, date, text, created_at: `${date}T09:00:00.000Z` });
+  const tasks = [
+    { ...base, id: "b1", title: { en: "Payments integration", zh: "支付接入" }, stage_id: "st_build", assignee_ids: ["per_mia"],
+      progress: 70, success_rate: 85, value_amount: 250000, value_currency: "USD",
+      progress_log: [note("n1", today, "Sandbox checkout passes end to end; live keys requested from the bank.")] },
+    { ...base, id: "b2", title: { en: "Data migration", zh: "数据迁移" }, stage_id: "st_build", assignee_ids: ["per_leo"],
+      due: dayFromToday(-3), risk_level: "high", success_rate: 45,
+      progress_log: [note("n2", monday, "Blocked on the legacy export; vendor fix promised for Friday.")] },
+    { ...base, id: "b3", title: { en: "Beta onboarding flow", zh: "Beta 引导流程" }, stage_id: "st_test", assignee_ids: ["per_mia"],
+      due: dayFromToday(2), success_rate: 80, value_amount: 40000, value_currency: "USD",
+      progress_log: [note("n3", today, "Usability round 2 done: completion up from 61% to 84%.")] },
+    { ...base, id: "b4", title: { en: "Pricing page", zh: "定价页" }, stage_id: "st_plan", due: dayFromToday(5) },
+    { ...base, id: "b5", title: { en: "Security review", zh: "安全评审" }, stage_id: "st_test", risk_level: "medium", success_rate: 70 },
+  ];
+  const project = {
+    id: "prj_b", name: "Atlas launch", category: "Product", color: "green", emoji: "🚀", content: null,
+    goals: [
+      { text: "1,000 beta sign-ups", done: false, target: 1000, current: 620, confidence: "on_track" },
+      { text: "Ship v1 by Dec 31", done: false, confidence: "at_risk" },
+    ],
+    status: "active", pinned: false, sections: [],
+    stages: [{ id: "st_plan", name: "Plan" }, { id: "st_build", name: "Build" }, { id: "st_test", name: "Test" }, { id: "st_ship", name: "Ship" }],
+    createdAt: "2026-06-30T00:00:00.000Z", updatedAt: "2026-06-30T00:00:00.000Z",
+  };
+  const closed = (id: string, en: string, zh: string, day: string) => ({
+    id, task_id: id, title: { en, zh }, duration: 30, completedAt: `${day}T15:00:00.000Z`, project_id: "prj_b",
+  });
+  const completed = [
+    closed("c1", "Design system tokens", "设计系统 Token", today),
+    closed("c2", "API rate limiting", "API 限流", monday),
+    closed("c3", "Kick-off workshop", "启动会", dayFromToday(-20)),
+  ];
+  const people = [
+    { id: "per_mia", name: "Mia Chen", initials: "MC", color: "cyan" },
+    { id: "per_leo", name: "Leo Park", initials: "LP", color: "amber" },
+  ];
+  await page.route("**/v1/**", (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    if (req.method() !== "GET") return route.fallback();
+    if (url.pathname.endsWith("/v1/tasks")) return json({ items: tasks, nextCursor: null });
+    if (url.pathname.endsWith("/v1/projects")) return json({ items: [project], nextCursor: null });
+    if (url.pathname.endsWith("/v1/projects/prj_b")) return json(project);
+    if (url.pathname.endsWith("/v1/people")) return json({ items: people, nextCursor: null });
+    if (url.pathname.endsWith("/v1/completed")) return json(url.searchParams.has("date") ? [] : { items: completed, nextCursor: null });
+    return route.fallback();
+  });
+}
+
+test("TC97 – a project exports this week's brief as an image: health, numbers, progress, risks", async ({ page }) => {
+  await skipOnboardingAndSignIn(page);
+  await mockBriefProject(page);
+  await page.goto("/#/projects/prj_b");
+  await page.getByRole("button", { name: "Weekly brief" }).click({ timeout: 10_000 });
+
+  const poster = page.getByTestId("project-brief-poster");
+  await expect(poster.getByText("Atlas launch")).toBeVisible();
+  // An overdue high-risk task puts the project off track, and the summary says why.
+  await expect(poster.getByText("Off track")).toBeVisible();
+  await expect(poster.getByText("2 tasks closed this week, 38% complete overall, 1 item needs attention.")).toBeVisible();
+  await expect(poster.getByRole("region", { name: "Latest progress" })).toContainText("Sandbox checkout passes end to end");
+  const risks = poster.getByRole("region", { name: "Risks & blockers" });
+  await expect(risks).toContainText("Data migration");
+  await expect(risks).toContainText("3d overdue");
+  await expect(risks).toContainText("Leo Park");
+  await expect(poster.getByRole("region", { name: "Completed this week" })).toContainText("Design system tokens");
+  await expect(poster.getByRole("region", { name: "Completed this week" })).not.toContainText("Kick-off workshop");
+
+  // Export downloads a PNG of the poster alone, at 2× for sharp text.
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export image" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^atlas-launch-brief-\d{4}-\d{2}-\d{2}\.png$/);
+  const png = await (await import("node:fs/promises")).readFile(await download.path());
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  const box = (await poster.boundingBox())!;
+  expect(png.readUInt32BE(16)).toBe(Math.round(box.width * 2));
+  expect(png.readUInt32BE(20)).toBe(Math.round(box.height * 2));
+  await expect(page.getByText("Brief saved as an image")).toBeVisible();
+
+  await page.getByRole("button", { name: "Close" }).first().click();
+  await expect(poster).toHaveCount(0);
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // TC54–TC57  Habits page
 // ─────────────────────────────────────────────────────────────────────────────
