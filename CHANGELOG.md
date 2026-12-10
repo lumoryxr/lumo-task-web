@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cause: html2canvas 1.4 measures font baselines with a sample `<img>` in the live page, and Tailwind's preflight makes images blocks. Titles in `overflow: hidden` boxes were clipped, and pill labels sat on their borders.
   - `renderToCanvas` (`src/utils/share.ts`) restores that one hidden sample image while a capture runs.
   - It is used by every share card: weekly stats, Wrapped, streak, pet level-up and the project brief.
+- fix(deps): **react-router-dom 6.30 → 7.18.7** for a high-severity react-router advisory (open redirect via backslash / tab, ReDoS in `matchPath`; GHSA-wrjc-x8rr-h8h6, GHSA-7m2v-44vx-v55w, GHSA-x8j4-g9rr-8j87) that has no v6 fix and failed the `npm audit` gate on `main`. The app's router usage (hooks, `HashRouter`, `Routes`, `NavLink`, `Navigate`) is unchanged in v7. The lockfile also picks up patched `@tiptap/core` 2.27.3 and `fflate` 0.8.4 (moderate advisories).
 - fix(build): `tsconfig.node.json` now emits into `node_modules/.tmp`, so `tsc -b` no longer writes `.js` files next to the sources it type-checks.
 - feat(projects): **a project's task values stand out.**
   - On a project's task list, a task with a value shows it as a prominent amount at the row's right edge ("$120K", full amount on hover), instead of a small pill.
