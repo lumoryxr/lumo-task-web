@@ -2242,3 +2242,28 @@ test("TC95 – a task's value shows on its row and in its details, and groups so
   await detail.getByRole("button", { name: /All details/ }).click();
   await expect(detail.getByRole("region", { name: "All details" })).toContainText("$120,000");
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TC98  Support lives in one place: Settings → About & Support
+// ─────────────────────────────────────────────────────────────────────────────
+
+test("TC98 – Supporting Lumo is in Settings → About & Support, not on the Account page", async ({ page }) => {
+  await skipOnboardingAndSignIn(page);
+  await mockAPI(page);
+  // The About tab also lists the user's own feedback (registered last, so it wins over mockAPI's catch-all).
+  await page.route("**/v1/feedback", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feedback: [], isAdmin: false }) }));
+  await page.goto("/#/settings");
+  await page.getByRole("button", { name: "About & Support" }).click();
+  const about = page.getByRole("region", { name: "About & Support" });
+  await expect(about.getByText("Report a bug or send feedback")).toBeVisible();
+  await expect(about.getByText("Support Lumo")).toBeVisible();
+  const donate = about.getByRole("link", { name: /Support on GitHub/ });
+  await expect(donate).toHaveAttribute("href", /github\.com/);
+  await expect(donate).toHaveAttribute("target", "_blank");
+
+  await page.goto("/#/account");
+  await expect(page.getByRole("region", { name: "Security" })).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByRole("region", { name: "Support" })).toHaveCount(0);
+  await expect(page.getByText("Support Lumo")).toHaveCount(0);
+});

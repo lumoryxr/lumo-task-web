@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- refactor(settings): **supporting Lumo lives in one place.** The Account page no longer has its own "Support" section; the "Support Lumo" donation link now sits in Settings → About & Support, next to "Report a bug or send feedback". Same link, same wording, opened safely in a new tab.
+
 ### Added
 - feat(projects): **the weekly brief is wider and exports in high resolution.** The page is 1080 px wide (was 794) and is exported at 3× (3240 px wide), so text stays sharp when zoomed or printed. Type and spacing are re-scaled to the wider page: body text 16 px, section titles 22 px, project name 40 px, KPI values 34 px, with roomier cards and charts. Very long briefs lower the export scale just enough to stay within browser canvas limits, and if a browser still can't export the image (iOS Safari's smaller limit) it is rendered again at a size every browser can draw. The share footer has a larger variant for wide posters.
 - feat(projects): **the weekly brief shows where each open task stands, and has a cleaner layout.** In "Current tasks", each task's right-hand column now holds two values: its place in the flow (stage name and step on the stage track, e.g. "Build · 2/4", or "No stage") and its progress percentage with a bar. The brief is restyled and stays flat: a masthead with the project tile, health pill, overall % and the summary in a callout; lettered section badges with hairlines; KPI cards with a colour accent; a daily chart with a baseline and today in bold; status counts with their share; risk rows with a red edge; goals and stages side by side in cards; task groups as cards with a count; this week's closed tasks as a two-column grid with their subtasks; and people with their avatars and done/in-progress bars.

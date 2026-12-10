@@ -96,11 +96,18 @@ describe("AccountPage — layout matches the other settings pages", () => {
 
   it("groups its settings in the same titled sections and responsive rows as Settings", () => {
     const { container } = render(<AccountPage />);
-    for (const name of ["account.usage", "account.support", "account.security", "account.data", "account.danger"]) {
+    for (const name of ["account.usage", "account.security", "account.data", "account.danger"]) {
       expect(screen.getByRole("region", { name })).toBeInTheDocument();
       expect(screen.getByRole("heading", { level: 2, name })).toBeInTheDocument();
     }
     expect(container.querySelectorAll(".settings-row").length).toBeGreaterThan(0);
+  });
+
+  it("has no Support section of its own — supporting Lumo lives in Settings → About & Support", () => {
+    render(<AccountPage />);
+    expect(screen.queryByRole("region", { name: "account.support" })).not.toBeInTheDocument();
+    expect(screen.queryByText("account.support.row")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /support/i })).not.toBeInTheDocument();
   });
 });
 
@@ -116,15 +123,8 @@ describe("AccountPage — data & danger zone", () => {
     expect(mockRefreshUser).toHaveBeenCalled();
   });
 
-  it("shows a secure GitHub support/donate link and no purchasable-tier stub", () => {
+  it("shows no purchasable-tier stub", () => {
     render(<AccountPage />);
-    const link = screen.getByRole("link", { name: /account\.support\.cta/ });
-    // Points at GitHub, opens in a new tab, and is hardened against reverse-tabnabbing.
-    expect(link).toHaveAttribute("href", "https://github.com/lumoryxr/lumo-task-web");
-    expect(link).toHaveAttribute("target", "_blank");
-    expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
-    expect(link).toHaveAttribute("rel", expect.stringContaining("noreferrer"));
-    // The old "Coming soon" upgrade stub is gone.
     expect(screen.queryByText(/Coming soon/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Upgrade for unlimited/i)).not.toBeInTheDocument();
   });
