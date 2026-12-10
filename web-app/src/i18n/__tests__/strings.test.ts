@@ -41,6 +41,9 @@ const DYNAMIC_KEY_FAMILIES: Record<string, string[]> = {
   "project.view.": ["list", "board"],
   // GoalConfidence union (types/task.ts) — OKR check-in pill in ProjectDetailPage
   "project.goal.confidence.": ["on_track", "at_risk", "off_track"],
+  // BriefHealth / BriefReason (utils/projectBrief.ts) — ProjectBriefCard
+  "project.brief.health.": ["on_track", "at_risk", "off_track"],
+  "project.brief.reason.": ["overdue", "high_risk", "low_success"],
   // Data export workbook sheets (lib/xlsx.ts exportBundleToSheets)
   "account.export.sheet.": ["profile", "settings", "tasks", "completed", "projects", "people", "habits", "habitLogs", "countdowns", "empty"],
   // Stats range picker (StatsPage RANGES) — 7 | 30 | 90 days

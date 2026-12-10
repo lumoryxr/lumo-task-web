@@ -21,6 +21,7 @@ const project = {
 
 // Mutable so individual tests can exercise the cold-load / not-found branches.
 let projectsState: Array<typeof project> = [project];
+let completedState: Record<string, unknown[]> = {};
 let loadedState = true;
 
 vi.mock("@/store/useProjectsStore", () => ({
@@ -32,6 +33,7 @@ vi.mock("@/store/useProjectsStore", () => ({
       remove: mockRemove,
       doneCounts: { p1: 2 },
       focusMinutes: { p1: 90 },
+      completedByProject: completedState,
       loadProgress: vi.fn(),
     }),
 }));
@@ -68,7 +70,13 @@ vi.mock("@/components/ProjectContentEditor", () => ({
 }));
 vi.mock("@/components/TaskRow", () => ({ TaskRow: () => null }));
 vi.mock("@/components/ProjectBoard", () => ({ ProjectBoard: () => null }));
-vi.mock("@/components/ProjectRecapCard", () => ({ ProjectRecapCard: () => null }));
+const briefProps = vi.fn();
+vi.mock("@/components/ProjectBriefCard", () => ({
+  ProjectBriefCard: (p: { brief: unknown; onClose: () => void }) => {
+    briefProps(p);
+    return <div role="dialog" aria-label="brief"><button type="button" onClick={p.onClose}>close-brief</button></div>;
+  },
+}));
 vi.mock("@/components/TaskHistory", () => ({
   TaskHistoryButton: ({ projectId, projectName }: { projectId?: string; projectName?: string }) => (
     <button type="button" data-project-id={projectId} data-project-name={projectName}>history.open</button>
@@ -87,6 +95,25 @@ describe("ProjectDetailPage polish", () => {
     projectsState = [project];
     loadedState = true;
     tasksState = [];
+    completedState = {};
+  });
+
+  it("the Weekly brief button opens this week's brief, built from the project's tasks and history", () => {
+    const now = new Date();
+    tasksState = [
+      { id: "a", title: { en: "a" }, quadrant: "Q2", today: false, week_focus: false, due: null, duration: 0, pomos_done: 0, pomos_total: 0, project_id: project.id },
+      { id: "x", title: { en: "x" }, quadrant: "Q2", today: false, week_focus: false, due: null, duration: 0, pomos_done: 0, pomos_total: 0, project_id: "other" },
+    ];
+    completedState = { p1: [{ id: "c1", title: { en: "c1" }, duration: 0, completedAt: now.toISOString(), projectId: "p1" }] };
+    renderPage();
+    expect(screen.queryByRole("dialog", { name: "brief" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /project\.brief\.button/ }));
+    expect(screen.getByRole("dialog", { name: "brief" })).toBeInTheDocument();
+    const { brief } = briefProps.mock.calls.at(-1)?.[0] as { brief: { openCount: number; doneTotal: number; doneThisWeek: unknown[] } };
+    expect(brief).toMatchObject({ openCount: 1, doneTotal: 1 });
+    expect(brief.doneThisWeek).toHaveLength(1);
+    fireEvent.click(screen.getByText("close-brief"));
+    expect(screen.queryByRole("dialog", { name: "brief" })).toBeNull();
   });
 
   it("the overview shows the total value of the project's open tasks, per currency", () => {

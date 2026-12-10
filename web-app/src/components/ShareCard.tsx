@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ShareBrandFooter } from "@/components/ShareBrandFooter";
 import { useT } from "@/i18n/useT";
 import { toast } from "@/store/useToastStore";
-import { isShareCancellation } from "@/utils/share";
+import { isShareCancellation, renderToCanvas } from "@/utils/share";
 
 const DAY_KEYS = [
   "stats.day.sun", "stats.day.mon", "stats.day.tue", "stats.day.wed",
@@ -57,13 +57,7 @@ export function ShareCard({
     if (!cardRef.current || busy) return;
     setBusy(true);
     try {
-      const { default: html2canvas } = await import("html2canvas");
-      const canvas = await html2canvas(cardRef.current, {
-        useCORS: true,
-        scale: 2,
-        backgroundColor: null,
-        logging: false,
-      });
+      const canvas = await renderToCanvas(cardRef.current);
       const blob = await new Promise<Blob>((res, rej) =>
         canvas.toBlob(
           (b) => (b ? res(b) : rej(new Error("Canvas export failed"))),

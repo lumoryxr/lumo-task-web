@@ -88,6 +88,14 @@ describe("useProjectsStore", () => {
     expect(useProjectsStore.getState().focusMinutes).toEqual({ a: 75, b: 10 });
   });
 
+  it("loadProgress keeps each project's completed entries, for the weekly brief", async () => {
+    const c1 = { id: "c1", projectId: "a", duration: 25, completedAt: "2026-12-08T10:00:00Z" };
+    const c2 = { id: "c2", projectId: "b", duration: 5 };
+    listAllCompleted.mockResolvedValueOnce([c1, c2, { id: "c3", projectId: null, duration: 1 }]);
+    await useProjectsStore.getState().loadProgress();
+    expect(useProjectsStore.getState().completedByProject).toEqual({ a: [c1], b: [c2] });
+  });
+
   it("loadProgress swallows errors and leaves doneCounts untouched (best-effort)", async () => {
     useProjectsStore.setState({ doneCounts: { a: 5 } });
     listAllCompleted.mockRejectedValueOnce(new Error("net"));
@@ -96,9 +104,10 @@ describe("useProjectsStore", () => {
   });
 
   it("clear resets doneCounts", () => {
-    useProjectsStore.setState({ projects: [mk("a")], doneCounts: { a: 3 } });
+    useProjectsStore.setState({ projects: [mk("a")], doneCounts: { a: 3 }, completedByProject: { a: [] } });
     useProjectsStore.getState().clear();
     expect(useProjectsStore.getState().doneCounts).toEqual({});
+    expect(useProjectsStore.getState().completedByProject).toEqual({});
   });
 
   it("update keeps state and toasts on API failure (no throw)", async () => {

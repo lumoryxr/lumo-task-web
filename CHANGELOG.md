@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Desktop releases pass the released version in (`LUMO_APP_VERSION` in `release-desktop.yml`), because the frontend is built before `package.json` is stamped.
   - The VPS image passes the commit and `git describe --long` as build args, because Docker has no `.git`.
   - Render uses `RENDER_GIT_COMMIT`.
+- feat(projects): **weekly project brief (项目周报) as a shareable image.** "Weekly brief" on a project page, replacing "Recap", opens a one-page brief and exports it as a PNG (2×, or the system share sheet where supported). Built for leadership readers, it leads with:
+  - **Health**: on track / needs attention / off track.
+    - Off track: a goal is off track, an overdue task is high risk, or 3+ tasks are overdue.
+    - Needs attention: a goal is at risk, or any task is flagged.
+  - **A one-line summary**, e.g. "2 tasks closed this week, 38% complete overall, 1 item needs attention."
+  - **Four numbers** (overall progress, done this week, open, need attention), a progress bar, and the open value.
+  - **Goals** with progress and check-in colour, and **where the work is** (open tasks per stage).
+  - **Latest progress**: this week's progress notes across the project's tasks.
+  - **Risks & blockers**: overdue, high-risk or <50%-success tasks, with the reasons and the owner.
+  - **Completed this week**, and **next 7 days**.
+  - Lists are capped with "+N more"; empty sections say so or are left out.
+  - The numbers come from `computeProjectBrief` (`src/utils/projectBrief.ts`). `loadProgress` now keeps each project's completion history (`completedByProject`); no new API.
+- fix(share): exported share images no longer draw text a few pixels low.
+  - Cause: html2canvas 1.4 measures font baselines with a sample `<img>` in the live page, and Tailwind's preflight makes images blocks. Titles in `overflow: hidden` boxes were clipped, and pill labels sat on their borders.
+  - `renderToCanvas` (`src/utils/share.ts`) restores that one hidden sample image while a capture runs.
+  - It is used by every share card: weekly stats, Wrapped, streak, pet level-up and the project brief.
 - fix(build): `tsconfig.node.json` now emits into `node_modules/.tmp`, so `tsc -b` no longer writes `.js` files next to the sources it type-checks.
 - feat(projects): **a project's task values stand out.**
   - On a project's task list, a task with a value shows it as a prominent amount at the row's right edge ("$120K", full amount on hover), instead of a small pill.
