@@ -83,9 +83,9 @@ describe("ProjectBriefCard", () => {
     expect(within(poster).getByText("2 tasks closed this week, 62% complete overall, 1 item needs attention.")).toBeInTheDocument();
   });
 
-  it("is A4 wide and flat: no gradients or drop shadows in the image", () => {
+  it("is 1080 px wide (exported at 3× for a sharp image) and flat: no gradients or drop shadows in the image", () => {
     const { poster } = renderCard(brief());
-    expect(poster.style.width).toBe("794px");
+    expect(poster.style.width).toBe("1080px");
     expect(poster.outerHTML).not.toMatch(/gradient|box-shadow/);
   });
 
@@ -271,7 +271,7 @@ describe("ProjectBriefCard", () => {
     const { poster } = renderCard(brief());
     fireEvent.click(screen.getByRole("button", { name: "Export image" }));
     expect(screen.getByRole("button", { name: "Exporting…" })).toBeDisabled();
-    await waitFor(() => expect(captureAndShare).toHaveBeenCalledWith(poster, "atlas-launch-brief-2026-12-07.png", "Weekly project brief"));
+    await waitFor(() => expect(captureAndShare).toHaveBeenCalledWith(poster, "atlas-launch-brief-2026-12-07.png", "Weekly project brief", { scale: 3 }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Brief saved as an image"));
     expect(screen.getByRole("button", { name: "Export image" })).toBeEnabled();
   });

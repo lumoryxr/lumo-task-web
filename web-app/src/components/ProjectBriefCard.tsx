@@ -14,17 +14,26 @@ import { localDate, LOW_SUCCESS_RATE, type BriefHealth, type BriefReason, type B
 import type { GoalConfidence, Locale, Person, Project, ProjectColor } from "@/types/task";
 
 /**
- * Poster width in CSS px: A4 at 96 dpi (210 mm), so the exported image (2×)
- * reads like a page — it prints and pastes into documents at the size people
- * expect. The page grows as long as the content needs.
+ * Poster width in CSS px — the width people read report images at on a laptop
+ * or in a chat preview without zooming. The page grows as long as the content
+ * needs. Exported at {@link EXPORT_SCALE}× so text stays sharp when zoomed or
+ * printed (3240 px wide).
  */
-const POSTER_WIDTH = 794;
+const POSTER_WIDTH = 1080;
+const EXPORT_SCALE = 3;
 /** Side padding of the page. */
-const PAD = 40;
+const PAD = 56;
+/**
+ * Type scale, in px, tuned to the 1080 px page: body text at ~1.5% of the
+ * width (16 px) reads like a document; headings step up by ~1.3×.
+ */
+const FS = { micro: 12.5, caption: 13.5, small: 14.5, body: 16, lead: 17, h2: 22, title: 40, kpi: 34, display: 44 } as const;
+/** Line height for a font size (≈1.45, rounded to whole px so html2canvas doesn't clip). */
+const lh = (size: number, ratio = 1.45) => `${Math.round(size * ratio)}px`;
 /** How many items each list shows before "+N more". */
 const LIMIT = { tasks: 40, done: 20, subtasks: 12, goals: 12, attention: 5, people: 20 } as const;
 /** Longest progress note shown, in characters (html2canvas has no line-clamp). */
-const NOTE_CHARS = 160;
+const NOTE_CHARS = 200;
 
 const COLOR_PRIMARY: Record<ProjectColor, string> = {
   green: "var(--accent-primary)",
@@ -95,10 +104,12 @@ const num: CSSProperties = { fontVariantNumeric: "tabular-nums" };
 const card: CSSProperties = {
   background: "var(--bg-surface)",
   border: "1px solid var(--border-faint)",
-  borderRadius: "var(--radius-md)",
+  borderRadius: "var(--radius-lg)",
 };
 const listStyle = (gap: number): CSSProperties => ({ margin: 0, padding: 0, display: "flex", flexDirection: "column", gap });
-const caption: CSSProperties = { fontSize: 11, lineHeight: "15px", color: "var(--text-muted)" };
+const caption: CSSProperties = { fontSize: FS.caption, lineHeight: lh(FS.caption), color: "var(--text-muted)" };
+const track = (height: number): CSSProperties => ({ height, borderRadius: 999, background: "var(--bg-subtle)", overflow: "hidden" });
+const bar = (pct: number, color: string): CSSProperties => ({ height: "100%", width: `${pct}%`, borderRadius: 999, background: color });
 
 type Fill = (key: string, vars: Record<string, string | number>) => string;
 
@@ -114,7 +125,7 @@ interface Props {
 }
 
 /**
- * The weekly project brief (项目周报) as an A4-wide image to share:
+ * The weekly project brief (项目周报) as a wide, high-resolution image to share:
  * health and a one-line summary, then
  *   A. the week in numbers and charts, with what needs attention,
  *   B. team goals and their progress,
@@ -172,7 +183,9 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
     if (!posterRef.current || busy) return;
     setBusy(true);
     try {
-      const how = await captureAndShare(posterRef.current, `${slug(project.name)}-brief-${brief.weekStart}.png`, t("project.brief.title"));
+      const how = await captureAndShare(posterRef.current, `${slug(project.name)}-brief-${brief.weekStart}.png`, t("project.brief.title"), {
+        scale: EXPORT_SCALE,
+      });
       if (how === "downloaded") toast.success(t("project.brief.saved"));
     } catch (e) {
       if (!isShareCancellation(e)) toast.error(t("stats.share.error"));
@@ -194,8 +207,8 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
   const stageRows =
     brief.stages.length > 0
       ? [
-          ...brief.stages.map((s, i) => ({ key: s.id, name: s.name, count: s.count, color: stageColor(i), step: i + 1 })),
-          ...(brief.unstaged > 0 ? [{ key: "_none", name: t("project.brief.stage.none"), count: brief.unstaged, color: "var(--border-strong)", step: null }] : []),
+          ...brief.stages.map((s, i) => ({ key: s.id, name: s.name, count: s.count, color: stageColor(i) })),
+          ...(brief.unstaged > 0 ? [{ key: "_none", name: t("project.brief.stage.none"), count: brief.unstaged, color: "var(--border-strong)" }] : []),
         ]
       : [];
   const stageMax = Math.max(1, ...stageRows.map((s) => s.count));
@@ -246,44 +259,46 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
         <div
           ref={posterRef}
           data-testid="project-brief-poster"
-          style={{ width: POSTER_WIDTH, flexShrink: 0, background: "var(--bg-base)", color: "var(--text-primary)" }}
+          style={{ width: POSTER_WIDTH, flexShrink: 0, background: "var(--bg-base)", color: "var(--text-primary)", fontSize: FS.body, lineHeight: lh(FS.body) }}
         >
           {/* Masthead ------------------------------------------------------ */}
           <div style={{ background: "var(--bg-surface)", borderBottom: "1px solid var(--border-faint)" }}>
-            <div style={{ height: 5, background: accent }} />
-            <div style={{ padding: `28px ${PAD}px 24px`, display: "flex", alignItems: "center", gap: 18 }}>
+            <div style={{ height: 6, background: accent }} />
+            <div style={{ padding: `40px ${PAD}px 28px`, display: "flex", alignItems: "center", gap: 24 }}>
               <div
                 aria-hidden="true"
                 style={{
-                  width: 56, height: 56, borderRadius: "var(--radius-lg)", flexShrink: 0,
-                  display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28, lineHeight: "56px",
+                  width: 76, height: 76, borderRadius: "var(--radius-xl)", flexShrink: 0,
+                  display: "flex", alignItems: "center", justifyContent: "center", fontSize: 38, lineHeight: "76px",
                   background: accent, color: "var(--text-inverse)",
                 }}
               >
                 {project.emoji || "📁"}
               </div>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 11.5, lineHeight: "16px", fontWeight: 700, letterSpacing: "0.12em", color: accent }}>
+                <div style={{ fontSize: FS.small, lineHeight: lh(FS.small), fontWeight: 700, letterSpacing: "0.1em", color: accent }}>
                   {t("project.brief.kicker")} · {weekLabel(brief.weekStart, brief.weekEnd, locale)}
                 </div>
-                <div style={{ fontSize: 28, lineHeight: "36px", fontWeight: 800, letterSpacing: "-0.01em", marginTop: 2, ...ellipsis }}>{project.name}</div>
+                <div style={{ fontSize: FS.title, lineHeight: lh(FS.title, 1.25), fontWeight: 800, letterSpacing: "-0.015em", marginTop: 4, ...ellipsis }}>
+                  {project.name}
+                </div>
               </div>
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, flexShrink: 0 }}>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 10, flexShrink: 0 }}>
                 <Pill color={health} strong>{t(`project.brief.health.${brief.health}`)}</Pill>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-                  <span style={{ fontSize: 30, lineHeight: "32px", fontWeight: 800, color: "var(--accent-primary)", ...num }}>{brief.progressPct}%</span>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                  <span style={{ fontSize: FS.display, lineHeight: lh(FS.display, 1.1), fontWeight: 800, color: "var(--accent-primary)", ...num }}>{brief.progressPct}%</span>
                   <span style={caption}>{t("project.brief.kpi.progress")}</span>
                 </div>
               </div>
             </div>
-            <div style={{ padding: `0 ${PAD}px 24px` }}>
-              <div style={{ height: 8, borderRadius: 999, background: "var(--bg-subtle)", overflow: "hidden" }}>
-                <div style={{ height: "100%", width: `${brief.progressPct}%`, borderRadius: 999, background: "var(--accent-primary)" }} />
+            <div style={{ padding: `0 ${PAD}px 32px` }}>
+              <div style={track(10)}>
+                <div style={bar(brief.progressPct, "var(--accent-primary)")} />
               </div>
               <p
                 style={{
-                  margin: "16px 0 0", padding: "11px 14px", fontSize: 14, lineHeight: "22px", color: "var(--text-primary)",
-                  background: "var(--bg-subtle)", borderLeft: `3px solid ${health}`, borderRadius: "var(--radius-sm)",
+                  margin: "22px 0 0", padding: "16px 20px", fontSize: FS.lead, lineHeight: lh(FS.lead, 1.6), color: "var(--text-primary)",
+                  background: "var(--bg-subtle)", borderLeft: `4px solid ${health}`, borderRadius: "var(--radius-sm)",
                 }}
               >
                 {summary}
@@ -291,10 +306,10 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
             </div>
           </div>
 
-          <div style={{ padding: `28px ${PAD}px 30px`, display: "flex", flexDirection: "column", gap: 34 }}>
+          <div style={{ padding: `40px ${PAD}px 40px`, display: "flex", flexDirection: "column", gap: 48 }}>
             {/* A. Summary -------------------------------------------------- */}
             <Section label={t("project.brief.section.summary")} index="A">
-              <div data-testid="brief-kpis" style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 10 }}>
+              <div data-testid="brief-kpis" style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 14 }}>
                 <Kpi
                   value={`${brief.progressPct}%`}
                   label={t("project.brief.kpi.progress")}
@@ -308,10 +323,10 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
                 <Kpi value={brief.openValue.length > 0 ? formatValueTotals(brief.openValue, locale) : "—"} label={t("project.brief.value")} color="var(--status-warning)" small />
               </div>
 
-              <div style={{ marginTop: 12, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+              <div style={{ marginTop: 16, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
                 {/* Closed per day, Monday to Sunday. */}
-                <Panel title={t("project.brief.chart.daily")} aside={`${n(doneWeek)}`}>
-                  <div data-testid="brief-daily" style={{ display: "flex", alignItems: "flex-end", gap: 10, height: 120, borderBottom: "1px solid var(--border-default)" }}>
+                <Panel title={t("project.brief.chart.daily")} aside={n(doneWeek)}>
+                  <div data-testid="brief-daily" style={{ display: "flex", alignItems: "flex-end", gap: 14, height: 168, borderBottom: "1px solid var(--border-default)" }}>
                     {brief.daily.map((d) => {
                       const isToday = d.date === today;
                       return (
@@ -320,19 +335,19 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
                           data-testid="brief-daily-bar"
                           style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: "100%", position: "relative" }}
                         >
-                          <div style={{ fontSize: 11, lineHeight: "14px", fontWeight: 700, color: d.count > 0 ? "var(--text-primary)" : "var(--text-faint)", ...num }}>
+                          <div style={{ fontSize: FS.caption, lineHeight: lh(FS.caption), fontWeight: 700, color: d.count > 0 ? "var(--text-primary)" : "var(--text-faint)", ...num }}>
                             {d.count}
                           </div>
                           <div
                             style={{
-                              marginTop: 4, width: "100%", maxWidth: 28, borderRadius: "4px 4px 0 0",
-                              height: d.count > 0 ? Math.max(6, Math.round((d.count / dailyMax) * 80)) : 3,
+                              marginTop: 6, width: "100%", maxWidth: 38, borderRadius: "6px 6px 0 0",
+                              height: d.count > 0 ? Math.max(8, Math.round((d.count / dailyMax) * 116)) : 4,
                               background: d.count > 0 ? "var(--accent-primary)" : "var(--bg-subtle)",
                             }}
                           />
                           <div
                             style={{
-                              position: "absolute", top: "100%", marginTop: 6, fontSize: 10.5, lineHeight: "14px",
+                              position: "absolute", top: "100%", marginTop: 8, fontSize: FS.caption, lineHeight: lh(FS.caption),
                               fontWeight: isToday ? 700 : 400, color: isToday ? "var(--text-primary)" : "var(--text-muted)", whiteSpace: "nowrap",
                             }}
                           >
@@ -342,26 +357,26 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
                       );
                     })}
                   </div>
-                  <div style={{ height: 22 }} />
+                  <div style={{ height: 30 }} />
                 </Panel>
 
                 {/* Where every task stands. */}
                 <Panel title={t("project.brief.chart.status")} aside={n(statusTotal)}>
                   <div data-testid="brief-status">
-                    <div style={{ display: "flex", gap: 2, height: 18, borderRadius: "var(--radius-sm)", overflow: "hidden", background: "var(--bg-subtle)" }}>
+                    <div style={{ display: "flex", gap: 3, height: 24, borderRadius: "var(--radius-sm)", overflow: "hidden", background: "var(--bg-subtle)" }}>
                       {statusTotal > 0 &&
                         statusParts.map((p) =>
                           p.value > 0 ? <div key={p.key} style={{ width: `${(p.value / statusTotal) * 100}%`, background: p.color }} /> : null,
                         )}
                     </div>
-                    <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+                    <div style={{ marginTop: 22, display: "flex", flexDirection: "column", gap: 14 }}>
                       {statusParts.map((p) => (
-                        <div key={p.key} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, lineHeight: "18px" }}>
-                          <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, background: p.color, flexShrink: 0 }} />
+                        <div key={p.key} style={{ display: "flex", alignItems: "center", gap: 12, fontSize: FS.body, lineHeight: lh(FS.body) }}>
+                          <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: 3, background: p.color, flexShrink: 0 }} />
                           <span style={{ flex: 1, color: "var(--text-secondary)" }}>{p.label}</span>
-                          <span style={{ display: "inline-flex", alignItems: "baseline", gap: 8 }}>
-                            <b style={{ fontSize: 14, ...num }}>{n(p.value)}</b>
-                            <span style={{ ...caption, width: 34, textAlign: "right", ...num }}>{pctOf(p.value, statusTotal)}%</span>
+                          <span style={{ display: "inline-flex", alignItems: "baseline", gap: 10 }}>
+                            <b style={{ fontSize: FS.lead + 1, ...num }}>{n(p.value)}</b>
+                            <span style={{ ...caption, width: 44, textAlign: "right", ...num }}>{pctOf(p.value, statusTotal)}%</span>
                           </span>
                         </div>
                       ))}
@@ -371,21 +386,21 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
               </div>
 
               {/* Risks and blockers — the open tasks that need a decision. */}
-              <div style={{ ...card, marginTop: 12, padding: "14px 16px" }}>
+              <div style={{ ...card, marginTop: 16, padding: "20px 22px" }}>
                 <SubHeading>{t("project.brief.attention")}</SubHeading>
                 {flagged === 0 ? (
                   <Empty>{t("project.brief.attention.empty")}</Empty>
                 ) : (
-                  <ul style={listStyle(8)}>
+                  <ul style={listStyle(10)}>
                     {brief.attention.slice(0, LIMIT.attention).map((r) => {
                       const owner = personName(r.assigneeId);
                       return (
                         <li
                           key={r.taskId}
                           style={{
-                            listStyle: "none", display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, lineHeight: "18px",
-                            padding: "7px 10px", borderRadius: "var(--radius-sm)", background: "var(--bg-subtle)",
-                            borderLeft: `3px solid ${REASON_COLOR[r.reasons[0]]}`,
+                            listStyle: "none", display: "flex", alignItems: "center", gap: 12, fontSize: FS.body, lineHeight: lh(FS.body),
+                            padding: "11px 14px", borderRadius: "var(--radius-md)", background: "var(--bg-subtle)",
+                            borderLeft: `4px solid ${REASON_COLOR[r.reasons[0]]}`,
                           }}
                         >
                           <span style={{ flex: 1, minWidth: 0, fontWeight: 600, ...ellipsis }}>{ls(r.title)}</span>
@@ -394,7 +409,7 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
                               {fill(`project.brief.reason.${why}`, { n: why === "overdue" ? r.overdueDays : r.successRate ?? 0 })}
                             </Pill>
                           ))}
-                          {owner && <span style={{ fontSize: 11.5, color: "var(--text-muted)", whiteSpace: "nowrap" }}>{owner}</span>}
+                          {owner && <span style={{ fontSize: FS.small, color: "var(--text-muted)", whiteSpace: "nowrap" }}>{owner}</span>}
                         </li>
                       );
                     })}
@@ -405,28 +420,28 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
             </Section>
 
             {/* B. Team goals + C. stages, side by side ------------------------ */}
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 7fr) minmax(0, 5fr)", gap: 20 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 7fr) minmax(0, 5fr)", gap: 24 }}>
               <Section label={t("project.brief.goals")} index="B">
-                <div style={{ ...card, padding: "16px 18px" }}>
+                <div style={{ ...card, padding: "22px 24px" }}>
                   {brief.goals.length === 0 ? (
                     <Empty>{t("project.brief.goals.empty")}</Empty>
                   ) : (
-                    <ul style={listStyle(16)}>
+                    <ul style={listStyle(22)}>
                       {brief.goals.slice(0, LIMIT.goals).map((g, i) => {
                         const c = g.confidence ? CONFIDENCE_COLOR[g.confidence] : "var(--accent-primary)";
                         return (
                           <li key={i} style={{ listStyle: "none" }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, lineHeight: "18px" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: FS.lead, lineHeight: lh(FS.lead) }}>
                               <span style={{ flex: 1, minWidth: 0, fontWeight: 600, ...ellipsis }}>{g.text}</span>
                               {g.confidence && <Pill color={c}>{t(`project.goal.confidence.${g.confidence}`)}</Pill>}
                             </div>
-                            <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 10 }}>
-                              <div style={{ flex: 1, height: 8, borderRadius: 999, background: "var(--bg-subtle)", overflow: "hidden" }}>
-                                <div style={{ width: `${g.pct}%`, height: "100%", borderRadius: 999, background: c }} />
+                            <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 14 }}>
+                              <div style={{ ...track(10), flex: 1 }}>
+                                <div style={bar(g.pct, c)} />
                               </div>
-                              <span style={{ width: 40, textAlign: "right", fontSize: 13, fontWeight: 800, color: c, ...num }}>{g.pct}%</span>
+                              <span style={{ width: 52, textAlign: "right", fontSize: FS.lead, fontWeight: 800, color: c, ...num }}>{g.pct}%</span>
                             </div>
-                            <div style={{ ...caption, marginTop: 4, ...num }}>
+                            <div style={{ ...caption, marginTop: 6, ...num }}>
                               {g.kpi
                                 ? `${n(g.current ?? 0)} / ${n(g.target ?? 0)}${g.unit ? ` ${g.unit}` : ""}`
                                 : g.done
@@ -443,20 +458,20 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
               </Section>
 
               <Section label={t("project.brief.stages")} index="C">
-                <div style={{ ...card, padding: "16px 18px" }}>
+                <div style={{ ...card, padding: "22px 24px" }}>
                   {stageRows.length === 0 ? (
                     <Empty>{t("project.brief.stages.empty")}</Empty>
                   ) : (
-                    <ul style={listStyle(12)}>
+                    <ul style={listStyle(16)}>
                       {stageRows.map((s) => (
                         <li key={s.key} data-testid="brief-stage" style={{ listStyle: "none" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, lineHeight: "18px" }}>
-                            <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 2, background: s.color, flexShrink: 0 }} />
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: FS.body, lineHeight: lh(FS.body) }}>
+                            <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 3, background: s.color, flexShrink: 0 }} />
                             <span style={{ flex: 1, minWidth: 0, color: "var(--text-secondary)", ...ellipsis }}>{s.name}</span>
-                            <b style={{ fontSize: 13, ...num }}>{s.count}</b>
+                            <b style={{ fontSize: FS.lead, ...num }}>{s.count}</b>
                           </div>
-                          <div style={{ marginTop: 5, height: 6, borderRadius: 999, background: "var(--bg-subtle)", overflow: "hidden" }}>
-                            <div style={{ height: "100%", width: `${(s.count / stageMax) * 100}%`, borderRadius: 999, background: s.color }} />
+                          <div style={{ ...track(8), marginTop: 7 }}>
+                            <div style={bar((s.count / stageMax) * 100, s.color)} />
                           </div>
                         </li>
                       ))}
@@ -469,28 +484,28 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
             {/* D. Current tasks by group --------------------------------------- */}
             <Section label={t("project.brief.tasks")} index="D">
               {shownGroups.length === 0 ? (
-                <div style={{ ...card, padding: "14px 16px" }}><Empty>{t("project.brief.tasks.empty")}</Empty></div>
+                <div style={{ ...card, padding: "20px 22px" }}><Empty>{t("project.brief.tasks.empty")}</Empty></div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
                   {shownGroups.map((g) => (
                     <div key={g.id ?? "_none"} style={{ ...card, overflow: "hidden" }}>
                       <div
                         style={{
-                          display: "flex", alignItems: "center", gap: 8, padding: "9px 16px",
+                          display: "flex", alignItems: "center", gap: 10, padding: "13px 24px",
                           background: "var(--bg-subtle)", borderBottom: "1px solid var(--border-faint)",
                         }}
                       >
-                        <span style={{ fontSize: 13, lineHeight: "18px", fontWeight: 700 }}>{g.name ?? t("project.brief.group.none")}</span>
+                        <span style={{ fontSize: FS.lead, lineHeight: lh(FS.lead), fontWeight: 700 }}>{g.name ?? t("project.brief.group.none")}</span>
                         <span
                           style={{
-                            fontSize: 11, lineHeight: "16px", fontWeight: 700, padding: "0 7px", borderRadius: 999,
+                            fontSize: FS.micro, lineHeight: lh(FS.micro, 1.5), fontWeight: 700, padding: "0 9px", borderRadius: 999,
                             background: "var(--bg-surface)", color: "var(--text-secondary)", ...num,
                           }}
                         >
                           {g.tasks.length}
                         </span>
                       </div>
-                      <ul style={{ margin: 0, padding: "0 16px" }}>
+                      <ul style={{ margin: 0, padding: "0 24px" }}>
                         {g.shown.map((r, i) => (
                           <TaskRowItem
                             key={r.taskId}
@@ -514,28 +529,28 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
             {/* E. Completed this week, with subtasks --------------------------- */}
             <Section label={t("project.brief.done")} index="E">
               {doneWeek === 0 ? (
-                <div style={{ ...card, padding: "14px 16px" }}><Empty>{t("project.brief.done.empty")}</Empty></div>
+                <div style={{ ...card, padding: "20px 22px" }}><Empty>{t("project.brief.done.empty")}</Empty></div>
               ) : (
-                <ul style={{ margin: 0, padding: 0, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+                <ul style={{ margin: 0, padding: 0, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 14 }}>
                   {brief.doneThisWeek.slice(0, LIMIT.done).map((d) => {
                     const owner = personName(d.assigneeId);
                     const subDone = d.subtasks.filter((x) => x.completed).length;
                     return (
-                      <li key={d.id} style={{ ...card, listStyle: "none", padding: "12px 14px" }}>
-                        <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                      <li key={d.id} style={{ ...card, listStyle: "none", padding: "18px 20px" }}>
+                        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
                           <span
                             aria-hidden="true"
                             style={{
-                              width: 18, height: 18, borderRadius: 999, flexShrink: 0, marginTop: 1,
+                              width: 24, height: 24, borderRadius: 999, flexShrink: 0, marginTop: 1,
                               display: "flex", alignItems: "center", justifyContent: "center",
-                              background: "var(--status-success)", color: "var(--text-inverse)", fontSize: 11, lineHeight: "18px", fontWeight: 800,
+                              background: "var(--status-success)", color: "var(--text-inverse)", fontSize: FS.caption, lineHeight: "24px", fontWeight: 800,
                             }}
                           >
                             ✓
                           </span>
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 13, lineHeight: "19px", fontWeight: 600, ...ellipsis }}>{ls(d.title)}</div>
-                            <div style={{ ...caption, marginTop: 2, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <div style={{ fontSize: FS.lead, lineHeight: lh(FS.lead), fontWeight: 600, ...ellipsis }}>{ls(d.title)}</div>
+                            <div style={{ ...caption, marginTop: 3, display: "flex", gap: 10, flexWrap: "wrap" }}>
                               <span>{monthDay(d.date, locale)}</span>
                               {owner && <span>{owner}</span>}
                               {d.subtasks.length > 0 && (
@@ -547,17 +562,17 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
                           </div>
                         </div>
                         {d.subtasks.length > 0 && (
-                          <div style={{ marginTop: 9, paddingTop: 8, borderTop: "1px solid var(--border-faint)", display: "flex", flexDirection: "column", gap: 4 }}>
+                          <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border-faint)", display: "flex", flexDirection: "column", gap: 6 }}>
                             {d.subtasks.slice(0, LIMIT.subtasks).map((st) => (
                               <span
                                 key={st.id}
                                 data-done={st.completed ? "true" : "false"}
                                 style={{
-                                  display: "flex", alignItems: "center", gap: 7, fontSize: 11.5, lineHeight: "16px",
+                                  display: "flex", alignItems: "center", gap: 9, fontSize: FS.small, lineHeight: lh(FS.small),
                                   color: st.completed ? "var(--text-secondary)" : "var(--text-faint)",
                                 }}
                               >
-                                <span aria-hidden="true" style={{ width: 12, textAlign: "center", color: st.completed ? "var(--status-success)" : "var(--text-faint)" }}>
+                                <span aria-hidden="true" style={{ width: 14, textAlign: "center", color: st.completed ? "var(--status-success)" : "var(--text-faint)" }}>
                                   {st.completed ? "✓" : "○"}
                                 </span>
                                 <span style={{ minWidth: 0, ...ellipsis }}>{st.title}</span>
@@ -577,7 +592,7 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
             {/* F. People: done, on hand and planned ---------------------------- */}
             <Section label={t("project.brief.people")} index="F">
               {brief.people.length === 0 ? (
-                <div style={{ ...card, padding: "14px 16px" }}><Empty>{t("project.brief.people.empty")}</Empty></div>
+                <div style={{ ...card, padding: "20px 22px" }}><Empty>{t("project.brief.people.empty")}</Empty></div>
               ) : (
                 <div style={{ ...card, overflow: "hidden" }}>
                   <PeopleRow
@@ -608,13 +623,12 @@ export function ProjectBriefCard({ project, brief, userName, onClose, generatedA
               )}
             </Section>
 
-            <div style={{ paddingTop: 18, borderTop: "1px solid var(--border-faint)" }}>
-              <ShareBrandFooter
-                surface="share-brief"
-                qrSize={44}
-                caption={[fill("project.brief.generated", { date: generated }), userName].filter(Boolean).join(" · ")}
-              />
-            </div>
+            <ShareBrandFooter
+              surface="share-brief"
+              qrSize={64}
+              large
+              caption={[fill("project.brief.generated", { date: generated }), userName].filter(Boolean).join(" · ")}
+            />
           </div>
         </div>
       </div>
@@ -650,14 +664,14 @@ function TaskRowItem({
   return (
     <li
       style={{
-        listStyle: "none", display: "grid", gridTemplateColumns: "minmax(0, 1fr) 150px", gap: 18,
-        padding: "12px 0", borderTop: first ? undefined : "1px solid var(--border-faint)",
+        listStyle: "none", display: "grid", gridTemplateColumns: "minmax(0, 1fr) 210px", gap: 24,
+        padding: "18px 0", borderTop: first ? undefined : "1px solid var(--border-faint)",
       }}
     >
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 13, lineHeight: "19px", fontWeight: 600, ...ellipsis }}>{title}</div>
-        <div style={{ marginTop: 5, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-          <span style={{ fontSize: 11.5, lineHeight: "17px", color: "var(--text-muted)", marginRight: 2 }}>{owners}</span>
+        <div style={{ fontSize: FS.lead, lineHeight: lh(FS.lead), fontWeight: 600, ...ellipsis }}>{title}</div>
+        <div style={{ marginTop: 8, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: FS.small, lineHeight: lh(FS.small), color: "var(--text-muted)", marginRight: 4 }}>{owners}</span>
           {r.due && <Pill color="var(--text-muted)">{fill("project.brief.task.due", { date: monthDay(r.due, locale) })}</Pill>}
           {r.overdueDays > 0 && <Pill color={REASON_COLOR.overdue}>{fill("project.brief.reason.overdue", { n: r.overdueDays })}</Pill>}
           {r.riskLevel === "high" && <Pill color={REASON_COLOR.high_risk}>{t("project.brief.reason.high_risk")}</Pill>}
@@ -671,7 +685,7 @@ function TaskRowItem({
             <Pill color="var(--text-muted)">{fill("project.brief.task.subtasks", { done: r.subtasksDone, total: r.subtasksTotal })}</Pill>
           )}
         </div>
-        <div style={{ marginTop: 7, display: "flex", gap: 8, fontSize: 11.5, lineHeight: "17px" }}>
+        <div style={{ marginTop: 10, display: "flex", gap: 10, fontSize: FS.small, lineHeight: lh(FS.small, 1.55) }}>
           {r.latestNote ? (
             <>
               <span style={{ flexShrink: 0, color: "var(--accent-primary)", fontWeight: 700, whiteSpace: "nowrap" }}>{monthDay(r.latestNote.date, locale)}</span>
@@ -684,21 +698,21 @@ function TaskRowItem({
       </div>
 
       {/* Status: stage in the flow + percent done. */}
-      <div data-testid="brief-task-status" style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 8, paddingLeft: 16, borderLeft: "1px solid var(--border-faint)" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: sc, flexShrink: 0 }} />
-          <span style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: "16px", fontWeight: 700, color: r.stage ? "var(--text-primary)" : "var(--text-faint)", ...ellipsis }}>
+      <div data-testid="brief-task-status" style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 12, paddingLeft: 22, borderLeft: "1px solid var(--border-faint)" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+          <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 999, background: sc, flexShrink: 0 }} />
+          <span style={{ flex: 1, minWidth: 0, fontSize: FS.body, lineHeight: lh(FS.body), fontWeight: 700, color: r.stage ? "var(--text-primary)" : "var(--text-faint)", ...ellipsis }}>
             {r.stage ?? t("project.brief.stage.none")}
           </span>
           {r.stageIndex !== null && stageTotal > 0 && (
-            <span style={{ fontSize: 10.5, lineHeight: "16px", color: "var(--text-muted)", ...num }}>{`${r.stageIndex + 1}/${stageTotal}`}</span>
+            <span style={{ fontSize: FS.caption, lineHeight: lh(FS.caption), color: "var(--text-muted)", ...num }}>{`${r.stageIndex + 1}/${stageTotal}`}</span>
           )}
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <div style={{ flex: 1, height: 6, borderRadius: 999, background: "var(--bg-subtle)", overflow: "hidden" }}>
-            <div style={{ height: "100%", width: `${r.progress}%`, borderRadius: 999, background: done ? "var(--status-success)" : "var(--accent-primary)" }} />
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ ...track(8), flex: 1 }}>
+            <div style={bar(r.progress, done ? "var(--status-success)" : "var(--accent-primary)")} />
           </div>
-          <span style={{ width: 38, textAlign: "right", fontSize: 14, lineHeight: "18px", fontWeight: 800, ...num }}>{r.progress}%</span>
+          <span style={{ width: 52, textAlign: "right", fontSize: FS.h2 - 2, lineHeight: lh(FS.h2 - 2, 1.2), fontWeight: 800, ...num }}>{r.progress}%</span>
         </div>
       </div>
     </li>
@@ -714,19 +728,19 @@ function validColor(c: string | undefined): string | null {
 
 /** Initials over the person's colour (a neutral disc if it can't be painted); a dashed ring for "nobody". */
 function Avatar({ person }: { person: Pick<Person, "initials" | "color"> | null }) {
-  const size = 24;
+  const size = 32;
   return person ? (
     <span
       aria-hidden="true"
       style={{
         width: size, height: size, borderRadius: 999, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center",
-        background: validColor(person.color) ?? "var(--border-strong)", color: "var(--text-inverse)", fontSize: 10, lineHeight: `${size}px`, fontWeight: 700,
+        background: validColor(person.color) ?? "var(--border-strong)", color: "var(--text-inverse)", fontSize: FS.micro, lineHeight: `${size}px`, fontWeight: 700,
       }}
     >
       {person.initials}
     </span>
   ) : (
-    <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 999, flexShrink: 0, border: "1px dashed var(--border-strong)" }} />
+    <span aria-hidden="true" style={{ width: size, height: size, borderRadius: 999, flexShrink: 0, border: "1.5px dashed var(--border-strong)" }} />
   );
 }
 
@@ -745,11 +759,12 @@ function PeopleRow({
   avatar?: ReactNode;
   bars?: { done: number; open: number };
 }) {
-  const bar = (frac: number, color: string) => (
-    <span aria-hidden="true" style={{ display: "block", marginTop: 4, height: 4, borderRadius: 999, background: "var(--bg-subtle)", overflow: "hidden" }}>
-      <span style={{ display: "block", height: "100%", width: `${Math.round(frac * 100)}%`, borderRadius: 999, background: color }} />
+  const miniBar = (frac: number, color: string) => (
+    <span aria-hidden="true" style={{ display: "block", marginTop: 6, ...track(5) }}>
+      <span style={{ display: "block", ...bar(Math.round(frac * 100), color) }} />
     </span>
   );
+  const size = head ? FS.caption : FS.body;
   return (
     <div
       data-testid={testId}
@@ -757,13 +772,13 @@ function PeopleRow({
         display: "grid",
         gridTemplateColumns: "minmax(0, 2.2fr) repeat(4, minmax(0, 1fr))",
         alignItems: "center",
-        gap: 16,
-        padding: head ? "9px 18px" : "10px 18px",
-        fontSize: head ? 10.5 : 13,
-        lineHeight: head ? "14px" : "18px",
+        gap: 24,
+        padding: head ? "13px 24px" : "14px 24px",
+        fontSize: size,
+        lineHeight: lh(size),
         fontWeight: head || total ? 700 : 500,
         color: head ? "var(--text-muted)" : "var(--text-primary)",
-        letterSpacing: head ? "0.06em" : undefined,
+        letterSpacing: head ? "0.04em" : undefined,
         background: head ? "var(--bg-subtle)" : "transparent",
         borderTop: head ? undefined : total ? "2px solid var(--border-default)" : "1px solid var(--border-faint)",
       }}
@@ -771,15 +786,15 @@ function PeopleRow({
       {cells.map((c, i) => (
         <div key={i} style={{ textAlign: i === 0 ? "left" : "right", ...(i === 0 ? {} : num) }}>
           {i === 0 && avatar ? (
-            <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
               {avatar}
               <span style={{ minWidth: 0, ...ellipsis }}>{c}</span>
             </span>
           ) : (
             <span style={i === 0 ? { display: "block", ...ellipsis } : undefined}>{c}</span>
           )}
-          {bars && i === 1 && bar(bars.done, "var(--status-success)")}
-          {bars && i === 3 && bar(bars.open, "var(--status-info)")}
+          {bars && i === 1 && miniBar(bars.done, "var(--status-success)")}
+          {bars && i === 3 && miniBar(bars.open, "var(--status-info)")}
         </div>
       ))}
     </div>
@@ -789,17 +804,17 @@ function PeopleRow({
 function Section({ label, index, children }: { label: string; index: string; children: ReactNode }) {
   return (
     <section aria-label={label}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18 }}>
         <span
           aria-hidden="true"
           style={{
-            width: 22, height: 22, borderRadius: 6, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
-            background: "var(--accent-primary)", color: "var(--text-inverse)", fontSize: 11.5, lineHeight: "22px", fontWeight: 800,
+            width: 30, height: 30, borderRadius: "var(--radius-md)", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+            background: "var(--accent-primary)", color: "var(--text-inverse)", fontSize: FS.small, lineHeight: "30px", fontWeight: 800,
           }}
         >
           {index}
         </span>
-        <h3 style={{ margin: 0, fontSize: 16, lineHeight: "22px", fontWeight: 800, letterSpacing: "-0.005em", color: "var(--text-primary)", whiteSpace: "nowrap" }}>
+        <h3 style={{ margin: 0, fontSize: FS.h2, lineHeight: lh(FS.h2, 1.3), fontWeight: 800, letterSpacing: "-0.01em", color: "var(--text-primary)", whiteSpace: "nowrap" }}>
           {label}
         </h3>
         <span aria-hidden="true" style={{ flex: 1, height: 1, background: "var(--border-faint)" }} />
@@ -811,10 +826,10 @@ function Section({ label, index, children }: { label: string; index: string; chi
 
 function Panel({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
   return (
-    <div style={{ ...card, padding: "14px 16px" }}>
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
-        <span style={{ fontSize: 12, lineHeight: "16px", fontWeight: 700, color: "var(--text-secondary)" }}>{title}</span>
-        {aside && <span style={{ fontSize: 12, lineHeight: "16px", fontWeight: 700, color: "var(--text-muted)", ...num }}>{aside}</span>}
+    <div style={{ ...card, padding: "20px 24px" }}>
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, marginBottom: 18 }}>
+        <span style={{ fontSize: FS.body, lineHeight: lh(FS.body), fontWeight: 700, color: "var(--text-secondary)" }}>{title}</span>
+        {aside && <span style={{ fontSize: FS.body, lineHeight: lh(FS.body), fontWeight: 700, color: "var(--text-muted)", ...num }}>{aside}</span>}
       </div>
       {children}
     </div>
@@ -822,37 +837,39 @@ function Panel({ title, aside, children }: { title: string; aside?: string; chil
 }
 
 function SubHeading({ children }: { children: ReactNode }) {
-  return <div style={{ marginBottom: 10, fontSize: 12, lineHeight: "16px", fontWeight: 700, color: "var(--text-secondary)" }}>{children}</div>;
+  return <div style={{ marginBottom: 14, fontSize: FS.body, lineHeight: lh(FS.body), fontWeight: 700, color: "var(--text-secondary)" }}>{children}</div>;
 }
 
 function Empty({ children }: { children: ReactNode }) {
-  return <p style={{ margin: 0, fontSize: 12.5, lineHeight: "18px", color: "var(--text-muted)" }}>{children}</p>;
+  return <p style={{ margin: 0, fontSize: FS.body, lineHeight: lh(FS.body), color: "var(--text-muted)" }}>{children}</p>;
 }
 
 function More({ children }: { children: string | null }) {
-  return children ? <div style={{ marginTop: 8, fontSize: 11.5, lineHeight: "16px", color: "var(--text-faint)" }}>{children}</div> : null;
+  return children ? <div style={{ marginTop: 10, fontSize: FS.small, lineHeight: lh(FS.small), color: "var(--text-faint)" }}>{children}</div> : null;
 }
 
 function Kpi({ value, label, sub, color, small }: { value: string; label: string; sub?: string; color: string; small?: boolean }) {
+  const size = small ? 24 : FS.kpi;
   return (
-    <div style={{ ...card, padding: "12px 12px 11px", borderTop: `3px solid ${color}` }}>
-      <div style={{ fontSize: small ? 17 : 24, lineHeight: "28px", fontWeight: 800, color: "var(--text-primary)", ...num, ...ellipsis }}>{value}</div>
-      <div style={{ marginTop: 3, fontSize: 11, lineHeight: "14px", fontWeight: 600, color: "var(--text-muted)", ...ellipsis }}>{label}</div>
-      {sub && <div style={{ marginTop: 2, fontSize: 10, lineHeight: "13px", color: "var(--text-faint)", ...ellipsis }}>{sub}</div>}
+    <div style={{ ...card, padding: "18px 18px 16px", borderTop: `4px solid ${color}` }}>
+      <div style={{ fontSize: size, lineHeight: "42px", fontWeight: 800, color: "var(--text-primary)", ...num, ...ellipsis }}>{value}</div>
+      <div style={{ marginTop: 4, fontSize: FS.small, lineHeight: lh(FS.small), fontWeight: 600, color: "var(--text-muted)", ...ellipsis }}>{label}</div>
+      {sub && <div style={{ marginTop: 2, fontSize: FS.micro, lineHeight: lh(FS.micro), color: "var(--text-faint)", ...ellipsis }}>{sub}</div>}
     </div>
   );
 }
 
 function Pill({ color, strong, children }: { color: string; strong?: boolean; children: ReactNode }) {
+  const size = strong ? FS.body : FS.micro;
   const style: CSSProperties = {
-    display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0, whiteSpace: "nowrap",
-    padding: strong ? "5px 12px" : "1px 7px",
-    fontSize: strong ? 12.5 : 10.5, lineHeight: strong ? "16px" : "15px", fontWeight: strong ? 700 : 600,
+    display: "inline-flex", alignItems: "center", gap: 8, flexShrink: 0, whiteSpace: "nowrap",
+    padding: strong ? "7px 16px" : "2px 10px",
+    fontSize: size, lineHeight: lh(size, 1.4), fontWeight: strong ? 700 : 600,
     color, border: `1px solid ${color}`, borderRadius: 999, background: "transparent",
   };
   return (
     <span style={style}>
-      {strong && <span aria-hidden="true" style={{ display: "inline-block", width: 7, height: 7, borderRadius: 999, background: color, flexShrink: 0 }} />}
+      {strong && <span aria-hidden="true" style={{ display: "inline-block", width: 9, height: 9, borderRadius: 999, background: color, flexShrink: 0 }} />}
       {children}
     </span>
   );
