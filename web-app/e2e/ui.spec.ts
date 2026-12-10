@@ -1135,6 +1135,11 @@ test("TC97 – a project exports this week's brief as an A4 image: summary, goal
   await expect(current).toContainText("Core platform");
   await expect(current).toContainText("Ungrouped");
   await expect(current).toContainText("Sandbox checkout passes end to end");
+  // …and, on the right, where each sits in the flow and how far along it is.
+  const paymentsStatus = current.locator("li", { hasText: "Payments integration" }).getByTestId("brief-task-status");
+  await expect(paymentsStatus).toContainText("Build");
+  await expect(paymentsStatus).toContainText("2/4");
+  await expect(paymentsStatus).toContainText("70%");
   // e. Closed this week, with the subtasks of each.
   const done = poster.getByRole("region", { name: "Completed this week" });
   await expect(done).toContainText("Design system tokens");

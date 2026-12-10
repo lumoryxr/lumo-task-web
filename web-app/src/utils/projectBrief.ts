@@ -51,6 +51,8 @@ export interface BriefTaskRow {
   assigneeIds: string[];
   /** Stage name (null when not staged). */
   stage: string | null;
+  /** Its position in the project's stage track, 0-based (null when not staged). */
+  stageIndex: number | null;
   due: string | null;
   overdueDays: number;
   progress: number;
@@ -267,6 +269,7 @@ export function computeProjectBrief({
   const known = new Set(stageList.map((s) => s.id));
   const unstaged = open.filter((t) => !t.stage_id || !known.has(t.stage_id)).length;
   const stageName = new Map(stageList.map((s) => [s.id, s.name]));
+  const stagePos = new Map(stageList.map((s, i) => [s.id, i]));
 
   const row = (t: Task): BriefTaskRow => {
     const subtasks = t.subtasks ?? [];
@@ -278,6 +281,7 @@ export function computeProjectBrief({
       title: t.title,
       assigneeIds: t.assignee_ids ?? [],
       stage: (t.stage_id && stageName.get(t.stage_id)) || null,
+      stageIndex: t.stage_id ? stagePos.get(t.stage_id) ?? null : null,
       due: t.due ?? null,
       overdueDays: t.due && t.due < todayStr ? daysBetween(t.due, todayStr) : 0,
       progress: t.progress ?? 0,

@@ -52,7 +52,7 @@ const closed = (id: string, name: string, date: string, extra: Partial<ProjectBr
   id, taskId: id, title: title(name), date, assigneeId: null, subtasks: [], ...extra,
 });
 const row = (over: Partial<ProjectBrief["groups"][number]["tasks"][number]> = {}) => ({
-  taskId: "t1", title: title("Checkout flow"), assigneeIds: [], stage: null, due: null, overdueDays: 0, progress: 0,
+  taskId: "t1", title: title("Checkout flow"), assigneeIds: [], stage: null, stageIndex: null, due: null, overdueDays: 0, progress: 0,
   riskLevel: null, successRate: null, value: null, subtasksDone: 0, subtasksTotal: 0, latestNote: null, ...over,
 });
 
@@ -150,13 +150,14 @@ describe("ProjectBriefCard", () => {
   it("d. lists open tasks by group with their key facts and latest note", () => {
     const { poster } = renderCard(
       brief({
+        stages: [{ id: "s1", name: "Plan", count: 0 }, { id: "s2", name: "Build", count: 1 }, { id: "s3", name: "Test", count: 0 }],
         groups: [
           {
             id: "g1",
             name: "Design",
             tasks: [
               row({
-                assigneeIds: ["u1", "u2"], stage: "Build", due: "2026-12-08", overdueDays: 2, progress: 60, riskLevel: "high",
+                assigneeIds: ["u1", "u2"], stage: "Build", stageIndex: 1, due: "2026-12-08", overdueDays: 2, progress: 60, riskLevel: "high",
                 successRate: 70, value: { amount: 120000, currency: "USD" }, subtasksDone: 2, subtasksTotal: 3,
                 latestNote: { text: "Waiting on legal review", date: "2026-12-09" },
               }),
@@ -171,10 +172,13 @@ describe("ProjectBriefCard", () => {
     expect(d.getByText("Ungrouped")).toBeInTheDocument();
     const first = within(d.getByText("Checkout flow").closest("li") as HTMLElement);
     expect(first.getByText("Mia Chen, Leo Wang")).toBeInTheDocument();
-    expect(first.getByText("Build")).toBeInTheDocument();
+    // Far right: where it is in the flow (stage, step of the track) and how far along.
+    const status = within(first.getByTestId("brief-task-status"));
+    expect(status.getByText("Build")).toBeInTheDocument();
+    expect(status.getByText("2/3")).toBeInTheDocument();
+    expect(status.getByText("60%")).toBeInTheDocument();
     expect(first.getByText("Due Dec 8")).toBeInTheDocument();
     expect(first.getByText("2d overdue")).toBeInTheDocument();
-    expect(first.getByText("60%")).toBeInTheDocument();
     expect(first.getByText("High risk")).toBeInTheDocument();
     expect(first.getByText("70% success")).toBeInTheDocument();
     expect(first.getByText("$120K")).toBeInTheDocument();
@@ -183,6 +187,9 @@ describe("ProjectBriefCard", () => {
     expect(first.getByText("Dec 9")).toBeInTheDocument();
     const second = within(d.getByText("Docs").closest("li") as HTMLElement);
     expect(second.getByText("Unassigned")).toBeInTheDocument();
+    const status2 = within(second.getByTestId("brief-task-status"));
+    expect(status2.getByText("No stage")).toBeInTheDocument();
+    expect(status2.getByText("0%")).toBeInTheDocument();
     expect(second.getByText("No progress note yet")).toBeInTheDocument();
   });
 
