@@ -66,6 +66,11 @@ services:
       # proxy). Set it only if the request-derived origin is wrong for your setup.
       - key: LUMO_API_BASE_URL
         sync: false            # e.g. https://lumo-task-backend.onrender.com
+      # ── Optional features below: step-by-step setup (GitHub OAuth app, Resend
+      # domain, AI key) is in docs/ops/render-setup.md. They stay `sync: false`
+      # on purpose: secrets can't live in git, callback/sender values depend on
+      # the Render-assigned domain, and LUMO_EMAIL_PROVIDER=resend without its
+      # key + sender makes the backend refuse to start.
       # ── In-app feedback admin (Settings → About & Support). ─────────────────
       # Comma-separated emails allowed to review/triage in-app feedback (case-
       # insensitive; the account must sign in with a bound email in this list).
@@ -88,7 +93,7 @@ services:
       - key: LUMO_AI_KEY
         sync: false            # shared server-side AI key (Anthropic)
       - key: LUMO_AI_CLOUD_GLOBAL_CAP
-        sync: false            # aggregate calls/month across all users; unset = no global cap
+        value: "500"           # aggregate calls/month across all users; only applies once LUMO_AI_KEY is set
       # ── GitHub OAuth (optional — the "Sign in with GitHub" button). ─────────
       # All three unset → the button is hidden (getGithubConfig reports disabled);
       # the app stays fully usable via username/password. Set all three to enable.
