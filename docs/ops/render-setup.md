@@ -1,0 +1,108 @@
+# Render 部署：可选功能配置手册
+
+面向用仓库根目录 `render.yaml`（Blueprint）部署到 Render 的场景。基础部署
+（数据库、前后端地址、CORS）见 `render.yaml` 里的注释；本文只讲 **GitHub 登录、
+邮件发送、云端 AI、反馈管理员** 这几项可选功能怎么配。
+
+> 自建 VPS 部署请看 [`github-login-and-email-setup.md`](./github-login-and-email-setup.md)，
+> 那边的变量填在 GitHub Actions 里，和 Render 不同。
+
+## 为什么这些变量不能写死在 render.yaml
+
+- **机密**（Client Secret、Resend Key、AI Key）绝不能进仓库，只能在 Render 后台填。
+- **跟域名绑定的值**（回调地址、发件人）每个部署都不一样：Render 会给服务名加随机
+  后缀（例如 `lumo-task-backend-8h1q.onrender.com`），写死必错。
+- **必须成组出现的值**：`LUMO_EMAIL_PROVIDER=resend` 只要缺 Key 或发件人，后端就
+  **拒绝启动**（`src/lib/email-policy.ts` 的启动守卫）。所以 provider 也不能给默认值。
+
+因此 `render.yaml` 里这些键都是 `sync: false`：Blueprint 创建时会列出来让你填，
+不填就是功能关闭，应用照常可用。唯一给了默认值的是 `LUMO_AI_CLOUD_GLOBAL_CAP`
+（只有设置了 `LUMO_AI_KEY` 才生效）。
+
+下文用 `<后端域名>` / `<前端域名>` 指代 Render 分配的实际地址（服务页面顶部可见）。
+
+## 在 Render 上改变量的方法
+
+服务页 → **Environment** → **Edit** → 填值 → **Save, rebuild, and deploy**。
+
+改完后到 **Logs** 确认新实例打印了 `backend started`。如果只看到
+`database configured` 就停住、页面行为还是旧配置，说明新实例没起来、流量还在旧实例：
+点 **Manual Deploy → Deploy latest commit** 再部署一次（Turso 迁移约 30 秒）。
+
+## 一、GitHub 登录
+
+三项全部配齐，登录页才出现「用 GitHub 登录」按钮；缺一项按钮就隐藏。
+
+1. 打开 <https://github.com/settings/developers> → **OAuth Apps** → **New OAuth App**：
+
+   | 字段 | 值 |
+   |---|---|
+   | Application name | `Lumo Task`（随意） |
+   | Homepage URL | `https://<前端域名>` |
+   | Authorization callback URL | `https://<后端域名>/v1/auth/github/callback` |
+
+   注意回调地址是 **后端** 域名，不是前端。
+
+2. 创建后复制 **Client ID**；点 **Generate a new client secret**，复制 Secret（只显示一次）。
+
+3. 在 **lumo-task-backend** 的 Environment 填：
+
+   | 变量 | 值 | 机密 |
+   |---|---|---|
+   | `LUMO_GITHUB_CLIENT_ID` | Client ID | 否 |
+   | `LUMO_GITHUB_CLIENT_SECRET` | Client Secret | 是 |
+   | `LUMO_GITHUB_CALLBACK_URL` | `https://<后端域名>/v1/auth/github/callback`（与第 1 步一字不差） | 否 |
+
+   同时确认 `LUMO_APP_BASE_URL = https://<前端域名>`，登录成功后靠它跳回前端。
+
+4. 验证：浏览器打开 `https://<后端域名>/v1/auth/github/config`，应返回
+   `"githubEnabled":true`；登录页出现 GitHub 按钮，授权后回到前端并进入应用。
+
+## 二、邮件发送（Resend）
+
+用于邮箱验证和密码重置。不配时邮件被静默丢弃，但注册时给的 recovery code 仍可重置密码，
+所以不配也不会把用户锁死。
+
+前提：你需要 **一个自己的域名**。`onrender.com` 不能作为发件域；Resend 的测试发件地址
+只能发给你自己的注册邮箱。
+
+1. 在 <https://resend.com> 注册 → **Domains → Add Domain**，按提示在域名 DNS 里加
+   SPF、DKIM 记录（建议再加 DMARC），等状态变成 Verified。
+2. **API Keys → Create API Key**（权限选 Sending access 即可），复制 `re_...`。
+3. 在 **lumo-task-backend** 的 Environment **三项一起** 填：
+
+   | 变量 | 值 | 机密 |
+   |---|---|---|
+   | `LUMO_EMAIL_PROVIDER` | `resend` | 否 |
+   | `LUMO_EMAIL_FROM` | `Lumo <no-reply@你的域名>`（必须在已验证的域下） | 否 |
+   | `LUMO_RESEND_API_KEY` | `re_...` | 是 |
+
+4. 验证：在登录页点「忘记密码」或在设置里绑定邮箱，应收到邮件；Logs 里能看到
+   `"transport":"resend"`。
+
+## 三、云端 AI 免费额度（可选）
+
+设置后用户不填自己的 Key 也能用 AI（每人每月 100 次），费用记在你的 Anthropic 账号上。
+
+1. 在 <https://console.anthropic.com> → **API Keys** 创建一个 Key；建议在 Billing 里
+   设置月度消费上限。
+2. 在 **lumo-task-backend** 的 Environment 填：
+
+   | 变量 | 值 | 机密 |
+   |---|---|---|
+   | `LUMO_AI_KEY` | Anthropic API Key | 是 |
+   | `LUMO_AI_CLOUD_GLOBAL_CAP` | 所有用户每月总调用上限，默认 `500` | 否 |
+
+## 四、反馈管理员（可选）
+
+`LUMO_ADMIN_EMAILS` 填你的邮箱（多个用逗号分隔）。该邮箱绑定到账号后，
+「设置 → 关于与支持」里会出现用户反馈的管理入口。
+
+## 速查
+
+| 功能 | 需要的变量 | 你需要准备 |
+|---|---|---|
+| GitHub 登录 | `LUMO_GITHUB_CLIENT_ID` / `_SECRET` / `_CALLBACK_URL` | 一个 GitHub OAuth App |
+| 邮件 | `LUMO_EMAIL_PROVIDER` / `LUMO_EMAIL_FROM` / `LUMO_RESEND_API_KEY`（三项同时） | 一个自有域名 + Resend 账号 |
+| 云端 AI | `LUMO_AI_KEY`（+ `LUMO_AI_CLOUD_GLOBAL_CAP`） | Anthropic API Key |
+| 反馈管理 | `LUMO_ADMIN_EMAILS` | 你的邮箱，并在账号里绑定它 |
