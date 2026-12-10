@@ -231,6 +231,7 @@ describe("computeProjectBrief", () => {
         title: t1.title,
         assigneeIds: ["u1", "u2"],
         stage: "Plan",
+        stageIndex: 0,
         due: "2026-12-08",
         overdueDays: 2,
         progress: 60,
@@ -246,7 +247,7 @@ describe("computeProjectBrief", () => {
     it("a task with no notes, value or stage reads as empty, not zero", () => {
       const b = computeProjectBrief({ project: project(), tasks: [task()], completed: [], today: TODAY });
       expect(b.groups[0].tasks[0]).toMatchObject({
-        stage: null, due: null, overdueDays: 0, progress: 0, riskLevel: null, successRate: null,
+        stage: null, stageIndex: null, due: null, overdueDays: 0, progress: 0, riskLevel: null, successRate: null,
         value: null, subtasksDone: 0, subtasksTotal: 0, latestNote: null, assigneeIds: [],
       });
     });
