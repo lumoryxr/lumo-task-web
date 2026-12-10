@@ -1106,7 +1106,7 @@ async function mockBriefProject(page: Page) {
   });
 }
 
-test("TC97 – a project exports this week's brief as an A4 image: summary, goals, stages, tasks, done, people", async ({ page }) => {
+test("TC97 – a project exports this week's brief as a 1080 px image at 3×: summary, goals, stages, tasks, done, people", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockBriefProject(page);
   await page.goto("/#/projects/prj_b");
@@ -1117,8 +1117,8 @@ test("TC97 – a project exports this week's brief as an A4 image: summary, goal
   // An overdue high-risk task puts the project off track, and the summary says why.
   await expect(poster.getByText("Off track")).toBeVisible();
   await expect(poster.getByText("2 tasks closed this week, 38% complete overall, 1 item needs attention.")).toBeVisible();
-  // A4 wide (210 mm at 96 dpi).
-  expect((await poster.boundingBox())?.width).toBe(794);
+  // 1080 px wide, exported at 3× (3240 px) for a sharp image.
+  expect((await poster.boundingBox())?.width).toBe(1080);
 
   // a. Summary: numbers, charts, and what needs attention (why, and who).
   const summary = poster.getByRole("region", { name: "Summary" });
@@ -1160,8 +1160,8 @@ test("TC97 – a project exports this week's brief as an A4 image: summary, goal
   const png = await (await import("node:fs/promises")).readFile(await download.path());
   expect(png.subarray(1, 4).toString()).toBe("PNG");
   const box = (await poster.boundingBox())!;
-  expect(png.readUInt32BE(16)).toBe(Math.round(box.width * 2));
-  expect(png.readUInt32BE(20)).toBe(Math.round(box.height * 2));
+  expect(png.readUInt32BE(16)).toBe(Math.round(box.width * 3));
+  expect(png.readUInt32BE(20)).toBe(Math.round(box.height * 3));
   await expect(page.getByText("Brief saved as an image")).toBeVisible();
 
   await page.getByRole("button", { name: "Close" }).first().click();

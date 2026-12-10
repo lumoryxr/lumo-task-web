@@ -71,11 +71,21 @@ export interface ShareBrandFooterProps {
   caption?: string;
   /** Rendered QR edge length in CSS pixels. */
   qrSize?: number;
+  /** Larger type for wide posters (e.g. the 1080px project brief). */
+  large?: boolean;
 }
 
-export function ShareBrandFooter({ surface, caption, qrSize = 52 }: ShareBrandFooterProps) {
+/** Wordmark / detail type sizes, with explicit line heights (html2canvas clips text on default leading). */
+const TYPE = {
+  small: { title: [12, 16], detail: [10, 14], gap: 2 },
+  large: { title: [16, 22], detail: [13, 18], gap: 3 },
+} as const;
+
+export function ShareBrandFooter({ surface, caption, qrSize = 52, large = false }: ShareBrandFooterProps) {
   const t = useT();
   const qr = useQrDataUrl(shareLink(surface));
+  const type = TYPE[large ? "large" : "small"];
+  const px = ([size, line]: readonly [number, number]) => ({ fontSize: `${size}px`, lineHeight: `${line}px` });
 
   return (
     <div
@@ -101,16 +111,14 @@ export function ShareBrandFooter({ surface, caption, qrSize = 52 }: ShareBrandFo
         />
       )}
       <div className="min-w-0">
-        <div className="text-[12px] font-semibold text-text-primary leading-[16px]">
+        <div className="font-semibold text-text-primary" style={px(type.title)}>
           Lumo Task
         </div>
-        {/* Line heights are explicit: html2canvas clips text inside overflow
-            boxes when it falls back to the default leading. */}
-        <div className="text-[10px] leading-[14px] text-text-muted mt-0.5 whitespace-nowrap">
+        <div className="text-text-muted whitespace-nowrap" style={{ ...px(type.detail), marginTop: type.gap }}>
           {t("share.scan")} · {SITE_LABEL}
         </div>
         {caption && (
-          <div className="text-[10px] text-text-faint mt-0.5 truncate">{caption}</div>
+          <div className="text-text-faint truncate" style={{ ...px(type.detail), marginTop: type.gap }}>{caption}</div>
         )}
       </div>
     </div>
