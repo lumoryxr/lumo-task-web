@@ -19,6 +19,9 @@ import { petLineKey } from "@/lib/petMood";
 import { useDogStore, XP_PER_TASK } from "@/store/useDogStore";
 
 /** Outcome of a bulk action — how many of the requested ids succeeded vs failed. */
+/** Most tasks fetchTasks loads in one go (one request each). */
+const MAX_FETCH_TASKS = 50;
+
 export interface BatchResult {
   ok: number;
   failed: number;
@@ -55,6 +58,8 @@ interface TasksState {
   moveBatch: (ids: string[], quadrant: Task["quadrant"]) => Promise<BatchResult>;
   parseTaskText: (text: string, locale?: string) => Promise<{ title: string; quadrant: string; due: string | null; duration: number | null; confidence: number }>;
   fetchAllCompleted: () => Promise<import("@/types/task").CompletedEntry[]>;
+  /** Tasks by id, closed ones included — best effort: ones that fail to load are skipped. */
+  fetchTasks: (ids: string[]) => Promise<Task[]>;
   addSubtask: (taskId: string, title: string) => Promise<void>;
   toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
   deleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
@@ -286,6 +291,11 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   },
   async fetchAllCompleted() {
     return api.listAllCompleted();
+  },
+  async fetchTasks(ids) {
+    const unique = [...new Set(ids)].slice(0, MAX_FETCH_TASKS);
+    const results = await Promise.allSettled(unique.map((id) => api.getTask(id)));
+    return results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
   },
 
   async addSubtask(taskId, title) {

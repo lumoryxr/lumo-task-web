@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { computeProjectBrief, weekRange } from "../projectBrief";
+import { closedThisWeekTaskIds, computeProjectBrief, weekRange } from "../projectBrief";
 import type { CompletedEntry, Task } from "@/types/task";
 
 // Thursday 10 Dec 2026, 09:00 local → the week is Mon 7 – Sun 13 Dec.
@@ -38,6 +38,20 @@ describe("weekRange", () => {
   });
 });
 
+describe("closedThisWeekTaskIds", () => {
+  it("is the task ids closed this week (entries without one are skipped)", () => {
+    const ids = closedThisWeekTaskIds(
+      [
+        { ...done("a", at(2026, 12, 8)), taskId: "T1" },
+        { ...done("b", at(2026, 12, 1)), taskId: "T0" },
+        done("c", at(2026, 12, 9)),
+      ],
+      TODAY,
+    );
+    expect(ids).toEqual(["T1"]);
+  });
+});
+
 describe("computeProjectBrief", () => {
   it("overall progress counts every closed task against closed + open", () => {
     const b = computeProjectBrief({
@@ -64,16 +78,6 @@ describe("computeProjectBrief", () => {
     expect(b.doneThisWeek[0].date).toBe("2026-12-09");
   });
 
-  it("collects this week's progress notes across the project's tasks, newest first", () => {
-    const a = task({ progress_log: [note("n1", "2026-12-08", "API draft done"), note("n0", "2026-12-04", "old")] });
-    const b2 = task({ completed: true, progress_log: [note("n2", "2026-12-10", "Shipped to beta")] });
-    const b = computeProjectBrief({ project: project(), tasks: [a, b2], completed: [], today: TODAY });
-    expect(b.updates.map((u) => [u.taskId, u.date, u.text])).toEqual([
-      [b2.id, "2026-12-10", "Shipped to beta"],
-      [a.id, "2026-12-08", "API draft done"],
-    ]);
-  });
-
   it("flags open tasks that are overdue, high risk or unlikely to succeed — most urgent first", () => {
     const overdue = task({ due: "2026-12-07" });
     const veryOverdue = task({ due: "2026-12-01", risk_level: "medium" });
@@ -92,16 +96,6 @@ describe("computeProjectBrief", () => {
     expect(b.attention[1]).toMatchObject({ overdueDays: 3 });
     expect(b.attention[2].reasons).toEqual(["high_risk"]);
     expect(b.attention[3]).toMatchObject({ reasons: ["low_success"], successRate: 40 });
-  });
-
-  it("coming up = open tasks due in the next 7 days that are not already flagged, soonest first", () => {
-    const today = task({ due: "2026-12-10" });
-    const sun = task({ due: "2026-12-13" });
-    const in7 = task({ due: "2026-12-17" });
-    const in8 = task({ due: "2026-12-18" });
-    const risky = task({ due: "2026-12-11", risk_level: "high" });
-    const b = computeProjectBrief({ project: project(), tasks: [in8, sun, risky, in7, today], completed: [], today: TODAY });
-    expect(b.upcoming.map((x) => x.taskId)).toEqual([today.id, sun.id, in7.id]);
   });
 
   it("health: on track with nothing flagged", () => {
@@ -144,8 +138,8 @@ describe("computeProjectBrief", () => {
       today: TODAY,
     });
     expect(b.goals).toEqual([
-      { text: "MAU", pct: 25, done: false, confidence: "on_track" },
-      { text: "Launch", pct: 100, done: true, confidence: undefined },
+      { text: "MAU", pct: 25, done: false, confidence: "on_track", kpi: true, current: 25, target: 100, start: undefined, unit: undefined },
+      { text: "Launch", pct: 100, done: true, confidence: undefined, kpi: false, current: undefined, target: undefined, start: undefined, unit: undefined },
     ]);
   });
 
@@ -161,6 +155,163 @@ describe("computeProjectBrief", () => {
 
   it("an empty project is 0% and on track", () => {
     const b = computeProjectBrief({ project: project(), tasks: [], completed: [], today: TODAY });
-    expect(b).toMatchObject({ progressPct: 0, total: 0, health: "on_track", updates: [], attention: [], upcoming: [], doneThisWeek: [] });
+    expect(b).toMatchObject({ progressPct: 0, total: 0, health: "on_track", attention: [], doneThisWeek: [], groups: [], people: [], nextCount: 0 });
+  });
+
+  it("counts what closed on each day of the week, Monday to Sunday", () => {
+    const b = computeProjectBrief({
+      project: project(),
+      tasks: [],
+      completed: [done("a", at(2026, 12, 7, 9)), done("b", at(2026, 12, 7, 15)), done("c", at(2026, 12, 9)), done("old", at(2026, 12, 1))],
+      today: TODAY,
+    });
+    expect(b.daily).toEqual([
+      { date: "2026-12-07", count: 2 },
+      { date: "2026-12-08", count: 0 },
+      { date: "2026-12-09", count: 1 },
+      { date: "2026-12-10", count: 0 },
+      { date: "2026-12-11", count: 0 },
+      { date: "2026-12-12", count: 0 },
+      { date: "2026-12-13", count: 0 },
+    ]);
+  });
+
+  describe("open tasks by group", () => {
+    const sections = [{ id: "g1", name: "Design" }, { id: "g2", name: "Build" }, { id: "g3", name: "Empty" }];
+    const stages = [{ id: "s1", name: "Plan" }];
+
+    it("follows the project's group order, ungrouped last, and skips empty groups", () => {
+      const b = computeProjectBrief({
+        project: project({ sections, stages }),
+        tasks: [task({ section_id: "g2" }), task(), task({ section_id: "g1" }), task({ section_id: "gone" }), task({ section_id: "g1", completed: true })],
+        completed: [],
+        today: TODAY,
+      });
+      expect(b.groups.map((g) => [g.id, g.name, g.tasks.length])).toEqual([
+        ["g1", "Design", 1],
+        ["g2", "Build", 1],
+        [null, null, 2],
+      ]);
+    });
+
+    it("puts overdue work first, then by due date (no date last)", () => {
+      const later = task({ due: "2026-12-20" });
+      const none = task();
+      const soon = task({ due: "2026-12-11" });
+      const late = task({ due: "2026-12-08" });
+      const b = computeProjectBrief({ project: project(), tasks: [later, none, soon, late], completed: [], today: TODAY });
+      expect(b.groups[0].tasks.map((r) => r.taskId)).toEqual([late.id, soon.id, later.id, none.id]);
+    });
+
+    it("carries each task's key facts and its latest progress note", () => {
+      const t1 = task({
+        section_id: "g1",
+        stage_id: "s1",
+        assignee_ids: ["u1", "u2"],
+        due: "2026-12-08",
+        progress: 60,
+        risk_level: "high",
+        success_rate: 70,
+        value_amount: 120000,
+        value_currency: "CNY",
+        subtasks: [
+          { id: "a", title: "A", completed: true },
+          { id: "b", title: "B", completed: false },
+          { id: "c", title: "C", completed: true },
+        ],
+        progress_log: [
+          note("n1", "2026-12-09", "Older", "2026-12-09T08:00:00Z"),
+          note("n2", "2026-12-09", "Newest", "2026-12-09T18:00:00Z"),
+          note("n0", "2026-11-30", "Last month"),
+        ],
+      });
+      const b = computeProjectBrief({ project: project({ sections, stages }), tasks: [t1], completed: [], today: TODAY });
+      expect(b.groups[0].tasks[0]).toEqual({
+        taskId: t1.id,
+        title: t1.title,
+        assigneeIds: ["u1", "u2"],
+        stage: "Plan",
+        due: "2026-12-08",
+        overdueDays: 2,
+        progress: 60,
+        riskLevel: "high",
+        successRate: 70,
+        value: { amount: 120000, currency: "CNY" },
+        subtasksDone: 2,
+        subtasksTotal: 3,
+        latestNote: { text: "Newest", date: "2026-12-09" },
+      });
+    });
+
+    it("a task with no notes, value or stage reads as empty, not zero", () => {
+      const b = computeProjectBrief({ project: project(), tasks: [task()], completed: [], today: TODAY });
+      expect(b.groups[0].tasks[0]).toMatchObject({
+        stage: null, due: null, overdueDays: 0, progress: 0, riskLevel: null, successRate: null,
+        value: null, subtasksDone: 0, subtasksTotal: 0, latestNote: null, assigneeIds: [],
+      });
+    });
+  });
+
+  describe("this week's closed tasks with their subtasks", () => {
+    const entry = (id: string, taskId: string, completedAt: string, extra: Partial<CompletedEntry> = {}) => ({
+      ...done(id, completedAt), taskId, ...extra,
+    });
+
+    it("takes subtasks and owner from the fetched task, else from the history entry", () => {
+      const fetched = task({
+        id: "T1",
+        completed: true,
+        assignee_ids: ["u1"],
+        subtasks: [{ id: "s1", title: "Spec", completed: true }, { id: "s2", title: "Review", completed: false }],
+      });
+      const b = computeProjectBrief({
+        project: project(),
+        tasks: [],
+        completed: [
+          entry("e1", "T1", at(2026, 12, 9)),
+          entry("e2", "T2", at(2026, 12, 8), { subtasks: [{ id: "x", title: "Snapshot", completed: true }] }),
+        ],
+        completedTasks: [fetched],
+        today: TODAY,
+      });
+      expect(b.doneThisWeek).toEqual([
+        { id: "e1", taskId: "T1", title: { en: "e1", zh: "e1" }, date: "2026-12-09", assigneeId: "u1", subtasks: fetched.subtasks },
+        { id: "e2", taskId: "T2", title: { en: "e2", zh: "e2" }, date: "2026-12-08", assigneeId: null, subtasks: [{ id: "x", title: "Snapshot", completed: true }] },
+      ]);
+    });
+  });
+
+  describe("people", () => {
+    it("per person: tasks closed this week, subtasks done in them, open tasks and what is planned next", () => {
+      const closed = task({
+        id: "C1",
+        completed: true,
+        assignee_ids: ["ann"],
+        subtasks: [
+          { id: "a", title: "a", completed: true },
+          { id: "b", title: "b", completed: true, assignee_id: "bob" },
+          { id: "c", title: "c", completed: false, assignee_id: "bob" },
+        ],
+      });
+      const b = computeProjectBrief({
+        project: project(),
+        tasks: [
+          task({ assignee_ids: ["ann"], due: "2026-12-12" }), // next (due in the week ahead)
+          task({ assignee_ids: ["ann", "bob"], scheduled_start: "2026-12-15T09:00" }), // next for both (scheduled)
+          task({ assignee_ids: ["bob"], due: "2026-12-30" }), // open, not next
+          task({ due: "2026-12-11" }), // unassigned, next
+          task({ assignee_ids: ["bob"], due: "2026-12-01" }), // overdue: open, not "next"
+        ],
+        completed: [{ ...done("e1", at(2026, 12, 9)), taskId: "C1" }, { ...done("e0", at(2026, 11, 20)), taskId: "C0" }],
+        completedTasks: [closed],
+        today: TODAY,
+      });
+      expect(b.people).toEqual([
+        { id: "ann", done: 1, subtasksDone: 1, open: 2, next: 2 },
+        { id: "bob", done: 0, subtasksDone: 1, open: 3, next: 1 },
+        { id: null, done: 0, subtasksDone: 0, open: 1, next: 1 },
+      ]);
+      expect(b.nextCount).toBe(3);
+    });
   });
 });

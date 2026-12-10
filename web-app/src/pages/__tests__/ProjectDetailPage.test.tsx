@@ -39,8 +39,9 @@ vi.mock("@/store/useProjectsStore", () => ({
 }));
 
 let tasksState: any[] = [];
+const mockFetchTasks = vi.fn(async (_ids: string[]): Promise<unknown[]> => []);
 vi.mock("@/store/useTasksStore", () => ({
-  useTasksStore: (sel: any) => sel({ tasks: tasksState, create: vi.fn() }),
+  useTasksStore: (sel: any) => sel({ tasks: tasksState, create: vi.fn(), fetchTasks: mockFetchTasks }),
 }));
 
 const mockOpenQuickCreate = vi.fn();
@@ -114,6 +115,20 @@ describe("ProjectDetailPage polish", () => {
     expect(brief.doneThisWeek).toHaveLength(1);
     fireEvent.click(screen.getByText("close-brief"));
     expect(screen.queryByRole("dialog", { name: "brief" })).toBeNull();
+  });
+
+  it("the brief loads this week's closed tasks in full, so it can list their owner and subtasks", async () => {
+    const now = new Date();
+    completedState = { p1: [{ id: "c1", taskId: "T1", title: { en: "c1" }, duration: 0, completedAt: now.toISOString(), projectId: "p1" }] };
+    const subtasks = [{ id: "s1", title: "Draft", completed: true }];
+    mockFetchTasks.mockResolvedValueOnce([{ id: "T1", completed: true, assignee_ids: ["u1"], subtasks }]);
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /project\.brief\.button/ }));
+    expect(mockFetchTasks).toHaveBeenCalledWith(["T1"]);
+    await waitFor(() => {
+      const { brief } = briefProps.mock.calls.at(-1)?.[0] as { brief: { doneThisWeek: Array<{ assigneeId: string | null; subtasks: unknown[] }> } };
+      expect(brief.doneThisWeek[0]).toMatchObject({ assigneeId: "u1", subtasks });
+    });
   });
 
   it("the overview shows the total value of the project's open tasks, per currency", () => {
@@ -270,21 +285,61 @@ describe("ProjectDetailPage polish", () => {
       expect(cur).toHaveValue("42");
     });
 
-    it("a new KPI goal takes grouped numbers; an unreadable target is flagged, not dropped", () => {
+    it("a new KPI goal is created in a dialog with name, target, unit and current value", async () => {
       renderPage();
-      fireEvent.change(screen.getByPlaceholderText("project.goals.placeholder"), { target: { value: "ARR" } });
-      const target = screen.getByRole("textbox", { name: "project.goals.target" });
+      // No inline add row any more — the add button opens the goal dialog.
+      expect(screen.queryByPlaceholderText("project.goals.placeholder")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "project.goals.add" }));
+      const dialog = screen.getByRole("dialog", { name: "project.goal.new" });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "project.goal.field.name" }), { target: { value: "ARR" } });
+      const target = within(dialog).getByRole("textbox", { name: "project.goals.target" });
       fireEvent.change(target, { target: { value: "a lot" } });
-      fireEvent.keyDown(target, { key: "Enter" });
       expect(target).toHaveAttribute("aria-invalid", "true");
-      expect(screen.getByRole("alert")).toHaveTextContent("project.goals.numberInvalid");
-      expect(mockUpdate).not.toHaveBeenCalled();
+      expect(within(dialog).getByRole("button", { name: "project.goals.add" })).toBeDisabled();
       fireEvent.change(target, { target: { value: "2000000" } });
       expect(target).toHaveValue("2,000,000");
-      fireEvent.keyDown(target, { key: "Enter" });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "project.goals.unit" }), { target: { value: "USD" } });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "project.goal.field.current" }), { target: { value: "300000" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "project.goals.add" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "project.goal.new" })).toBeNull());
       expect(mockUpdate).toHaveBeenCalledWith("p1", {
-        goals: [{ text: "ARR", done: false, target: 2000000, current: 0 }],
+        goals: [{ text: "ARR", done: false, target: 2000000, current: 300000, unit: "USD" }],
       });
+    });
+
+    it("an existing goal's name, target, unit and current value are edited in the same dialog", async () => {
+      project.goals = [
+        { text: "Ship v1", done: true },
+        { text: "Revenue", done: false, target: 100, current: 42, confidence: "on_track" },
+      ];
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "project.goal.edit: Revenue" }));
+      const dialog = screen.getByRole("dialog", { name: "project.goal.edit" });
+      const name = within(dialog).getByRole("textbox", { name: "project.goal.field.name" });
+      expect(name).toHaveValue("Revenue");
+      fireEvent.change(name, { target: { value: "Revenue (k)" } });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "project.goals.target" }), { target: { value: "120" } });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "project.goals.unit" }), { target: { value: "k" } });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "project.goal.field.current" }), { target: { value: "60" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "project.save" }));
+      await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
+      expect(mockUpdate).toHaveBeenCalledWith("p1", {
+        goals: [
+          { text: "Ship v1", done: true },
+          { text: "Revenue (k)", done: false, target: 120, current: 60, unit: "k", confidence: "on_track" },
+        ],
+      });
+    });
+
+    it("a plain goal can be renamed or given a target from its edit button", async () => {
+      project.goals = [{ text: "Ship v1", done: false }];
+      renderPage();
+      fireEvent.click(screen.getByRole("button", { name: "project.goal.edit: Ship v1" }));
+      const dialog = screen.getByRole("dialog", { name: "project.goal.edit" });
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "project.goal.field.name" }), { target: { value: "Ship v1.0" } });
+      fireEvent.click(within(dialog).getByRole("button", { name: "project.save" }));
+      await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
+      expect(mockUpdate).toHaveBeenCalledWith("p1", { goals: [{ text: "Ship v1.0", done: false }] });
     });
   });
 

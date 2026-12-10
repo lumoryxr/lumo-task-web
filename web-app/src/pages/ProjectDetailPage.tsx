@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useT } from "@/i18n/useT";
 import { useProjectsStore } from "@/store/useProjectsStore";
@@ -6,13 +6,14 @@ import { useTasksStore } from "@/store/useTasksStore";
 import { useAppStore } from "@/store/useAppStore";
 import { formatValueTotals, valueTotals } from "@/lib/taskValue";
 import { useAuthStore } from "@/store/useAuthStore";
-import type { CompletedEntry, ProjectColor, ProjectGoal, GoalConfidence } from "@/types/task";
+import type { CompletedEntry, ProjectColor, ProjectGoal, GoalConfidence, Task } from "@/types/task";
 import { ProjectBoard } from "@/components/ProjectBoard";
 import { ProjectTaskGroups } from "@/components/ProjectTaskGroups";
 import { ProjectStagesEditor } from "@/components/ProjectStagesEditor";
 import { ProjectNotesModal } from "@/components/ProjectNotesModal";
 import { ProjectFormModal } from "@/components/ProjectFormModal";
 import { ProjectBriefCard } from "@/components/ProjectBriefCard";
+import { GoalFormModal } from "@/components/GoalFormModal";
 import { TaskHistoryButton } from "@/components/TaskHistory";
 import { ProgressRing } from "@/components/ProgressRing";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -20,8 +21,8 @@ import { useShellOutlet } from "@/components/shellOutletContext";
 import { AddExistingTaskModal } from "@/components/AddExistingTaskModal";
 import { EmptyState } from "@/components/EmptyState";
 import { ProjectDetailSkeleton } from "@/components/skeletons";
-import { computeProjectBrief } from "@/utils/projectBrief";
-import { isKpiGoal, goalPct, parseTarget, nextConfidence } from "@/utils/goalKpi";
+import { closedThisWeekTaskIds, computeProjectBrief } from "@/utils/projectBrief";
+import { isKpiGoal, goalPct, nextConfidence } from "@/utils/goalKpi";
 import { formatNumber, groupDigits, parseGroupedNumber } from "@/lib/numberFormat";
 import { GroupedNumberInput } from "@/components/GroupedNumberInput";
 import { IconArrowLeft, IconCheck, IconEdit, IconClose, IconMore, IconNote, IconPlus, IconProject, IconShare, IconStages, IconTrash } from "@/components/icons";
@@ -52,6 +53,7 @@ export function ProjectDetailPage() {
   const update = useProjectsStore((s) => s.update);
   const remove = useProjectsStore((s) => s.remove);
   const tasks = useTasksStore((s) => s.tasks);
+  const fetchTasks = useTasksStore((s) => s.fetchTasks);
   const doneCount = useProjectsStore((s) => (id ? s.doneCounts[id] ?? 0 : 0));
   const focusMinutes = useProjectsStore((s) => (id ? s.focusMinutes[id] ?? 0 : 0));
   const completedHistory = useProjectsStore((s) => (id ? s.completedByProject[id] : undefined)) ?? NO_HISTORY;
@@ -83,13 +85,8 @@ export function ProjectDetailPage() {
     };
   }, [moreOpen]);
 
-  const [newGoal, setNewGoal] = useState("");
-  const [newGoalStart, setNewGoalStart] = useState("");
-  const [newGoalTarget, setNewGoalTarget] = useState("");
-  // A start/target that can't be read is flagged instead of quietly dropped
-  // (which used to turn a KPI goal into a plain one).
-  const [goalNumberError, setGoalNumberError] = useState<null | { start: boolean; target: boolean }>(null);
-  const [newGoalUnit, setNewGoalUnit] = useState("");
+  // Goal dialog: { index: null } adds a goal, { index: i } edits goals[i].
+  const [goalDialog, setGoalDialog] = useState<null | { index: number | null }>(null);
 
   const [editOpen, setEditOpen] = useState(false);
 
@@ -97,6 +94,18 @@ export function ProjectDetailPage() {
   useEffect(() => {
     void loadProgress();
   }, [loadProgress]);
+
+  // The brief lists this week's closed tasks with their owner and subtasks:
+  // load those tasks in full while it is open (history entries are snapshots).
+  const [briefClosed, setBriefClosed] = useState<Task[]>([]);
+  useEffect(() => {
+    if (!briefOpen) return;
+    const ids = closedThisWeekTaskIds(completedHistory, new Date());
+    if (ids.length === 0) return;
+    let alive = true;
+    void fetchTasks(ids).then((loaded) => { if (alive) setBriefClosed(loaded); });
+    return () => { alive = false; };
+  }, [briefOpen, completedHistory, fetchTasks]);
 
   if (!project) {
     // On a cold deep-link/refresh the projects list is still loading async
@@ -124,28 +133,8 @@ export function ProjectDetailPage() {
   function setGoals(next: ProjectGoal[]) {
     update(pid, { goals: next });
   }
-  function addGoal() {
-    const text = newGoal.trim();
-    if (!text) return;
-    const target = parseTarget(newGoalTarget);
-    // `start` only applies to a KPI goal; a positive baseline means progress is
-    // measured start→target and current seeds at the baseline (0% to begin).
-    const startNum = parseGroupedNumber(newGoalStart);
-    const badTarget = newGoalTarget.trim() !== "" && target === undefined;
-    const badStart = startNum !== null && !Number.isFinite(startNum);
-    if (badTarget || badStart) {
-      setGoalNumberError({ start: badStart, target: badTarget });
-      return;
-    }
-    const start = startNum !== null && startNum > 0 ? startNum : undefined;
-    const goal: ProjectGoal = target
-      ? { text, done: false, target, start, current: start ?? 0, unit: newGoalUnit.trim() || undefined }
-      : { text, done: false };
-    setGoals([...goals, goal]);
-    setNewGoal("");
-    setNewGoalStart("");
-    setNewGoalTarget("");
-    setNewGoalUnit("");
+  function saveGoal(index: number | null, goal: ProjectGoal) {
+    return update(pid, { goals: index === null ? [...goals, goal] : goals.map((g, idx) => (idx === index ? goal : g)) });
   }
   function toggleGoal(i: number) {
     setGoals(goals.map((g, idx) => (idx === i ? { ...g, done: !g.done } : g)));
@@ -158,10 +147,6 @@ export function ProjectDetailPage() {
   }
   function removeGoal(i: number) {
     setGoals(goals.filter((_, idx) => idx !== i));
-  }
-
-  function onEnter(e: KeyboardEvent, fn: () => void) {
-    if (e.key === "Enter") { e.preventDefault(); fn(); }
   }
 
   const primary = COLOR_PRIMARY[project.color];
@@ -424,53 +409,19 @@ export function ProjectDetailPage() {
               onRemove={() => setPendingGoalRemove(i)}
               onSetCurrent={(v) => setGoalCurrent(i, v)}
               onCycleConfidence={() => cycleGoalConfidence(i)}
+              onEdit={() => setGoalDialog({ index: i })}
             />
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <input
-            value={newGoal}
-            onChange={(e) => setNewGoal(e.target.value)}
-            onKeyDown={(e) => onEnter(e, addGoal)}
-            placeholder={t("project.goals.placeholder")}
-            className="inline-input flex-1 min-w-[140px] text-sm"
-          />
-          <GroupedNumberInput
-            value={newGoalStart}
-            onValueChange={(v) => { setNewGoalStart(v); setGoalNumberError(null); }}
-            onKeyDown={(e) => onEnter(e, addGoal)}
-            placeholder={t("project.goals.start")}
-            aria-label={t("project.goals.start")}
-            aria-invalid={goalNumberError?.start || undefined}
-            className="inline-input w-24 text-sm tabular-nums"
-          />
-          <GroupedNumberInput
-            value={newGoalTarget}
-            onValueChange={(v) => { setNewGoalTarget(v); setGoalNumberError(null); }}
-            onKeyDown={(e) => onEnter(e, addGoal)}
-            placeholder={t("project.goals.target")}
-            aria-label={t("project.goals.target")}
-            aria-invalid={goalNumberError?.target || undefined}
-            className="inline-input w-24 text-sm tabular-nums"
-          />
-          <input
-            value={newGoalUnit}
-            onChange={(e) => setNewGoalUnit(e.target.value)}
-            onKeyDown={(e) => onEnter(e, addGoal)}
-            placeholder={t("project.goals.unit")}
-            aria-label={t("project.goals.unit")}
-            maxLength={12}
-            className="inline-input w-16 text-sm"
-          />
-          <button onClick={addGoal} aria-label={t("project.goals.add")} className="text-text-secondary hover:text-text-primary transition-colors">
-            <IconPlus size={16} />
-          </button>
-        </div>
-        {goalNumberError && (
-          <p role="alert" className="mt-1.5 text-xs" style={{ color: "var(--status-urgent)" }}>
-            {t("project.goals.numberInvalid")}
-          </p>
-        )}
+        <button
+          type="button"
+          onClick={() => setGoalDialog({ index: null })}
+          aria-label={t("project.goals.add")}
+          className="flex items-center gap-1.5 text-xs text-text-secondary hover:text-text-primary transition-colors"
+        >
+          <IconPlus size={14} />
+          {t("project.goals.add")}
+        </button>
       </Section>
 
       {briefOpen && (
@@ -480,10 +431,19 @@ export function ProjectDetailPage() {
             project,
             tasks: tasks.filter((tk) => tk.project_id === pid),
             completed: completedHistory,
+            completedTasks: briefClosed,
             today: new Date(),
           })}
           userName={userName}
           onClose={() => setBriefOpen(false)}
+        />
+      )}
+
+      {goalDialog && (
+        <GoalFormModal
+          goal={goalDialog.index === null ? undefined : goals[goalDialog.index]}
+          onSave={(g) => saveGoal(goalDialog.index, g)}
+          onClose={() => setGoalDialog(null)}
         />
       )}
 
@@ -565,6 +525,7 @@ function GoalItem({
   onRemove,
   onSetCurrent,
   onCycleConfidence,
+  onEdit,
 }: {
   goal: ProjectGoal;
   deleteLabel: string;
@@ -572,6 +533,7 @@ function GoalItem({
   onRemove: () => void;
   onSetCurrent: (v: number) => void;
   onCycleConfidence: () => void;
+  onEdit: () => void;
 }) {
   const t = useT();
   const locale = useAppStore((s) => s.locale);
@@ -598,9 +560,19 @@ function GoalItem({
         >
           {goal.done && <IconCheck size={11} strokeWidth={2.5} />}
         </button>
-        <span className="flex-1 text-sm" style={{ color: goal.done ? "var(--text-faint)" : "var(--text-primary)", textDecoration: goal.done ? "line-through" : "none" }}>
+        {/* Actions sit right after the text (not at the row's far edge, where the floating pet can cover them). */}
+        <span className="min-w-0 text-sm" style={{ color: goal.done ? "var(--text-faint)" : "var(--text-primary)", textDecoration: goal.done ? "line-through" : "none" }}>
           {goal.text}
         </span>
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={`${t("project.goal.edit")}: ${goal.text}`}
+          title={t("project.goal.edit")}
+          className="flex-shrink-0 opacity-0 group-hover:opacity-100 hover-reveal text-text-faint hover:text-text-secondary transition-opacity"
+        >
+          <IconEdit size={13} />
+        </button>
         <button
           onClick={onRemove}
           aria-label={`${deleteLabel}: ${goal.text}`}
@@ -641,6 +613,15 @@ function GoalItem({
           {goal.confidence ? t(`project.goal.confidence.${goal.confidence}`) : t("project.goal.confidence.set")}
         </button>
         <span className="text-sm font-semibold tabular-nums" style={{ color: "var(--accent-primary)" }}>{pct}%</span>
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={`${t("project.goal.edit")}: ${goal.text}`}
+          title={t("project.goal.edit")}
+          className="flex-shrink-0 opacity-0 group-hover:opacity-100 hover-reveal text-text-faint hover:text-text-secondary transition-opacity"
+        >
+          <IconEdit size={13} />
+        </button>
         <button
           onClick={onRemove}
           aria-label={`${deleteLabel}: ${goal.text}`}
