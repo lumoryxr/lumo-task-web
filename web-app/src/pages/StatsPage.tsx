@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { IconCalendar, IconCheck, IconClock, IconHabit, IconMatrix, IconNote, IconProject, IconShare, IconSparkle, IconStats } from "@/components/icons";
 import { useT } from "@/i18n/useT";
 import { useAppStore } from "@/store/useAppStore";
+import { formatNumber } from "@/lib/numberFormat";
 import { selectIsSignedIn, useAuthStore } from "@/store/useAuthStore";
 import { useHabitsStore } from "@/store/useHabitsStore";
 import { useTasksStore } from "@/store/useTasksStore";
@@ -121,10 +122,10 @@ export function StatsPage() {
     : 0;
 
   const focusHours = (week.focusMinutes / 60).toFixed(1);
-  const allFocusHours = (allTime.focusMinutes / 60).toFixed(0);
+  const allFocusHours = formatNumber(Math.round(allTime.focusMinutes / 60), locale);
   const dateLocale = locale === "zh" ? "zh-CN" : "en-US";
   const weekLabel = `${week.weekStart.toLocaleDateString(dateLocale, { month: "short", day: "numeric" })} – ${week.weekEnd.toLocaleDateString(dateLocale, { month: "short", day: "numeric" })}`;
-  const fmtHours = (min: number) => (min >= 600 ? String(Math.round(min / 60)) : (min / 60).toFixed(1));
+  const fmtHours = (min: number) => (min >= 600 ? formatNumber(Math.round(min / 60), locale) : (min / 60).toFixed(1));
   const fmtDay = (iso: string) => {
     const [y, m, d] = iso.split("-").map(Number);
     return new Date(y, m - 1, d).toLocaleDateString(dateLocale, { month: "short", day: "numeric", weekday: "short" });
@@ -295,7 +296,7 @@ export function StatsPage() {
               <StatTile
                 icon={<IconCheck size={15} strokeWidth={2} />}
                 label={t("stats.kpi.tasks")}
-                value={String(dash.tasks)}
+                value={formatNumber(dash.tasks, locale)}
                 delta={deltaPct(dash.tasks, dash.prevTasks)}
                 rangeDays={range}
                 trend={dash.daily.map((p) => p.count)}
@@ -304,7 +305,7 @@ export function StatsPage() {
                 icon={<IconClock size={15} />}
                 label={t("stats.kpi.focus")}
                 value={`${fmtHours(dash.focusMinutes)}${t("stats.hours")}`}
-                sub={`${dash.focusMinutes} ${t("stats.mins")}`}
+                sub={`${formatNumber(dash.focusMinutes, locale)} ${t("stats.mins")}`}
                 delta={deltaPct(dash.focusMinutes, dash.prevFocusMinutes)}
                 rangeDays={range}
                 trend={dash.daily.map((p) => p.minutes)}
@@ -318,7 +319,7 @@ export function StatsPage() {
               <StatTile
                 icon={<IconStats size={15} />}
                 label={t("stats.kpi.avg")}
-                value={String(dash.avgPerActiveDay)}
+                value={formatNumber(dash.avgPerActiveDay, locale)}
                 sub={t("stats.kpi.avg.sub").replace("{n}", String(dash.activeDays)).replace("{d}", String(range))}
               />
             </div>
@@ -365,7 +366,7 @@ export function StatsPage() {
             <section aria-labelledby="stats-alltime" className="surface-card p-4 sm:p-5">
               <h2 id="stats-alltime" className="text-[14px] font-semibold text-text-primary mb-3">{t("stats.alltime")}</h2>
               <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <AllTimeFigure label={t("stats.tasks")} value={String(allTime.tasksCompleted)} />
+                <AllTimeFigure label={t("stats.tasks")} value={formatNumber(allTime.tasksCompleted, locale)} />
                 <AllTimeFigure label={t("stats.focus")} value={`${allFocusHours}${t("stats.hours")}`} />
                 <AllTimeFigure label={t("stats.best")} value={`${allTime.bestStreak} ${t("stats.days")}`} />
                 {bestHabitStreak > 0 && (

@@ -80,6 +80,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Also:** the success-rate field's "%" shows only once a rate is set.
 
 ### Fixed
+- fix(tasks): **a task's value (价值 / 空间) is no longer lost on save.**
+  - **What was wrong:** an amount written the way people write money — `10万`, `1.5亿`, `30k`, `￥5,000`, full-width `１００` from a Chinese IME — couldn't be read, so it was saved as "no value". The field still showed what was typed and the save reported success, so the value just disappeared.
+  - **Now:**
+    - Those forms are read correctly: 万 / 亿 / 千 / 百万, k / w / M / bn, currency marks (¥ ￥ $ € £ HK$, 元, ISO codes) and full-width digits.
+    - When an amount is interpreted, the field says what will be saved ("Saves as ¥125,000").
+    - Anything still unreadable gets a red border and an explanation, and Save / Create stay disabled (Ctrl+Enter too) until it's fixed. It is never saved as empty.
+  - **Same class of bug, also fixed:** clearing a project goal's current value, or typing something unreadable, silently reset it to 0 on blur. It now puts the stored value back. A new goal whose start or target can't be read is flagged instead of quietly becoming a plain (non-KPI) goal.
+  - **New guards ("saved means persisted" is now a key check — see CLAUDE.md, the PR review checklist and `docs/testing/strategy.md`):**
+    - **Backend round-trip suite** (`tasks-roundtrip.test.ts`): every task PATCH field is written, changed, cleared and read back from a fresh GET. Its sample table is keyed by the contract, so a new field without a sample fails.
+    - **Store check** (`web-app/src/lib/persistCheck.ts`): after a task is created or updated, fields the server stores as sent are compared with its answer. If the server didn't keep one (e.g. an older server dropping a field it doesn't know), an error names the field and the form stays open, instead of a silent "saved".
+- feat(ui): **numbers are grouped with commas.**
+  - **While typing:** the value field and project goal numbers (start / target / current) group thousands as you type (`1,234,567`), keeping the cursor in place.
+  - **On screen:** goal numbers, stats totals (tasks, focus minutes and hours, the daily table) and countdown day counts are grouped too.
+  - **Shared helpers:** `formatNumber` / `groupDigits` (`src/lib/numberFormat.ts`) and `GroupedNumberInput`.
 - fix(desktop): **the Windows app no longer seems to freeze after the installer's Finish or on first launch.**
   - **Cause 1, no window:** the window was only created after the bundled backend answered. On first launch the backend first creates the database, so nothing appeared for several seconds, and the installer (which waits for the launched app to respond) looked stuck on Finish.
     - The window now opens at once on a small branded splash ("Starting…"; after 4 s also "The first launch takes a little longer…") and switches to the app when the backend is ready.

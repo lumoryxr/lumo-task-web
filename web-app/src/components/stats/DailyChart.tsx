@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
+import { formatNumber } from "@/lib/numberFormat";
 import { useT } from "@/i18n/useT";
 import type { DailyPoint } from "@/utils/statsDashboard";
 
@@ -179,8 +180,8 @@ export function DailyChart({ points, locale }: { points: DailyPoint[]; locale: s
           {points.map((p) => (
             <tr key={p.date}>
               <td>{p.date}</td>
-              <td>{p.count}</td>
-              <td>{p.minutes}</td>
+              <td>{formatNumber(p.count, locale)}</td>
+              <td>{formatNumber(p.minutes, locale)}</td>
             </tr>
           ))}
         </tbody>

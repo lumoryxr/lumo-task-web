@@ -549,11 +549,39 @@ describe("responsive dialog frame", () => {
   describe("value (价值 / 空间)", () => {
     it("pre-fills the value and saves a change", async () => {
       setup({ ...TASK, value_amount: 8000, value_currency: "EUR" });
-      expect(screen.getByRole("textbox", { name: "task.value" })).toHaveValue("8000");
+      expect(screen.getByRole("textbox", { name: "task.value" })).toHaveValue("8,000");
       fireEvent.change(screen.getByRole("textbox", { name: "task.value" }), { target: { value: "12,500" } });
       fireEvent.click(getSaveBtn());
       await waitFor(() =>
         expect(mockUpdate).toHaveBeenCalledWith("t1", expect.objectContaining({ value_amount: 12500, value_currency: "EUR" })),
+      );
+    });
+
+    it("saves an amount written with 万 (it used to be saved as no value)", async () => {
+      setup({ ...TASK, value_amount: 8000, value_currency: "CNY" });
+      fireEvent.change(screen.getByRole("textbox", { name: "task.value" }), { target: { value: "10万" } });
+      fireEvent.click(getSaveBtn());
+      await waitFor(() =>
+        expect(mockUpdate).toHaveBeenCalledWith("t1", expect.objectContaining({ value_amount: 100000, value_currency: "CNY" })),
+      );
+    });
+
+    it("won't save while the amount can't be read — not even with Ctrl+Enter", async () => {
+      mockUpdate.mockClear();
+      setup({ ...TASK, value_amount: 8000, value_currency: "CNY" });
+      fireEvent.change(screen.getByRole("textbox", { name: "task.value" }), { target: { value: "8千块左右" } });
+      expect(screen.getByRole("alert")).toHaveTextContent("task.value.unreadable");
+      expect(getSaveBtn()).toBeDisabled();
+      fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+      fireEvent.click(getSaveBtn());
+      await new Promise((r) => setTimeout(r, 0));
+      expect(mockUpdate).not.toHaveBeenCalled();
+      // Fixing the amount unblocks saving.
+      fireEvent.change(screen.getByRole("textbox", { name: "task.value" }), { target: { value: "8千" } });
+      expect(getSaveBtn()).not.toBeDisabled();
+      fireEvent.click(getSaveBtn());
+      await waitFor(() =>
+        expect(mockUpdate).toHaveBeenCalledWith("t1", expect.objectContaining({ value_amount: 8000 })),
       );
     });
 

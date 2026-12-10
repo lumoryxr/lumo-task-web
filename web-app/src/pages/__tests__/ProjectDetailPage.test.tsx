@@ -237,6 +237,57 @@ describe("ProjectDetailPage polish", () => {
     });
   });
 
+  describe("goal numbers", () => {
+    it("show thousands grouped", () => {
+      project.goals = [{ text: "Revenue", done: false, start: 250000, target: 1200000, current: 480000 }];
+      renderPage();
+      expect(screen.getByText("250,000 →")).toBeInTheDocument();
+      expect(screen.getByText("/ 1,200,000")).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Revenue" })).toHaveValue("480,000");
+    });
+
+    it("a grouped current value is saved as the number", () => {
+      project.goals = [{ text: "Revenue", done: false, target: 1200000, current: 0 }];
+      renderPage();
+      const cur = screen.getByRole("textbox", { name: "Revenue" });
+      fireEvent.change(cur, { target: { value: "1234567" } });
+      expect(cur).toHaveValue("1,234,567");
+      fireEvent.blur(cur);
+      expect(mockUpdate).toHaveBeenCalledWith("p1", {
+        goals: [{ text: "Revenue", done: false, target: 1200000, current: 1234567 }],
+      });
+    });
+
+    it("clearing the current value (or typing something unreadable) doesn't wipe it to 0", () => {
+      project.goals = [{ text: "Revenue", done: false, target: 100, current: 42 }];
+      renderPage();
+      const cur = screen.getByRole("textbox", { name: "Revenue" });
+      fireEvent.change(cur, { target: { value: "" } });
+      fireEvent.blur(cur);
+      fireEvent.change(cur, { target: { value: "about half" } });
+      fireEvent.blur(cur);
+      expect(mockUpdate).not.toHaveBeenCalled();
+      expect(cur).toHaveValue("42");
+    });
+
+    it("a new KPI goal takes grouped numbers; an unreadable target is flagged, not dropped", () => {
+      renderPage();
+      fireEvent.change(screen.getByPlaceholderText("project.goals.placeholder"), { target: { value: "ARR" } });
+      const target = screen.getByRole("textbox", { name: "project.goals.target" });
+      fireEvent.change(target, { target: { value: "a lot" } });
+      fireEvent.keyDown(target, { key: "Enter" });
+      expect(target).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByRole("alert")).toHaveTextContent("project.goals.numberInvalid");
+      expect(mockUpdate).not.toHaveBeenCalled();
+      fireEvent.change(target, { target: { value: "2000000" } });
+      expect(target).toHaveValue("2,000,000");
+      fireEvent.keyDown(target, { key: "Enter" });
+      expect(mockUpdate).toHaveBeenCalledWith("p1", {
+        goals: [{ text: "ARR", done: false, target: 2000000, current: 0 }],
+      });
+    });
+  });
+
   it("the notes button works with no notes yet, and shows they are empty", () => {
     renderPage();
     const btn = screen.getByRole("button", { name: "project.content.title" });

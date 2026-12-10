@@ -1,4 +1,5 @@
 import type { ProjectGoal, GoalConfidence } from "@/types/task";
+import { parseGroupedNumber } from "@/lib/numberFormat";
 
 /** A goal is a numeric KPI once it has a positive target (e.g. sales 42/100). */
 export function isKpiGoal(g: ProjectGoal): boolean {
@@ -35,6 +36,6 @@ export function goalPct(g: ProjectGoal): number {
 
 /** Parse a raw target string into a valid positive number, or undefined. */
 export function parseTarget(raw: string): number | undefined {
-  const n = Number(raw.trim());
-  return Number.isFinite(n) && n > 0 ? n : undefined;
+  const n = parseGroupedNumber(raw);
+  return n !== null && Number.isFinite(n) && n > 0 ? n : undefined;
 }

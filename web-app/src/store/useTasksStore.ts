@@ -12,6 +12,7 @@ import { api } from "@/api/client";
 import { clientId } from "@/lib/id";
 import type { CompletedEntry, Subtask, Task, TaskCompleteResponse, TaskCreateInput, TaskProgressNote, TaskUpdateInput } from "@/types/task";
 import { toast } from "@/store/useToastStore";
+import { TASK_FIELD_LABEL, TASK_KEPT_FIELDS, unpersistedFields } from "@/lib/persistCheck";
 import { t } from "@/i18n/useT";
 import { usePetStore } from "@/store/usePetStore";
 import { petLineKey } from "@/lib/petMood";
@@ -117,15 +118,17 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     // Client-generated id so an optimistic insert has a stable id before the
     // server round-trip resolves.
     const id = clientId("t");
+    let task: Task;
     try {
-      const task = await api.createTask(input, id);
-      set({ tasks: [task, ...get().tasks] });
-      return task;
+      task = await api.createTask(input, id);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast.error(t("error.task.create"), msg);
       throw e;
     }
+    set({ tasks: [task, ...get().tasks] });
+    assertKept(input, task);
+    return task;
   },
 
   async duplicate(id) {
@@ -160,17 +163,19 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   },
 
   async update(id, patch) {
+    let next: Task;
     try {
-      const next = await api.updateTask(id, patch);
-      // A task update never changes progress notes (they have their own
-      // endpoints), so keep the notes already shown: a note added while this
-      // request was in flight must not disappear when the answer lands.
-      set({ tasks: get().tasks.map((t) => (t.id === id ? { ...next, progress_log: t.progress_log ?? next.progress_log } : t)) });
+      next = await api.updateTask(id, patch);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       toast.error(t("error.task.update"), msg);
       throw e;
     }
+    // A task update never changes progress notes (they have their own
+    // endpoints), so keep the notes already shown: a note added while this
+    // request was in flight must not disappear when the answer lands.
+    set({ tasks: get().tasks.map((t) => (t.id === id ? { ...next, progress_log: t.progress_log ?? next.progress_log } : t)) });
+    assertKept(patch, next);
   },
 
   async complete(id) {
@@ -418,4 +423,17 @@ async function saveProgressNote(
     setProgressLog(taskId, undo);
     throw e;
   }
+}
+
+/**
+ * A save the server answered without some of what was sent (e.g. an older
+ * server dropping a field it doesn't know) must not pass as saved: say which
+ * fields weren't kept and fail, so the form stays open with the edits.
+ */
+function assertKept(sent: object, saved: Task): void {
+  const lost = unpersistedFields(sent as Record<string, unknown>, saved as unknown as Record<string, unknown>, TASK_KEPT_FIELDS);
+  if (lost.length === 0) return;
+  const labels = lost.map((k) => t(TASK_FIELD_LABEL[k])).join(", ");
+  toast.error(t("error.save.notKept"), `${labels} — ${t("error.save.notKept.detail")}`);
+  throw new Error(`The server didn't keep: ${lost.join(", ")}`);
 }

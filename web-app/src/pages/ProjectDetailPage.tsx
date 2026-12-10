@@ -22,6 +22,8 @@ import { EmptyState } from "@/components/EmptyState";
 import { ProjectDetailSkeleton } from "@/components/skeletons";
 import { computeProjectBrief } from "@/utils/projectBrief";
 import { isKpiGoal, goalPct, parseTarget, nextConfidence } from "@/utils/goalKpi";
+import { formatNumber, groupDigits, parseGroupedNumber } from "@/lib/numberFormat";
+import { GroupedNumberInput } from "@/components/GroupedNumberInput";
 import { IconArrowLeft, IconCheck, IconEdit, IconClose, IconMore, IconNote, IconPlus, IconProject, IconShare, IconStages, IconTrash } from "@/components/icons";
 
 /** Stable empty history, so the store selector doesn't return a new [] each render. */
@@ -84,6 +86,9 @@ export function ProjectDetailPage() {
   const [newGoal, setNewGoal] = useState("");
   const [newGoalStart, setNewGoalStart] = useState("");
   const [newGoalTarget, setNewGoalTarget] = useState("");
+  // A start/target that can't be read is flagged instead of quietly dropped
+  // (which used to turn a KPI goal into a plain one).
+  const [goalNumberError, setGoalNumberError] = useState<null | { start: boolean; target: boolean }>(null);
   const [newGoalUnit, setNewGoalUnit] = useState("");
 
   const [editOpen, setEditOpen] = useState(false);
@@ -125,8 +130,14 @@ export function ProjectDetailPage() {
     const target = parseTarget(newGoalTarget);
     // `start` only applies to a KPI goal; a positive baseline means progress is
     // measured start→target and current seeds at the baseline (0% to begin).
-    const startNum = Number(newGoalStart.trim());
-    const start = Number.isFinite(startNum) && startNum > 0 ? startNum : undefined;
+    const startNum = parseGroupedNumber(newGoalStart);
+    const badTarget = newGoalTarget.trim() !== "" && target === undefined;
+    const badStart = startNum !== null && !Number.isFinite(startNum);
+    if (badTarget || badStart) {
+      setGoalNumberError({ start: badStart, target: badTarget });
+      return;
+    }
+    const start = startNum !== null && startNum > 0 ? startNum : undefined;
     const goal: ProjectGoal = target
       ? { text, done: false, target, start, current: start ?? 0, unit: newGoalUnit.trim() || undefined }
       : { text, done: false };
@@ -424,25 +435,23 @@ export function ProjectDetailPage() {
             placeholder={t("project.goals.placeholder")}
             className="inline-input flex-1 min-w-[140px] text-sm"
           />
-          <input
-            type="number"
-            min={0}
+          <GroupedNumberInput
             value={newGoalStart}
-            onChange={(e) => setNewGoalStart(e.target.value)}
+            onValueChange={(v) => { setNewGoalStart(v); setGoalNumberError(null); }}
             onKeyDown={(e) => onEnter(e, addGoal)}
             placeholder={t("project.goals.start")}
             aria-label={t("project.goals.start")}
-            className="inline-input w-20 text-sm"
+            aria-invalid={goalNumberError?.start || undefined}
+            className="inline-input w-24 text-sm tabular-nums"
           />
-          <input
-            type="number"
-            min={0}
+          <GroupedNumberInput
             value={newGoalTarget}
-            onChange={(e) => setNewGoalTarget(e.target.value)}
+            onValueChange={(v) => { setNewGoalTarget(v); setGoalNumberError(null); }}
             onKeyDown={(e) => onEnter(e, addGoal)}
             placeholder={t("project.goals.target")}
             aria-label={t("project.goals.target")}
-            className="inline-input w-20 text-sm"
+            aria-invalid={goalNumberError?.target || undefined}
+            className="inline-input w-24 text-sm tabular-nums"
           />
           <input
             value={newGoalUnit}
@@ -457,6 +466,11 @@ export function ProjectDetailPage() {
             <IconPlus size={16} />
           </button>
         </div>
+        {goalNumberError && (
+          <p role="alert" className="mt-1.5 text-xs" style={{ color: "var(--status-urgent)" }}>
+            {t("project.goals.numberInvalid")}
+          </p>
+        )}
       </Section>
 
       {briefOpen && (
@@ -560,11 +574,12 @@ function GoalItem({
   onCycleConfidence: () => void;
 }) {
   const t = useT();
+  const locale = useAppStore((s) => s.locale);
   // Default an unset current to the baseline (matching goalPct), so the editor
   // and the progress bar agree for a KPI goal that hasn't been checked in yet.
   const goalCurrent = goal.current ?? goal.start ?? 0;
-  const [curDraft, setCurDraft] = useState(String(goalCurrent));
-  useEffect(() => { setCurDraft(String(goalCurrent)); }, [goalCurrent]);
+  const [curDraft, setCurDraft] = useState(groupDigits(String(goalCurrent)));
+  useEffect(() => { setCurDraft(groupDigits(String(goalCurrent))); }, [goalCurrent]);
 
   if (!isKpiGoal(goal)) {
     return (
@@ -599,8 +614,13 @@ function GoalItem({
 
   const pct = goalPct(goal);
   function commitCurrent() {
-    const n = Number(curDraft.trim());
-    onSetCurrent(Number.isFinite(n) ? n : 0);
+    const n = parseGroupedNumber(curDraft);
+    // Blank or unreadable puts the stored value back — never a silent reset to 0.
+    if (n === null || !Number.isFinite(n)) {
+      setCurDraft(groupDigits(String(goalCurrent)));
+      return;
+    }
+    if (n !== goalCurrent) onSetCurrent(n);
   }
   return (
     <div className="group rounded-lg p-2.5" style={{ background: "var(--bg-elevated)", border: "1px solid var(--border-default)" }}>
@@ -633,18 +653,17 @@ function GoalItem({
         <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: "var(--accent-primary)" }} />
       </div>
       <div className="flex flex-wrap items-center gap-1 text-xs text-text-muted tabular-nums">
-        {goal.start ? <span className="text-text-faint">{goal.start} →</span> : null}
-        <input
-          type="number"
-          min={0}
+        {goal.start ? <span className="text-text-faint">{formatNumber(goal.start, locale)} →</span> : null}
+        <GroupedNumberInput
           value={curDraft}
-          onChange={(e) => setCurDraft(e.target.value)}
+          onValueChange={setCurDraft}
           onBlur={commitCurrent}
           onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
           aria-label={goal.text}
-          className="inline-input w-16 text-xs tabular-nums"
+          className="inline-input text-xs tabular-nums"
+          style={{ width: `calc(${Math.max(4, curDraft.length)}ch + 18px)` }}
         />
-        <span>/ {goal.target}{goal.unit ? ` ${goal.unit}` : ""}</span>
+        <span>/ {formatNumber(goal.target ?? 0, locale)}{goal.unit ? ` ${goal.unit}` : ""}</span>
       </div>
     </div>
   );
