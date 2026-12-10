@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { defaultCurrency, formatValue, formatValueTotals, hasValue, parseValueAmount, valueTotals } from "../taskValue";
+import { defaultCurrency, formatValue, formatValueTotals, hasValue, parseValueAmount, readValueAmount, valueTotals } from "../taskValue";
 
 describe("task value helpers", () => {
   it("defaults the currency from the language: 中文 → CNY, otherwise USD", () => {
@@ -15,6 +15,34 @@ describe("task value helpers", () => {
     expect(parseValueAmount("1,250,000.456")).toBe(1250000.46);
     expect(parseValueAmount("-50")).toBe(0);
     expect(parseValueAmount("9e20")).toBe(1e15);
+  });
+
+  it("reads amounts the way people write them: 万 / 亿 / k / M, currency marks, full-width digits", () => {
+    expect(parseValueAmount("10万")).toBe(100000);
+    expect(parseValueAmount("12.5万")).toBe(125000);
+    expect(parseValueAmount("1.5亿")).toBe(150000000);
+    expect(parseValueAmount("3千")).toBe(3000);
+    expect(parseValueAmount("2百万")).toBe(2000000);
+    expect(parseValueAmount("10万元")).toBe(100000);
+    expect(parseValueAmount("30k")).toBe(30000);
+    expect(parseValueAmount("30K")).toBe(30000);
+    expect(parseValueAmount("2M")).toBe(2000000);
+    expect(parseValueAmount("1.2bn")).toBe(1200000000);
+    expect(parseValueAmount("5w")).toBe(50000);
+    expect(parseValueAmount("￥5,000")).toBe(5000);
+    expect(parseValueAmount("$1,200.50")).toBe(1200.5);
+    expect(parseValueAmount("HK$800")).toBe(800);
+    expect(parseValueAmount("USD 900")).toBe(900);
+    expect(parseValueAmount("１００")).toBe(100);
+    expect(parseValueAmount("１２．５万")).toBe(125000);
+  });
+
+  it("tells blank (clear the value) apart from unreadable (never silently saved as empty)", () => {
+    expect(readValueAmount("")).toEqual({ amount: null, unreadable: false });
+    expect(readValueAmount("120,000")).toEqual({ amount: 120000, unreadable: false });
+    expect(readValueAmount("abc")).toEqual({ amount: null, unreadable: true });
+    expect(readValueAmount("10万x")).toEqual({ amount: null, unreadable: true });
+    expect(readValueAmount("1.2.3")).toEqual({ amount: null, unreadable: true });
   });
 
   it("formats in full for the task view and compactly for lists", () => {

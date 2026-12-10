@@ -220,6 +220,7 @@ describe("GET /v1/countdowns — keyset pagination (#439)", () => {
     }
 
     const seen: string[] = [];
+    const seenAt = new Map<string, string>();
     let cursor: string | null = null;
     let pages = 0;
     do {
@@ -230,7 +231,7 @@ describe("GET /v1/countdowns — keyset pagination (#439)", () => {
       assert.equal(status, 200);
       const parsed = CountdownListResponseSchema.parse(body);
       assert.ok(parsed.items.length <= 2, "page must respect the limit");
-      for (const e of parsed.items) seen.push(e.id);
+      for (const e of parsed.items) { seen.push(e.id); seenAt.set(e.id, e.createdAt); }
       cursor = parsed.nextCursor;
       pages += 1;
       assert.ok(pages <= 10, "must terminate");
@@ -238,8 +239,14 @@ describe("GET /v1/countdowns — keyset pagination (#439)", () => {
 
     assert.equal(seen.length, 5, "every countdown appears exactly once across pages");
     assert.equal(new Set(seen).size, 5, "no duplicates across pages");
-    // created_at ASC == creation order for these sequential inserts.
-    assert.deepEqual(seen, created, "stable creation order across pages");
+    assert.deepEqual([...seen].sort(), [...created].sort(), "exactly the countdowns that were created");
+    // The order is the keyset (created_at ASC, id ASC). created_at has
+    // millisecond resolution, so inserts in the same millisecond tie and the
+    // (random) id decides — creation order alone is not the contract.
+    const keyOrder = [...seen].sort(
+      (a, b) => (seenAt.get(a) as string).localeCompare(seenAt.get(b) as string) || (a < b ? -1 : a > b ? 1 : 0),
+    );
+    assert.deepEqual(seen, keyOrder, "stable (created_at, id) order across pages");
   });
 
   test("over-max limit is clamped to ≤ 500 (does not 400)", async () => {

@@ -531,4 +531,20 @@ describe("More options holds every setting a task can have", () => {
     await waitFor(() => expect(mockCreate).toHaveBeenCalled());
     expect(mockCreate.mock.calls[0][0]).toMatchObject({ value_amount: 50000, value_currency: "USD" });
   });
+
+  it("won't create while the value can't be read, and creates once it can", async () => {
+    setup();
+    fireEvent.change(getTitleInput(), { target: { value: "Enterprise deal" } });
+    openMore();
+    fireEvent.change(screen.getByRole("textbox", { name: "task.value" }), { target: { value: "lots" } });
+    expect(getCreateBtn()).toBeDisabled();
+    fireEvent.click(getCreateBtn());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mockCreate).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("textbox", { name: "task.value" }), { target: { value: "30k" } });
+    expect(getCreateBtn()).not.toBeDisabled();
+    fireEvent.click(getCreateBtn());
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    expect(mockCreate.mock.calls[0][0]).toMatchObject({ value_amount: 30000 });
+  });
 });

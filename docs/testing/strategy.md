@@ -87,6 +87,22 @@ Every endpoint owes, at minimum: **happy-path, validation (400), not-found
 See `backend/src/test/README.md` for the backend harness specifics (helpers,
 factories, the IDOR table).
 
+### Saved means persisted (key check)
+
+"I saved it and it's gone" bugs slip through tests that only check the request
+was sent. Every editable field owes:
+
+- **Backend round-trip** — write, change, clear, then read back from a fresh
+  GET (`backend/src/test/api/tasks-roundtrip.test.ts`; its sample table is
+  keyed by the contract, so a new field without a sample fails the suite).
+- **Form → payload** — a component test that edits the field and asserts the
+  store action receives it, including realistic input (`10万`, `30k`,
+  full-width digits, symbols) and the unreadable case, which must block saving
+  rather than save an empty value.
+- **Server kept it** — stores compare the server's answer with what was sent
+  (`web-app/src/lib/persistCheck.ts`), so a silent partial save (e.g. version
+  skew) surfaces as an error naming the field.
+
 ## Quick commands
 
 ```bash

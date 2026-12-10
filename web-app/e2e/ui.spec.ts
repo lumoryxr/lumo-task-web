@@ -21,7 +21,7 @@
  *   TC79–TC81  Countdown lunar calendar (#43 P2: toggle, picker, card badge)
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Request } from "@playwright/test";
 import { STRINGS } from "../src/i18n/strings";
 import { SITE_LABEL } from "../src/config/app";
 
@@ -174,6 +174,22 @@ const MOCK_COMPLETED = [
   { id: "e2", title: { en: "Review pull request" }, duration: 15, quadrant: "Q2", completedAt: "2026-06-06T10:00:00.000Z" },
 ];
 
+/**
+ * A task create/update answered the way the real server does: it stores what
+ * was sent and returns it (the app checks the answer and flags a save the
+ * server didn't keep, so a mock that ignores the body would look like a lost
+ * save).
+ */
+function echoTask(req: Request, stored: Record<string, unknown> = {}) {
+  const sent = JSON.parse(req.postData() || "{}") as Record<string, unknown>;
+  const id = (sent.id as string | undefined) ?? req.url().match(/\/v1\/tasks\/([^/?]+)/)?.[1] ?? "t99";
+  return {
+    title: { en: "New task" }, quadrant: "unclassified", today: false, week_focus: false, due: null,
+    duration: 0, pomos_done: 0, pomos_total: 0, completed: false, assignee_ids: [],
+    ...stored, ...sent, id,
+  };
+}
+
 /** Minimal mock — empty task list. Used by basic render / auth-gate tests. */
 async function mockAPI(page: Page) {
   await page.route("**/v1/**", (route) => {
@@ -188,8 +204,11 @@ async function mockAPI(page: Page) {
       });
     }
     if (url.includes("/v1/tasks")) {
-      // GET list is the paginated envelope; other methods keep their empty stub.
-      const body = method === "GET" ? { items: [], nextCursor: null } : [];
+      // GET list is the paginated envelope; a create/update echoes what was
+      // stored, like the real server; anything else keeps its empty stub.
+      const body = method === "GET"
+        ? { items: [], nextCursor: null }
+        : method === "POST" || method === "PATCH" ? echoTask(route.request()) : [];
       return route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -339,18 +358,11 @@ async function mockAPIWithData(page: Page) {
       });
     }
     if (method === "POST" && url.includes("/v1/tasks")) {
-      return route.fulfill({
-        status: 201,
-        contentType: "application/json",
-        body: JSON.stringify({
-          id: "t99",
-          title: { en: "New task" },
-          quadrant: "Q1",
-          today: false,
-          completed: false,
-          assignee_ids: [],
-        }),
-      });
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(echoTask(route.request())) });
+    }
+    if (method === "PATCH" && url.match(/\/v1\/tasks\/[^/?]+$/)) {
+      const stored = MOCK_TASKS.find((t) => url.endsWith(`/v1/tasks/${t.id}`)) ?? {};
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(echoTask(route.request(), stored)) });
     }
     if (url.includes("/v1/completed")) {
       // ?date= → array (per-day, bounded); no-date → paginated { items, nextCursor }.
@@ -1035,10 +1047,10 @@ async function mockBriefProject(page: Page) {
   };
   const note = (id: string, date: string, text: string) => ({ id, date, text, created_at: `${date}T09:00:00.000Z` });
   const tasks = [
-    { ...base, id: "b1", title: { en: "Payments integration", zh: "支付接入" }, stage_id: "st_build", assignee_ids: ["per_mia"],
+    { ...base, id: "b1", title: { en: "Payments integration", zh: "支付接入" }, stage_id: "st_build", assignee_ids: ["per_mia"], section_id: "sec_core",
       progress: 70, success_rate: 85, value_amount: 250000, value_currency: "USD",
       progress_log: [note("n1", today, "Sandbox checkout passes end to end; live keys requested from the bank.")] },
-    { ...base, id: "b2", title: { en: "Data migration", zh: "数据迁移" }, stage_id: "st_build", assignee_ids: ["per_leo"],
+    { ...base, id: "b2", title: { en: "Data migration", zh: "数据迁移" }, stage_id: "st_build", assignee_ids: ["per_leo"], section_id: "sec_core",
       due: dayFromToday(-3), risk_level: "high", success_rate: 45,
       progress_log: [note("n2", monday, "Blocked on the legacy export; vendor fix promised for Friday.")] },
     { ...base, id: "b3", title: { en: "Beta onboarding flow", zh: "Beta 引导流程" }, stage_id: "st_test", assignee_ids: ["per_mia"],
@@ -1053,7 +1065,7 @@ async function mockBriefProject(page: Page) {
       { text: "1,000 beta sign-ups", done: false, target: 1000, current: 620, confidence: "on_track" },
       { text: "Ship v1 by Dec 31", done: false, confidence: "at_risk" },
     ],
-    status: "active", pinned: false, sections: [],
+    status: "active", pinned: false, sections: [{ id: "sec_core", name: "Core platform" }],
     stages: [{ id: "st_plan", name: "Plan" }, { id: "st_build", name: "Build" }, { id: "st_test", name: "Test" }, { id: "st_ship", name: "Ship" }],
     createdAt: "2026-06-30T00:00:00.000Z", updatedAt: "2026-06-30T00:00:00.000Z",
   };
@@ -1065,6 +1077,15 @@ async function mockBriefProject(page: Page) {
     closed("c2", "API rate limiting", "API 限流", monday),
     closed("c3", "Kick-off workshop", "启动会", dayFromToday(-20)),
   ];
+  // The closed task in full: who did it and its checklist.
+  const closedTask = {
+    ...base, id: "c1", title: { en: "Design system tokens", zh: "设计系统 Token" }, completed: true, assignee_ids: ["per_mia"],
+    subtasks: [
+      { id: "st1", title: "Colour audit", completed: true },
+      { id: "st2", title: "Dark-mode pass", completed: true, assignee_id: "per_leo" },
+      { id: "st3", title: "Docs page", completed: false },
+    ],
+  };
   const people = [
     { id: "per_mia", name: "Mia Chen", initials: "MC", color: "cyan" },
     { id: "per_leo", name: "Leo Park", initials: "LP", color: "amber" },
@@ -1075,6 +1096,8 @@ async function mockBriefProject(page: Page) {
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     if (req.method() !== "GET") return route.fallback();
     if (url.pathname.endsWith("/v1/tasks")) return json({ items: tasks, nextCursor: null });
+    if (url.pathname.endsWith("/v1/tasks/c1")) return json(closedTask);
+    if (/\/v1\/tasks\/c\d+$/.test(url.pathname)) return route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "NOT_FOUND", message: "gone" } }) });
     if (url.pathname.endsWith("/v1/projects")) return json({ items: [project], nextCursor: null });
     if (url.pathname.endsWith("/v1/projects/prj_b")) return json(project);
     if (url.pathname.endsWith("/v1/people")) return json({ items: people, nextCursor: null });
@@ -1083,7 +1106,7 @@ async function mockBriefProject(page: Page) {
   });
 }
 
-test("TC97 – a project exports this week's brief as an image: health, numbers, progress, risks", async ({ page }) => {
+test("TC97 – a project exports this week's brief as an A4 image: summary, goals, stages, tasks, done, people", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockBriefProject(page);
   await page.goto("/#/projects/prj_b");
@@ -1094,13 +1117,34 @@ test("TC97 – a project exports this week's brief as an image: health, numbers,
   // An overdue high-risk task puts the project off track, and the summary says why.
   await expect(poster.getByText("Off track")).toBeVisible();
   await expect(poster.getByText("2 tasks closed this week, 38% complete overall, 1 item needs attention.")).toBeVisible();
-  await expect(poster.getByRole("region", { name: "Latest progress" })).toContainText("Sandbox checkout passes end to end");
-  const risks = poster.getByRole("region", { name: "Risks & blockers" });
-  await expect(risks).toContainText("Data migration");
-  await expect(risks).toContainText("3d overdue");
-  await expect(risks).toContainText("Leo Park");
-  await expect(poster.getByRole("region", { name: "Completed this week" })).toContainText("Design system tokens");
-  await expect(poster.getByRole("region", { name: "Completed this week" })).not.toContainText("Kick-off workshop");
+  // A4 wide (210 mm at 96 dpi).
+  expect((await poster.boundingBox())?.width).toBe(794);
+
+  // a. Summary: numbers, charts, and what needs attention (why, and who).
+  const summary = poster.getByRole("region", { name: "Summary" });
+  await expect(summary.getByTestId("brief-daily-bar")).toHaveCount(7);
+  await expect(summary).toContainText("Data migration");
+  await expect(summary).toContainText("3d overdue");
+  await expect(summary).toContainText("Leo Park");
+  // b. Team goals with current / target.
+  await expect(poster.getByRole("region", { name: "Team goals" })).toContainText("620 / 1,000");
+  // c. Open tasks per stage.
+  await expect(poster.getByRole("region", { name: "Tasks by stage" }).getByTestId("brief-stage")).toHaveCount(4);
+  // d. Open tasks by group, each with its latest note.
+  const current = poster.getByRole("region", { name: "Current tasks" });
+  await expect(current).toContainText("Core platform");
+  await expect(current).toContainText("Ungrouped");
+  await expect(current).toContainText("Sandbox checkout passes end to end");
+  // e. Closed this week, with the subtasks of each.
+  const done = poster.getByRole("region", { name: "Completed this week" });
+  await expect(done).toContainText("Design system tokens");
+  await expect(done).toContainText("Subtasks 2/3");
+  await expect(done).toContainText("Dark-mode pass");
+  await expect(done).not.toContainText("Kick-off workshop");
+  // f. Work per person and what is planned next.
+  const people = poster.getByRole("region", { name: "People & workload" });
+  await expect(people.getByTestId("brief-person").first()).toContainText("Mia Chen");
+  await expect(people.getByTestId("brief-people-total")).toBeVisible();
 
   // Export downloads a PNG of the poster alone, at 2× for sharp text.
   const [download] = await Promise.all([
@@ -1776,10 +1820,25 @@ test("TC89 – projects: create a project and add a key goal", async ({ page }) 
 
   // Lands on the detail page (key-goals section visible) and can add a goal.
   await expect(page.getByText("Key goals")).toBeVisible({ timeout: 8_000 });
-  const goalInput = page.getByPlaceholder("What does success look like?");
-  await goalInput.fill("Ship the V1");
-  await goalInput.press("Enter");
+  // Goals are added in a dialog: name, target, unit, current value.
+  await page.getByRole("button", { name: "Add goal" }).click();
+  const goalDialog = page.getByRole("dialog", { name: "New key goal" });
+  await goalDialog.getByRole("textbox", { name: "Goal" }).fill("Ship the V1");
+  await goalDialog.getByRole("button", { name: "Add goal" }).click();
+  await expect(goalDialog).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: "Ship the V1" })).toBeVisible({ timeout: 8_000 });
+
+  // …and edited in the same dialog, name included.
+  await page.getByRole("button", { name: "Edit goal: Ship the V1" }).click();
+  const editDialog = page.getByRole("dialog", { name: "Edit goal" });
+  await editDialog.getByRole("textbox", { name: "Goal", exact: true }).fill("Ship the V1 beta");
+  await editDialog.getByRole("textbox", { name: "Target" }).fill("100");
+  await editDialog.getByRole("textbox", { name: "Unit" }).fill("users");
+  await editDialog.getByRole("textbox", { name: "Current value" }).fill("40");
+  await editDialog.getByRole("button", { name: "Save" }).click();
+  await expect(editDialog).toHaveCount(0);
+  await expect(page.getByText("Ship the V1 beta")).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByText("40%")).toBeVisible();
 
   // The new project shows up back in the gallery.
   await page.getByRole("button", { name: "Projects" }).first().click();

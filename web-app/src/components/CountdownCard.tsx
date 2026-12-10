@@ -5,6 +5,7 @@ import { useT } from "@/i18n/useT";
 import { detectCountdownTheme } from "@/lib/countdownTheme";
 import type { CountdownColor, CountdownEvent } from "@/types/task";
 import { daysUntil, fmtDate, nextOccurrence } from "@/utils/countdown";
+import { formatNumber } from "@/lib/numberFormat";
 
 /** Each countdown colour is a theme token, so it follows light/dark and the accent. */
 const COLOR: Record<CountdownColor, string> = {
@@ -66,7 +67,7 @@ export function CountdownCard({ event, locale, onEdit, onDelete, variant = "card
           <div className="text-[11.5px] text-text-faint">{date}</div>
         </div>
         <span className="flex-shrink-0 text-[12px] text-text-muted tabular-nums">
-          <span data-testid="cd-days" className="font-semibold text-text-secondary">{Math.abs(days)}</span> {unit}
+          <span data-testid="cd-days" className="font-semibold text-text-secondary">{formatNumber(Math.abs(days), locale)}</span> {unit}
         </span>
         {menu}
       </li>
@@ -102,7 +103,7 @@ export function CountdownCard({ event, locale, onEdit, onDelete, variant = "card
           className="font-semibold leading-none tabular-nums"
           style={{ fontSize: big, color, letterSpacing: "-0.03em" }}
         >
-          {Math.abs(days)}
+          {formatNumber(Math.abs(days), locale)}
         </span>
         <span className="text-[12.5px] font-medium text-text-muted">{unit}</span>
       </div>

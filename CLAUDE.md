@@ -82,6 +82,30 @@ without waiting for user confirmation.** Report findings AND apply fixes in the 
 - Adding a domain to `@lumo/contracts`? Follow the Task domain as the reference
   pattern (schema → registry entry → backend → frontend → conformance test).
 
+### Saved means persisted — KEY CHECK (every change that edits data)
+A save that reports success but loses data is the worst kind of bug: the user
+trusts it and finds out later. Every editable field must survive
+**input → form state → save payload → client body → route → SQL → row mapping →
+fresh read**, and nothing on that path may turn what the user typed into
+"empty" without telling them.
+- **Round-trip test per field.** A new PATCH field needs a sample in the
+  backend round-trip suite (`backend/src/test/api/tasks-roundtrip.test.ts`
+  for tasks — it fails when the contract has a field with no sample) that
+  writes it, changes it, clears it, and reads it back from a fresh GET.
+- **What you see is what is saved.** A free-text input that is parsed
+  (numbers, money, dates) must either read what the user typed or flag it
+  (`aria-invalid` + `role="alert"`) and block saving. Never map unreadable
+  input to `null`/`0`/the default — that is how "I saved it and it's gone"
+  happens. Blank and unreadable are different states.
+- **Show what will be saved.** When input is interpreted (e.g. `12.5万`),
+  preview the value that will be stored.
+- **Verify the server kept it.** Stores compare the server's answer with
+  what was sent for fields stored verbatim (`src/lib/persistCheck.ts`) and
+  fail loudly — naming the field — instead of reporting a silent partial
+  save (e.g. an older server stripping a field it doesn't know).
+- **Reviewers:** for every edited field, follow it end to end and try a
+  realistic input (Chinese units, full-width digits, symbols, blank).
+
 ### Frontend (`web-app/`)
 - Types live in `src/types/`. Never redefine `Task`, `User`, etc.
 - Components → Store actions → `src/api/client.ts` → backend. No shortcuts.
@@ -90,6 +114,9 @@ without waiting for user confirmation.** Report findings AND apply fixes in the 
 - New components get a `__tests__/` test file (Vitest + @testing-library/react).
 - `useEffect` dependencies must be complete — never `// eslint-disable` stale closure warnings; use `useRef` instead.
 - Loading/busy states are required for all async user actions (disable button, show spinner).
+- Numbers people read are grouped (`1,234,567`): display with `formatNumber`
+  (`src/lib/numberFormat.ts`), and numeric text fields use
+  `GroupedNumberInput`, which groups while typing.
 - Wrap the app root in `ErrorBoundary` — never let a render error produce a blank screen.
 
 ### Backend (`backend/`)

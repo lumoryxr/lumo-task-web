@@ -104,6 +104,8 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
   const [riskLevel, setRiskLevel] = useState<TaskRiskLevel | null>(start.riskLevel);
   const [valueAmount, setValueAmount] = useState<number | null>(start.valueAmount);
   const [valueCurrency, setValueCurrency] = useState<TaskValueCurrency | null>(start.valueCurrency);
+  // An amount that can't be read blocks creating, so it is never saved as "no value".
+  const [valueInvalid, setValueInvalid] = useState(false);
   const [scheduledStart, setScheduledStart] = useState(start.scheduledStart);
   const [sectionChoice, setSectionChoice] = useState<string | null>(start.sectionId);
   const [stageChoice, setStageChoice] = useState<string | null>(start.stageId);
@@ -244,7 +246,7 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
   }
 
   async function submit() {
-    if (!title.trim() || busy) return;
+    if (!title.trim() || busy || valueInvalid) return;
     setBusy(true);
     try {
       await create({
@@ -449,6 +451,7 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
                 amount={valueAmount}
                 currency={valueCurrency}
                 onChange={(a, c) => { setValueAmount(a); setValueCurrency(c); }}
+                onValidityChange={setValueInvalid}
               />
 
               <FormGroupTitle>{t("edit.group.schedule")}</FormGroupTitle>
@@ -502,7 +505,7 @@ export function QuickCreate({ initialQuadrant = "Q2", initialTitle, projectId, s
         {/* Footer */}
         <footer className="flex items-center justify-end gap-2 px-[18px] py-3 border-t border-border-faint">
           <button className="btn btn-ghost" onClick={requestClose}>{t("qc.cancel")}</button>
-          <button className="btn btn-primary" style={{ minWidth: 76 }} disabled={!title.trim() || busy} aria-busy={busy} aria-label={t("qc.create")} onClick={submit}>
+          <button className="btn btn-primary" style={{ minWidth: 76 }} disabled={!title.trim() || busy || valueInvalid} aria-busy={busy} aria-label={t("qc.create")} onClick={submit}>
             {busy ? <Spinner /> : t("qc.create")}
           </button>
         </footer>

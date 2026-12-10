@@ -66,4 +66,9 @@ describe("parseTarget", () => {
     expect(parseTarget("abc")).toBeUndefined();
     expect(parseTarget("")).toBeUndefined();
   });
+
+  it("reads grouped and full-width numbers (what the grouped field shows)", () => {
+    expect(parseTarget("1,000,000")).toBe(1000000);
+    expect(parseTarget("１，５００")).toBe(1500);
+  });
 });

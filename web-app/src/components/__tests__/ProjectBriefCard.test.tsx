@@ -35,34 +35,45 @@ function brief(over: Partial<ProjectBrief> = {}): ProjectBrief {
     openCount: 5,
     total: 13,
     doneThisWeek: [],
-    updates: [],
     attention: [],
-    upcoming: [],
     openValue: [],
     stages: [],
     unstaged: 0,
     goals: [],
+    daily: ["07", "08", "09", "10", "11", "12", "13"].map((d) => ({ date: `2026-12-${d}`, count: 0 })),
+    groups: [],
+    people: [],
+    nextCount: 0,
     ...over,
   };
 }
+
+const closed = (id: string, name: string, date: string, extra: Partial<ProjectBrief["doneThisWeek"][number]> = {}) => ({
+  id, taskId: id, title: title(name), date, assigneeId: null, subtasks: [], ...extra,
+});
+const row = (over: Partial<ProjectBrief["groups"][number]["tasks"][number]> = {}) => ({
+  taskId: "t1", title: title("Checkout flow"), assigneeIds: [], stage: null, due: null, overdueDays: 0, progress: 0,
+  riskLevel: null, successRate: null, value: null, subtasksDone: 0, subtasksTotal: 0, latestNote: null, ...over,
+});
 
 function renderCard(b: ProjectBrief, onClose = vi.fn()) {
   render(<ProjectBriefCard project={PROJECT} brief={b} userName="Alex" onClose={onClose} />);
   return { onClose, poster: screen.getByTestId("project-brief-poster") };
 }
+const region = (poster: HTMLElement, name: string) => within(within(poster).getByRole("region", { name }));
 
 describe("ProjectBriefCard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useAppStore.setState({ locale: "en" });
-    usePeopleStore.setState({ people: [{ id: "u1", name: "Mia Chen" }] as never });
+    usePeopleStore.setState({ people: [{ id: "u1", name: "Mia Chen" }, { id: "u2", name: "Leo Wang" }] as never });
   });
 
   it("leads with the project, the week, its health and a one-line summary", () => {
     const { poster } = renderCard(
       brief({
         health: "at_risk",
-        doneThisWeek: [{ id: "d1", title: title("Spec"), date: "2026-12-08" }, { id: "d2", title: title("Pricing"), date: "2026-12-09" }],
+        doneThisWeek: [closed("d1", "Spec", "2026-12-08"), closed("d2", "Pricing", "2026-12-09")],
         attention: [{ taskId: "r", title: title("Vendor"), reasons: ["high_risk"], due: null, overdueDays: 0, successRate: null, assigneeId: null }],
       }),
     );
@@ -72,79 +83,180 @@ describe("ProjectBriefCard", () => {
     expect(within(poster).getByText("2 tasks closed this week, 62% complete overall, 1 item needs attention.")).toBeInTheDocument();
   });
 
-  it("shows the four headline numbers", () => {
-    const { poster } = renderCard(brief({ doneThisWeek: [{ id: "d1", title: title("Spec"), date: "2026-12-08" }] }));
-    const kpis = within(poster).getByTestId("brief-kpis");
-    expect(within(kpis).getByText("62%")).toBeInTheDocument();
-    expect(within(kpis).getByText("8 of 13 tasks")).toBeInTheDocument();
-    expect(within(kpis).getByText("Done this week").previousSibling).toHaveTextContent("1");
-    expect(within(kpis).getByText("Open tasks").previousSibling).toHaveTextContent("5");
-    expect(within(kpis).getByText("Need attention").previousSibling).toHaveTextContent("0");
+  it("is A4 wide and flat: no gradients or drop shadows in the image", () => {
+    const { poster } = renderCard(brief());
+    expect(poster.style.width).toBe("794px");
+    expect(poster.outerHTML).not.toMatch(/gradient|box-shadow/);
   });
 
-  it("lists the latest progress, capped, with how many more there are", () => {
-    const updates = Array.from({ length: 6 }, (_, i) => ({
-      noteId: `n${i}`, taskId: `t${i}`, title: title(`Task ${i}`), date: "2026-12-09", text: `Update ${i}`,
-    }));
-    const { poster } = renderCard(brief({ updates }));
-    const section = within(poster).getByRole("region", { name: "Latest progress" });
-    expect(within(section).getByText("Update 0")).toBeInTheDocument();
-    expect(within(section).getByText("Update 3")).toBeInTheDocument();
-    expect(within(section).queryByText("Update 4")).not.toBeInTheDocument();
-    expect(within(section).getByText("+2 more")).toBeInTheDocument();
-  });
-
-  it("shows why each flagged task needs attention, and who owns it", () => {
+  it("a. sums up the week in numbers and charts", () => {
+    const daily = brief().daily.map((d, i) => ({ ...d, count: i === 1 ? 3 : i === 2 ? 1 : 0 }));
     const { poster } = renderCard(
       brief({
-        health: "off_track",
-        attention: [
-          { taskId: "a", title: title("Data migration"), reasons: ["overdue", "high_risk"], due: "2026-12-07", overdueDays: 3, successRate: 40, assigneeId: "u1" },
+        daily,
+        nextCount: 4,
+        openValue: [{ currency: "USD", amount: 120000, count: 2 }],
+        doneThisWeek: [closed("d1", "Spec", "2026-12-08")],
+        attention: [{ taskId: "r", title: title("Vendor"), reasons: ["overdue"], due: "2026-12-08", overdueDays: 2, successRate: null, assigneeId: "u1" }],
+      }),
+    );
+    const s = region(poster, "Summary");
+    const kpis = within(s.getByTestId("brief-kpis"));
+    expect(kpis.getByText("62%")).toBeInTheDocument();
+    expect(kpis.getByText("Done this week").previousSibling).toHaveTextContent("1");
+    expect(kpis.getByText("Open tasks").previousSibling).toHaveTextContent("5");
+    expect(kpis.getByText("Need attention").previousSibling).toHaveTextContent("1");
+    expect(kpis.getByText("Next 7 days").previousSibling).toHaveTextContent("4");
+    expect(kpis.getByText("Open value").previousSibling).toHaveTextContent("$120K");
+    // Closed per day, Monday to Sunday.
+    const bars = within(s.getByTestId("brief-daily")).getAllByTestId("brief-daily-bar");
+    expect(bars.map((b) => b.textContent)).toEqual(["0Mon", "3Tue", "1Wed", "0Thu", "0Fri", "0Sat", "0Sun"]);
+    // Status split: done / needs attention / in progress.
+    const status = within(s.getByTestId("brief-status"));
+    expect(status.getByText("Done").nextSibling).toHaveTextContent("8");
+    expect(status.getByText("Flagged").nextSibling).toHaveTextContent("1");
+    expect(status.getByText("In progress").nextSibling).toHaveTextContent("4");
+    // What needs attention, with why and who.
+    expect(s.getByText("Vendor")).toBeInTheDocument();
+    expect(s.getByText("2d overdue")).toBeInTheDocument();
+    expect(s.getByText("Mia Chen")).toBeInTheDocument();
+  });
+
+  it("b. shows team goals with current / target and progress", () => {
+    const { poster } = renderCard(
+      brief({
+        goals: [
+          { text: "Revenue", pct: 40, done: false, confidence: "at_risk", kpi: true, current: 480000, target: 1200000, start: undefined, unit: "USD" },
+          { text: "Ship beta", pct: 100, done: true, confidence: undefined, kpi: false, current: undefined, target: undefined, start: undefined, unit: undefined },
         ],
       }),
     );
-    const section = within(poster).getByRole("region", { name: "Risks & blockers" });
-    expect(within(section).getByText("Data migration")).toBeInTheDocument();
-    expect(within(section).getByText("3d overdue")).toBeInTheDocument();
-    expect(within(section).getByText("High risk")).toBeInTheDocument();
-    expect(within(section).getByText("Mia Chen")).toBeInTheDocument();
-    expect(within(poster).getByText("Off track")).toBeInTheDocument();
+    const g = region(poster, "Team goals");
+    expect(g.getByText("Revenue")).toBeInTheDocument();
+    expect(g.getByText("480,000 / 1,200,000 USD")).toBeInTheDocument();
+    expect(g.getByText("40%")).toBeInTheDocument();
+    expect(g.getByText("At risk")).toBeInTheDocument();
+    expect(g.getByText("Ship beta")).toBeInTheDocument();
+    expect(g.getByText("Achieved")).toBeInTheDocument();
   });
 
-  it("says so plainly when a list is empty, and leaves out optional sections", () => {
-    const { poster } = renderCard(brief());
-    expect(within(poster).getByText("No progress notes this week.")).toBeInTheDocument();
-    expect(within(poster).getByText("No overdue or high-risk tasks.")).toBeInTheDocument();
-    expect(within(poster).getByText("Nothing closed this week.")).toBeInTheDocument();
-    expect(within(poster).queryByRole("region", { name: "Next 7 days" })).not.toBeInTheDocument();
-    expect(within(poster).queryByRole("region", { name: "Goals" })).not.toBeInTheDocument();
-    expect(within(poster).queryByRole("region", { name: "Where the work is" })).not.toBeInTheDocument();
-    expect(within(poster).queryByText("Open value")).not.toBeInTheDocument();
+  it("c. counts open tasks per stage", () => {
+    const { poster } = renderCard(brief({ stages: [{ id: "s1", name: "Build", count: 3 }, { id: "s2", name: "QA", count: 0 }], unstaged: 1 }));
+    const st = region(poster, "Tasks by stage");
+    const rows = st.getAllByTestId("brief-stage");
+    expect(rows.map((r) => r.textContent)).toEqual(["Build3", "QA0", "No stage1"]);
   });
 
-  it("shows goals, stages, value and what is due next when there are any", () => {
+  it("d. lists open tasks by group with their key facts and latest note", () => {
     const { poster } = renderCard(
       brief({
-        goals: [{ text: "Reach 1k MAU", pct: 40, done: false, confidence: "at_risk" }],
-        stages: [{ id: "s1", name: "Build", count: 3 }],
-        unstaged: 1,
-        openValue: [{ currency: "USD", amount: 120000, count: 2 }],
-        upcoming: [{ taskId: "u", title: title("Beta invite"), due: "2026-12-11", assigneeId: null }],
+        groups: [
+          {
+            id: "g1",
+            name: "Design",
+            tasks: [
+              row({
+                assigneeIds: ["u1", "u2"], stage: "Build", due: "2026-12-08", overdueDays: 2, progress: 60, riskLevel: "high",
+                successRate: 70, value: { amount: 120000, currency: "USD" }, subtasksDone: 2, subtasksTotal: 3,
+                latestNote: { text: "Waiting on legal review", date: "2026-12-09" },
+              }),
+            ],
+          },
+          { id: null, name: null, tasks: [row({ taskId: "t2", title: title("Docs") })] },
+        ],
       }),
     );
-    expect(within(within(poster).getByRole("region", { name: "Goals" })).getByText("Reach 1k MAU")).toBeInTheDocument();
-    expect(within(within(poster).getByRole("region", { name: "Where the work is" })).getByText(/Build/)).toBeInTheDocument();
-    expect(within(within(poster).getByRole("region", { name: "Next 7 days" })).getByText("Beta invite")).toBeInTheDocument();
-    expect(within(poster).getByText("Open value")).toBeInTheDocument();
-    expect(within(poster).getByText("$120K")).toBeInTheDocument();
+    const d = region(poster, "Current tasks");
+    expect(d.getByText("Design")).toBeInTheDocument();
+    expect(d.getByText("Ungrouped")).toBeInTheDocument();
+    const first = within(d.getByText("Checkout flow").closest("li") as HTMLElement);
+    expect(first.getByText("Mia Chen, Leo Wang")).toBeInTheDocument();
+    expect(first.getByText("Build")).toBeInTheDocument();
+    expect(first.getByText("Due Dec 8")).toBeInTheDocument();
+    expect(first.getByText("2d overdue")).toBeInTheDocument();
+    expect(first.getByText("60%")).toBeInTheDocument();
+    expect(first.getByText("High risk")).toBeInTheDocument();
+    expect(first.getByText("70% success")).toBeInTheDocument();
+    expect(first.getByText("$120K")).toBeInTheDocument();
+    expect(first.getByText("Subtasks 2/3")).toBeInTheDocument();
+    expect(first.getByText("Waiting on legal review")).toBeInTheDocument();
+    expect(first.getByText("Dec 9")).toBeInTheDocument();
+    const second = within(d.getByText("Docs").closest("li") as HTMLElement);
+    expect(second.getByText("Unassigned")).toBeInTheDocument();
+    expect(second.getByText("No progress note yet")).toBeInTheDocument();
+  });
+
+  it("d. caps a long task list with how many more there are", () => {
+    const tasks = Array.from({ length: 45 }, (_, i) => row({ taskId: `t${i}`, title: title(`Task ${i}`) }));
+    const { poster } = renderCard(brief({ groups: [{ id: null, name: null, tasks }] }));
+    const d = region(poster, "Current tasks");
+    expect(d.getByText("Task 39")).toBeInTheDocument();
+    expect(d.queryByText("Task 40")).not.toBeInTheDocument();
+    expect(d.getByText("+5 more")).toBeInTheDocument();
+  });
+
+  it("e. lists what closed this week with each task's subtasks", () => {
+    const { poster } = renderCard(
+      brief({
+        doneThisWeek: [
+          closed("d1", "Spec", "2026-12-08", {
+            assigneeId: "u1",
+            subtasks: [{ id: "a", title: "Draft", completed: true }, { id: "b", title: "Sign-off", completed: false }],
+          }),
+          closed("d2", "Pricing", "2026-12-09"),
+        ],
+      }),
+    );
+    const e = region(poster, "Completed this week");
+    const spec = within(e.getByText("Spec").closest("li") as HTMLElement);
+    expect(spec.getByText("Mia Chen")).toBeInTheDocument();
+    expect(spec.getByText("Dec 8")).toBeInTheDocument();
+    expect(spec.getByText("Subtasks 1/2")).toBeInTheDocument();
+    expect(spec.getByText("Draft").closest("[data-done]")).toHaveAttribute("data-done", "true");
+    expect(spec.getByText("Sign-off").closest("[data-done]")).toHaveAttribute("data-done", "false");
+    expect(e.getByText("Pricing")).toBeInTheDocument();
+  });
+
+  it("f. reports work per person and what is planned next", () => {
+    const { poster } = renderCard(
+      brief({
+        openCount: 4,
+        nextCount: 3,
+        doneThisWeek: [
+          closed("d1", "Spec", "2026-12-08", { subtasks: [1, 2, 3].map((n) => ({ id: `a${n}`, title: `a${n}`, completed: true })) }),
+          closed("d2", "Pricing", "2026-12-09", { subtasks: [1, 2].map((n) => ({ id: `b${n}`, title: `b${n}`, completed: true })).concat({ id: "b3", title: "b3", completed: false }) }),
+        ],
+        people: [
+          { id: "u1", done: 2, subtasksDone: 5, open: 3, next: 2 },
+          { id: null, done: 0, subtasksDone: 0, open: 1, next: 1 },
+        ],
+      }),
+    );
+    const f = region(poster, "People & workload");
+    const rows = f.getAllByTestId("brief-person");
+    expect(rows.map((r) => r.textContent)).toEqual(["Mia Chen2532", "Unassigned0011"]);
+    expect(f.getByTestId("brief-people-total")).toHaveTextContent("Total2543");
+  });
+
+  it("says so plainly when there is nothing to show", () => {
+    const { poster } = renderCard(brief());
+    expect(within(poster).getByText("Nothing closed this week.")).toBeInTheDocument();
+    expect(within(poster).getByText("No open tasks.")).toBeInTheDocument();
+    expect(within(poster).getByText("No stages set up for this project.")).toBeInTheDocument();
+    expect(within(poster).getByText("No goals set yet.")).toBeInTheDocument();
+    expect(within(poster).getByText("No one is assigned to tasks yet.")).toBeInTheDocument();
+    expect(within(poster).getByText("No overdue or high-risk tasks.")).toBeInTheDocument();
   });
 
   it("speaks Chinese", () => {
     useAppStore.setState({ locale: "zh" });
-    const { poster } = renderCard(brief({ doneThisWeek: [{ id: "d1", title: title("Spec"), date: "2026-12-08" }] }));
+    const { poster } = renderCard(brief({ doneThisWeek: [closed("d1", "Spec", "2026-12-08")] }));
     expect(within(poster).getByText("本周完成 1 项任务，整体完成 62%，暂无风险项。")).toBeInTheDocument();
     expect(within(poster).getByText(/项目周报 · 2026年12月7日 – 13日/)).toBeInTheDocument();
     expect(within(poster).getByText("进展正常")).toBeInTheDocument();
+    expect(within(poster).getByRole("region", { name: "人员分工与完成" })).toBeInTheDocument();
+    const bars = within(within(poster).getByTestId("brief-daily")).getAllByTestId("brief-daily-bar");
+    expect(bars[0].textContent).toBe("0周一");
   });
 
   it("exports only the poster as a PNG named after the project and week", async () => {

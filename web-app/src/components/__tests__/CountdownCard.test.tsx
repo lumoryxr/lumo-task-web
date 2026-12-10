@@ -131,6 +131,18 @@ describe("CountdownCard", () => {
     expect(screen.getByText("Dec 5, 2026")).toBeTruthy();
   });
 
+  it("card: a day count past a thousand is grouped", () => {
+    at("2026-11-30");
+    setup({ repeat: "none", date: "2030-06-01" });
+    expect(screen.getByTestId("cd-days").textContent).toBe("1,279");
+  });
+
+  it("row: a long-ago day count is grouped too", () => {
+    at("2026-11-30");
+    setup({ repeat: "none", date: "2020-01-01" }, "row");
+    expect(screen.getByTestId("cd-days").textContent).toBe("2,525");
+  });
+
   it("card: tomorrow reads as 1 · Tomorrow", () => {
     at("2026-11-30");
     setup({ repeat: "none", date: "2026-12-01" });

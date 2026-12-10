@@ -108,6 +108,8 @@ export function TaskEditModal({ task, onClose }: Props) {
   const [riskLevel, setRiskLevel] = useState<TaskRiskLevel | null>(start.riskLevel ?? null);
   const [valueAmount, setValueAmount] = useState<number | null>(start.valueAmount ?? null);
   const [valueCurrency, setValueCurrency] = useState<TaskValueCurrency | null>(start.valueCurrency ?? null);
+  // An amount that can't be read blocks saving, so it is never saved as "no value".
+  const [valueInvalid, setValueInvalid] = useState(false);
   const projectStages = projects.find((p) => p.id === projectId)?.stages ?? [];
   const effectiveStageId = projectStages.some((s) => s.id === stageId) ? stageId : null;
   const [busy, setBusy] = useState(false);
@@ -199,7 +201,7 @@ export function TaskEditModal({ task, onClose }: Props) {
   }, []);
 
   async function handleSave() {
-    if (!title.trim() || busy) return;
+    if (!title.trim() || busy || valueInvalid) return;
     setBusy(true);
     try {
       await update(task.id, {
@@ -330,6 +332,7 @@ export function TaskEditModal({ task, onClose }: Props) {
             amount={valueAmount}
             currency={valueCurrency}
             onChange={(a, c) => { setValueAmount(a); setValueCurrency(c); }}
+            onValidityChange={setValueInvalid}
           />
 
           {/* ── Schedule ── */}
@@ -394,7 +397,7 @@ export function TaskEditModal({ task, onClose }: Props) {
               <button className="btn btn-ghost" onClick={requestClose} disabled={busy}>{t("qc.cancel")}</button>
               <button
                 className="btn btn-primary"
-                disabled={!title.trim() || busy}
+                disabled={!title.trim() || busy || valueInvalid}
                 aria-busy={busy}
                 aria-label={t("edit.save")}
                 onClick={handleSave}
