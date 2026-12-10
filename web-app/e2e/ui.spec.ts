@@ -21,7 +21,7 @@
  *   TC79–TC81  Countdown lunar calendar (#43 P2: toggle, picker, card badge)
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Request } from "@playwright/test";
 import { STRINGS } from "../src/i18n/strings";
 import { SITE_LABEL } from "../src/config/app";
 
@@ -174,6 +174,22 @@ const MOCK_COMPLETED = [
   { id: "e2", title: { en: "Review pull request" }, duration: 15, quadrant: "Q2", completedAt: "2026-06-06T10:00:00.000Z" },
 ];
 
+/**
+ * A task create/update answered the way the real server does: it stores what
+ * was sent and returns it (the app checks the answer and flags a save the
+ * server didn't keep, so a mock that ignores the body would look like a lost
+ * save).
+ */
+function echoTask(req: Request, stored: Record<string, unknown> = {}) {
+  const sent = JSON.parse(req.postData() || "{}") as Record<string, unknown>;
+  const id = (sent.id as string | undefined) ?? req.url().match(/\/v1\/tasks\/([^/?]+)/)?.[1] ?? "t99";
+  return {
+    title: { en: "New task" }, quadrant: "unclassified", today: false, week_focus: false, due: null,
+    duration: 0, pomos_done: 0, pomos_total: 0, completed: false, assignee_ids: [],
+    ...stored, ...sent, id,
+  };
+}
+
 /** Minimal mock — empty task list. Used by basic render / auth-gate tests. */
 async function mockAPI(page: Page) {
   await page.route("**/v1/**", (route) => {
@@ -188,8 +204,11 @@ async function mockAPI(page: Page) {
       });
     }
     if (url.includes("/v1/tasks")) {
-      // GET list is the paginated envelope; other methods keep their empty stub.
-      const body = method === "GET" ? { items: [], nextCursor: null } : [];
+      // GET list is the paginated envelope; a create/update echoes what was
+      // stored, like the real server; anything else keeps its empty stub.
+      const body = method === "GET"
+        ? { items: [], nextCursor: null }
+        : method === "POST" || method === "PATCH" ? echoTask(route.request()) : [];
       return route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -339,18 +358,11 @@ async function mockAPIWithData(page: Page) {
       });
     }
     if (method === "POST" && url.includes("/v1/tasks")) {
-      return route.fulfill({
-        status: 201,
-        contentType: "application/json",
-        body: JSON.stringify({
-          id: "t99",
-          title: { en: "New task" },
-          quadrant: "Q1",
-          today: false,
-          completed: false,
-          assignee_ids: [],
-        }),
-      });
+      return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(echoTask(route.request())) });
+    }
+    if (method === "PATCH" && url.match(/\/v1\/tasks\/[^/?]+$/)) {
+      const stored = MOCK_TASKS.find((t) => url.endsWith(`/v1/tasks/${t.id}`)) ?? {};
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(echoTask(route.request(), stored)) });
     }
     if (url.includes("/v1/completed")) {
       // ?date= → array (per-day, bounded); no-date → paginated { items, nextCursor }.

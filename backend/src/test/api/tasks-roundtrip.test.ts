@@ -157,6 +157,15 @@ describe("PATCH /v1/tasks/:id — every contract field round-trips", () => {
     }
   });
 
+  test("a create keeps every field it is given (POST, then a fresh read)", async () => {
+    for (const sample of samples()) {
+      const r = await req("POST", "/v1/tasks", { token, body: sample });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      assertKept(r.body, sample, "create (response)");
+      assertKept(await readBack(r.body.id as string), sample, "create (read back)");
+    }
+  });
+
   test("each field alone round-trips (a PATCH carrying only that field)", async () => {
     const [a] = samples();
     const created = await req("POST", "/v1/tasks", {
