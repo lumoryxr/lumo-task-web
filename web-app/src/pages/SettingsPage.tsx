@@ -17,6 +17,8 @@ import { PET_SPECIES_LIST, PetSvg } from "@/components/PetSvg";
 import { FeedbackPanel } from "@/components/FeedbackPanel";
 import { VersionInfo } from "@/components/settings/VersionInfo";
 import { getBuildInfo } from "@/lib/buildInfo";
+import { DONATE_URL } from "@/config/app";
+import { IconArrowRight } from "@/components/icons";
 import type { SyncStatusResponse } from "@lumo/contracts";
 
 const ACCENT_SWATCHES: Array<{ id: Accent; hex: string; labelKey: string }> = [
@@ -175,9 +177,9 @@ export function SettingsPage() {
 /* ── Shared layout primitives ─────────────────────────────────────── */
 
 /* ── About & Support ──────────────────────────────────────────────────
- * A monitored, account-free support channel for the public beta: bug reports
- * and feedback go to the project's public issue tracker. No backend/contract
- * change — a plain external link (opens safely in a new tab). */
+ * The one place for support: bug reports and feedback go to the project's
+ * public issue tracker (account-free, monitored), and people who want to can
+ * support Lumo's development. Plain external links, opened safely in a new tab. */
 const GITHUB_ISSUES_URL = "https://github.com/lumoryxr/lumo-task-web/issues/new";
 
 function AboutPanel({ t }: { t: (k: string) => string }) {
@@ -193,6 +195,19 @@ function AboutPanel({ t }: { t: (k: string) => string }) {
           style={{ background: "var(--accent-fog)", color: "var(--accent-primary)" }}
         >
           {t("settings.about.reportBug.action")}
+        </a>
+      </Row>
+      {/* Lumo is free; this is a voluntary donation link, not a paid tier. */}
+      <Row label={t("settings.about.donate")} helper={t("settings.about.donate.helper")}>
+        <a
+          href={DONATE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap"
+          style={{ background: "var(--accent-fog)", color: "var(--accent-primary)" }}
+        >
+          {t("settings.about.donate.action")}
+          <IconArrowRight size={12} style={{ transform: "rotate(-45deg)" }} />
         </a>
       </Row>
     </Panel>

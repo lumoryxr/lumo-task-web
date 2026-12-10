@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { DONATE_URL } from "@/config/app";
 import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { SettingsPage } from "../SettingsPage";
@@ -144,6 +145,20 @@ describe("SettingsPage · consolidated tabs (#111)", () => {
     expect(link).toHaveAttribute("href", expect.stringContaining("/issues"));
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+  });
+
+  it("is the one place to support Lumo: a donation link next to the bug-report entry", () => {
+    renderPage();
+    clickTab("settings.about");
+    expect(screen.getByText("settings.about.donate")).toBeInTheDocument();
+    expect(screen.getByText("settings.about.donate.helper")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /settings\.about\.donate\.action/ });
+    // Points at GitHub, opens in a new tab, and is hardened against reverse-tabnabbing.
+    expect(link).toHaveAttribute("href", DONATE_URL);
+    expect(DONATE_URL).toContain("github.com");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noreferrer"));
   });
 
   it("shows the About & Support tab on the desktop build too", () => {

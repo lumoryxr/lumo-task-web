@@ -12,7 +12,6 @@ import { toast } from "@/store/useToastStore";
 import { presentError } from "@/lib/presentError";
 import { ApiError } from "@/api/ApiError";
 import { RecoveryCodeCard } from "@/components/RecoveryCodeCard";
-import { DONATE_URL } from "@/config/app";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -212,27 +211,6 @@ export function AccountPage() {
             dot={stats.syncOK}
           />
         </div>
-      </SettingsSection>
-
-      {/* Support — Lumo is free; this is a voluntary donation link, not a paid tier. */}
-      <SettingsSection title={t("account.support")}>
-        <SettingsRow label={t("account.support.row")} helper={t("account.support.desc")}>
-          <a
-            href={DONATE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors"
-            style={{
-              color: "var(--accent-primary)",
-              background: "var(--accent-fog)",
-              border: "1px solid var(--accent-edge)",
-              letterSpacing: "0.02em",
-            }}
-          >
-            {t("account.support.cta")}
-            <IconArrowRight size={12} style={{ transform: "rotate(-45deg)" }} />
-          </a>
-        </SettingsRow>
       </SettingsSection>
 
       {/* Security */}
