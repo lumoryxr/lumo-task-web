@@ -993,6 +993,23 @@ test("TC53 – Settings: Pet tab shows pet management controls", async ({ page }
   }
 });
 
+test("TC96 – Settings: About shows the app version, the commit it was built from, and when", async ({ page }) => {
+  await skipOnboardingAndSignIn(page);
+  await mockAPI(page);
+  // The About tab also lists the caller's feedback; the catch-all mock has no list.
+  await page.route("**/v1/feedback", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ feedback: [], isAdmin: false }) }),
+  );
+  await page.goto("/#/settings");
+  await page.getByRole("button", { name: /^about/i }).first().click();
+  // The dev server bakes in the nearest vX.Y.Z tag (or "Development build"
+  // without one) and the commit, so this reads like the real thing.
+  await expect(page.getByTestId("app-version")).toHaveText(/^(v\d+\.\d+\.\d+( \+\d+)?|Development build)$/, { timeout: 8_000 });
+  await expect(page.getByRole("link", { name: /^[0-9a-f]{7}$/ })).toHaveAttribute("href", /github\.com\/lumoryxr\/lumo-task-web\/commit\/[0-9a-f]{40}$/);
+  await expect(page.getByTestId("app-build-time")).not.toHaveText("");
+  await expect(page.getByRole("button", { name: /copy version info/i })).toBeVisible();
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // TC54–TC57  Habits page
 // ─────────────────────────────────────────────────────────────────────────────

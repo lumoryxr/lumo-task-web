@@ -195,6 +195,10 @@ jobs:
     runs-on: macos-latest
     needs: [tests, smoke-mac]
     timeout-minutes: 30
+    # The frontend is built before package.json is stamped with the release
+    # version, so hand the version to Vite directly: Settings → About shows it.
+    env:
+      LUMO_APP_VERSION: ${{ github.event.inputs.version_label }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v7
@@ -275,6 +279,10 @@ jobs:
     runs-on: windows-latest
     needs: [tests, smoke-windows, smoke-mac, build-mac]
     timeout-minutes: 30
+    # The frontend is built before package.json is stamped with the release
+    # version, so hand the version to Vite directly: Settings → About shows it.
+    env:
+      LUMO_APP_VERSION: ${{ github.event.inputs.version_label }}
 
     steps:
       - uses: actions/checkout@v4

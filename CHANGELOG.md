@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- feat(settings): **see which version you are running.** Settings → About & Support now shows:
+  - **Version**: the release tag you published, e.g. `v3.1.5`, with a link to its release notes. A build made after a release shows `v3.1.5 +2` (2 commits after v3.1.5, not a release build). A build with no tag shows "Development build".
+  - **Commit**: the short SHA, linked to the commit on GitHub (the full SHA shows on hover).
+  - **Built**: when the bundle was built.
+  - **Copy**: copies "Lumo Task v3.1.5 · commit 74c33e7 · built …" for bug reports.
+  - Resolved once at build time (`web-app/build-info.ts`, called from `vite.config.ts`) and baked into the bundle as `__BUILD_INFO__`.
+  - Desktop releases pass the released version in (`LUMO_APP_VERSION` in `release-desktop.yml`), because the frontend is built before `package.json` is stamped.
+  - The VPS image passes the commit and `git describe --long` as build args, because Docker has no `.git`.
+  - Render uses `RENDER_GIT_COMMIT`.
+- fix(build): `tsconfig.node.json` now emits into `node_modules/.tmp`, so `tsc -b` no longer writes `.js` files next to the sources it type-checks.
 - feat(projects): **a project's task values stand out.**
   - On a project's task list, a task with a value shows it as a prominent amount at the row's right edge ("$120K", full amount on hover), instead of a small pill.
   - On phones the amount moves to the pill line under the title, so the title keeps its room.

@@ -25,9 +25,13 @@ RUN npm --prefix backend ci --include=dev \
 # 3) Frontend → web-app/dist. VITE_API_BASE is inlined at BUILD time; default to
 #    the same-origin "/v1" since this image serves the SPA and API together.
 ARG VITE_API_BASE=/v1
+# Version shown in Settings → About. There is no .git in the build context, so
+# CI passes the commit and `git describe --long` output in (deploy-vps.yml).
+ARG LUMO_GIT_SHA=""
+ARG LUMO_GIT_DESCRIBE=""
 RUN cd web-app \
  && ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci \
- && VITE_API_BASE="$VITE_API_BASE" npm run build
+ && VITE_API_BASE="$VITE_API_BASE" LUMO_GIT_SHA="$LUMO_GIT_SHA" LUMO_GIT_DESCRIBE="$LUMO_GIT_DESCRIBE" npm run build
 
 # 4) Reduce backend deps to production-only for the runtime copy (the bundle
 #    still needs the externalized native libsql client at runtime).
