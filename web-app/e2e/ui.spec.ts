@@ -1106,7 +1106,7 @@ async function mockBriefProject(page: Page) {
   });
 }
 
-test("TC97 – a project exports this week's brief as a 1080 px image at 3×: summary, goals, stages, tasks, done, people", async ({ page }) => {
+test("TC97 – a project exports this week's brief as a window-wide image, at least 3,240 px: summary, tasks, done, people", async ({ page }) => {
   await skipOnboardingAndSignIn(page);
   await mockBriefProject(page);
   await page.goto("/#/projects/prj_b");
@@ -1117,20 +1117,20 @@ test("TC97 – a project exports this week's brief as a 1080 px image at 3×: su
   // An overdue high-risk task puts the project off track, and the summary says why.
   await expect(poster.getByText("Off track")).toBeVisible();
   await expect(poster.getByText("2 tasks closed this week, 38% complete overall, 1 item needs attention.")).toBeVisible();
-  // 1080 px wide, exported at 3× (3240 px) for a sharp image.
-  expect((await poster.boundingBox())?.width).toBe(1080);
+  // As wide as the window (1280 px less the dialog's 32 px gutters).
+  expect((await poster.boundingBox())?.width).toBe(1248);
+  // Sections are numbered 1–4; team goals and stage counts are not in the image.
+  await expect(poster.getByRole("region")).toHaveCount(4);
+  await expect(poster.getByRole("region", { name: "Team goals" })).toHaveCount(0);
+  await expect(poster.getByRole("region", { name: "Tasks by stage" })).toHaveCount(0);
 
-  // a. Summary: numbers, charts, and what needs attention (why, and who).
+  // 1. Summary: numbers, charts, and what needs attention (why, and who).
   const summary = poster.getByRole("region", { name: "Summary" });
   await expect(summary.getByTestId("brief-daily-bar")).toHaveCount(7);
   await expect(summary).toContainText("Data migration");
   await expect(summary).toContainText("3d overdue");
   await expect(summary).toContainText("Leo Park");
-  // b. Team goals with current / target.
-  await expect(poster.getByRole("region", { name: "Team goals" })).toContainText("620 / 1,000");
-  // c. Open tasks per stage.
-  await expect(poster.getByRole("region", { name: "Tasks by stage" }).getByTestId("brief-stage")).toHaveCount(4);
-  // d. Open tasks by group, each with its latest note.
+  // 2. Open tasks by group, each with its latest note.
   const current = poster.getByRole("region", { name: "Current tasks" });
   await expect(current).toContainText("Core platform");
   await expect(current).toContainText("Ungrouped");
@@ -1140,18 +1140,19 @@ test("TC97 – a project exports this week's brief as a 1080 px image at 3×: su
   await expect(paymentsStatus).toContainText("Build");
   await expect(paymentsStatus).toContainText("2/4");
   await expect(paymentsStatus).toContainText("70%");
-  // e. Closed this week, with the subtasks of each.
+  // 3. Closed this week, with the subtasks of each.
   const done = poster.getByRole("region", { name: "Completed this week" });
   await expect(done).toContainText("Design system tokens");
   await expect(done).toContainText("Subtasks 2/3");
   await expect(done).toContainText("Dark-mode pass");
   await expect(done).not.toContainText("Kick-off workshop");
-  // f. Work per person and what is planned next.
+  // 4. Work per person and what is planned next.
   const people = poster.getByRole("region", { name: "People & workload" });
   await expect(people.getByTestId("brief-person").first()).toContainText("Mia Chen");
   await expect(people.getByTestId("brief-people-total")).toBeVisible();
 
-  // Export downloads a PNG of the poster alone, at 2× for sharp text.
+  // Export downloads a PNG of the poster alone, at the screen's density or
+  // sharper — at least 3,240 px wide (1248 px × 2.6 on this 1× screen).
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Export image" }).click(),
@@ -1160,8 +1161,10 @@ test("TC97 – a project exports this week's brief as a 1080 px image at 3×: su
   const png = await (await import("node:fs/promises")).readFile(await download.path());
   expect(png.subarray(1, 4).toString()).toBe("PNG");
   const box = (await poster.boundingBox())!;
-  expect(png.readUInt32BE(16)).toBe(Math.round(box.width * 3));
-  expect(png.readUInt32BE(20)).toBe(Math.round(box.height * 3));
+  const scale = Math.ceil((3240 / box.width) * 100) / 100;
+  expect(png.readUInt32BE(16)).toBeGreaterThanOrEqual(3240);
+  expect(Math.abs(png.readUInt32BE(16) - box.width * scale)).toBeLessThanOrEqual(1);
+  expect(Math.abs(png.readUInt32BE(20) - box.height * scale)).toBeLessThanOrEqual(1);
   await expect(page.getByText("Brief saved as an image")).toBeVisible();
 
   await page.getByRole("button", { name: "Close" }).first().click();

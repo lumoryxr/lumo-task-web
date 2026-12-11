@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import type { Project } from "@/types/task";
 import type { ProjectBrief } from "@/utils/projectBrief";
 
@@ -60,11 +60,17 @@ function renderCard(b: ProjectBrief, onClose = vi.fn()) {
   render(<ProjectBriefCard project={PROJECT} brief={b} userName="Alex" onClose={onClose} />);
   return { onClose, poster: screen.getByTestId("project-brief-poster") };
 }
+function setViewport(width: number, fire = false) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  if (fire) window.dispatchEvent(new Event("resize"));
+}
 const region = (poster: HTMLElement, name: string) => within(within(poster).getByRole("region", { name }));
 
 describe("ProjectBriefCard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setViewport(1280);
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
     useAppStore.setState({ locale: "en" });
     usePeopleStore.setState({ people: [{ id: "u1", name: "Mia Chen" }, { id: "u2", name: "Leo Wang" }] as never });
   });
@@ -83,13 +89,42 @@ describe("ProjectBriefCard", () => {
     expect(within(poster).getByText("2 tasks closed this week, 62% complete overall, 1 item needs attention.")).toBeInTheDocument();
   });
 
-  it("is 1080 px wide (exported at 3× for a sharp image) and flat: no gradients or drop shadows in the image", () => {
+  it("is as wide as the window it opens in, follows a resize, and is flat: no gradients or drop shadows", () => {
+    setViewport(1440);
     const { poster } = renderCard(brief());
-    expect(poster.style.width).toBe("1080px");
+    expect(poster.style.width).toBe("1408px");
     expect(poster.outerHTML).not.toMatch(/gradient|box-shadow/);
+    act(() => setViewport(1920, true));
+    expect(poster.style.width).toBe("1888px");
   });
 
-  it("a. sums up the week in numbers and charts", () => {
+  it("numbers its four sections 1–4, with no team-goals or stage sections", () => {
+    const { poster } = renderCard(
+      brief({
+        stages: [{ id: "s1", name: "Build", count: 3 }],
+        goals: [{ text: "Revenue", pct: 40, done: false, confidence: "at_risk", kpi: true, current: 1, target: 2, start: undefined, unit: undefined }],
+      }),
+    );
+    const sections = within(poster).getAllByRole("region");
+    expect(sections.map((r) => r.getAttribute("aria-label"))).toEqual(["Summary", "Current tasks", "Completed this week", "People & workload"]);
+    expect(sections.map((r) => r.querySelector("[aria-hidden]")?.textContent)).toEqual(["1", "2", "3", "4"]);
+    expect(within(poster).queryByText("Team goals")).not.toBeInTheDocument();
+    expect(within(poster).queryByText("Tasks by stage")).not.toBeInTheDocument();
+    expect(within(poster).queryByText("Revenue")).not.toBeInTheDocument();
+  });
+
+  it("puts groups and completed tasks into more columns on a wider window", () => {
+    const groups = [{ id: "g1", name: "A", tasks: [row()] }];
+    setViewport(1024);
+    const narrow = renderCard(brief({ groups, doneThisWeek: [closed("d1", "Spec", "2026-12-08")] }));
+    expect(within(narrow.poster).getByTestId("brief-groups").style.gridTemplateColumns).toBe("repeat(1, minmax(0, 1fr))");
+    cleanup();
+    setViewport(1920);
+    const wide = renderCard(brief({ groups, doneThisWeek: [closed("d1", "Spec", "2026-12-08")] }));
+    expect(within(wide.poster).getByTestId("brief-groups").style.gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
+  });
+
+  it("1. sums up the week in numbers and charts", () => {
     const daily = brief().daily.map((d, i) => ({ ...d, count: i === 1 ? 3 : i === 2 ? 1 : 0 }));
     const { poster } = renderCard(
       brief({
@@ -122,32 +157,7 @@ describe("ProjectBriefCard", () => {
     expect(s.getByText("Mia Chen")).toBeInTheDocument();
   });
 
-  it("b. shows team goals with current / target and progress", () => {
-    const { poster } = renderCard(
-      brief({
-        goals: [
-          { text: "Revenue", pct: 40, done: false, confidence: "at_risk", kpi: true, current: 480000, target: 1200000, start: undefined, unit: "USD" },
-          { text: "Ship beta", pct: 100, done: true, confidence: undefined, kpi: false, current: undefined, target: undefined, start: undefined, unit: undefined },
-        ],
-      }),
-    );
-    const g = region(poster, "Team goals");
-    expect(g.getByText("Revenue")).toBeInTheDocument();
-    expect(g.getByText("480,000 / 1,200,000 USD")).toBeInTheDocument();
-    expect(g.getByText("40%")).toBeInTheDocument();
-    expect(g.getByText("At risk")).toBeInTheDocument();
-    expect(g.getByText("Ship beta")).toBeInTheDocument();
-    expect(g.getByText("Achieved")).toBeInTheDocument();
-  });
-
-  it("c. counts open tasks per stage", () => {
-    const { poster } = renderCard(brief({ stages: [{ id: "s1", name: "Build", count: 3 }, { id: "s2", name: "QA", count: 0 }], unstaged: 1 }));
-    const st = region(poster, "Tasks by stage");
-    const rows = st.getAllByTestId("brief-stage");
-    expect(rows.map((r) => r.textContent)).toEqual(["Build3", "QA0", "No stage1"]);
-  });
-
-  it("d. lists open tasks by group with their key facts and latest note", () => {
+  it("2. lists open tasks by group with their key facts and latest note", () => {
     const { poster } = renderCard(
       brief({
         stages: [{ id: "s1", name: "Plan", count: 0 }, { id: "s2", name: "Build", count: 1 }, { id: "s3", name: "Test", count: 0 }],
@@ -193,16 +203,16 @@ describe("ProjectBriefCard", () => {
     expect(second.getByText("No progress note yet")).toBeInTheDocument();
   });
 
-  it("d. caps a long task list with how many more there are", () => {
-    const tasks = Array.from({ length: 45 }, (_, i) => row({ taskId: `t${i}`, title: title(`Task ${i}`) }));
+  it("2. caps a long task list with how many more there are", () => {
+    const tasks = Array.from({ length: 65 }, (_, i) => row({ taskId: `t${i}`, title: title(`Task ${i}`) }));
     const { poster } = renderCard(brief({ groups: [{ id: null, name: null, tasks }] }));
     const d = region(poster, "Current tasks");
-    expect(d.getByText("Task 39")).toBeInTheDocument();
-    expect(d.queryByText("Task 40")).not.toBeInTheDocument();
+    expect(d.getByText("Task 59")).toBeInTheDocument();
+    expect(d.queryByText("Task 60")).not.toBeInTheDocument();
     expect(d.getByText("+5 more")).toBeInTheDocument();
   });
 
-  it("e. lists what closed this week with each task's subtasks", () => {
+  it("3. lists what closed this week with each task's subtasks", () => {
     const { poster } = renderCard(
       brief({
         doneThisWeek: [
@@ -224,7 +234,7 @@ describe("ProjectBriefCard", () => {
     expect(e.getByText("Pricing")).toBeInTheDocument();
   });
 
-  it("f. reports work per person and what is planned next", () => {
+  it("4. reports work per person and what is planned next", () => {
     const { poster } = renderCard(
       brief({
         openCount: 4,
@@ -249,8 +259,6 @@ describe("ProjectBriefCard", () => {
     const { poster } = renderCard(brief());
     expect(within(poster).getByText("Nothing closed this week.")).toBeInTheDocument();
     expect(within(poster).getByText("No open tasks.")).toBeInTheDocument();
-    expect(within(poster).getByText("No stages set up for this project.")).toBeInTheDocument();
-    expect(within(poster).getByText("No goals set yet.")).toBeInTheDocument();
     expect(within(poster).getByText("No one is assigned to tasks yet.")).toBeInTheDocument();
     expect(within(poster).getByText("No overdue or high-risk tasks.")).toBeInTheDocument();
   });
@@ -266,12 +274,14 @@ describe("ProjectBriefCard", () => {
     expect(bars[0].textContent).toBe("0周一");
   });
 
-  it("exports only the poster as a PNG named after the project and week", async () => {
+  it("exports only the poster as a PNG named after the project and week, at the screen's resolution or sharper", async () => {
     captureAndShare.mockResolvedValueOnce("downloaded");
+    setViewport(1920);
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
     const { poster } = renderCard(brief());
     fireEvent.click(screen.getByRole("button", { name: "Export image" }));
     expect(screen.getByRole("button", { name: "Exporting…" })).toBeDisabled();
-    await waitFor(() => expect(captureAndShare).toHaveBeenCalledWith(poster, "atlas-launch-brief-2026-12-07.png", "Weekly project brief", { scale: 3 }));
+    await waitFor(() => expect(captureAndShare).toHaveBeenCalledWith(poster, "atlas-launch-brief-2026-12-07.png", "Weekly project brief", { scale: 2 }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Brief saved as an image"));
     expect(screen.getByRole("button", { name: "Export image" })).toBeEnabled();
   });
