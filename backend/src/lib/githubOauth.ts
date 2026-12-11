@@ -52,6 +52,39 @@ function isConfigured(): boolean {
 }
 
 /**
+ * Names-only summary of the GitHub OAuth setup, for the startup log. It never
+ * carries a value: only which expected variables are missing, and which
+ * look-alike names are set instead (a common deploy mistake is
+ * `GITHUB_CLIENT_ID` without the `LUMO_` prefix, which this module never reads).
+ */
+export interface GithubConfigStatus {
+  enabled: boolean;
+  /** Expected variable names that are unset or blank. */
+  missing: string[];
+  /** Unprefixed look-alike names that are set but ignored. */
+  ignoredLookalikes: string[];
+}
+
+const LOOKALIKES: Record<string, string> = {
+  LUMO_GITHUB_CLIENT_ID: "GITHUB_CLIENT_ID",
+  LUMO_GITHUB_CLIENT_SECRET: "GITHUB_CLIENT_SECRET",
+  LUMO_GITHUB_CALLBACK_URL: "GITHUB_CALLBACK_URL",
+};
+
+function configStatus(): GithubConfigStatus {
+  const present: Record<string, boolean> = {
+    LUMO_GITHUB_CLIENT_ID: Boolean(clientId()),
+    LUMO_GITHUB_CLIENT_SECRET: Boolean(clientSecret()),
+    LUMO_GITHUB_CALLBACK_URL: Boolean(callbackUrl()),
+  };
+  const missing = Object.keys(present).filter((k) => !present[k]);
+  const ignoredLookalikes = missing
+    .map((k) => LOOKALIKES[k])
+    .filter((alt) => Boolean(process.env[alt]?.trim()));
+  return { enabled: isConfigured(), missing, ignoredLookalikes };
+}
+
+/**
  * Build the GitHub authorize URL to 302 the user to. `state` is the single-use
  * CSRF token the caller minted; scope is the minimal `read:user` (no email —
  * GitHub email is never auto-trusted, per #15).
@@ -114,6 +147,7 @@ async function fetchGithubUser(accessToken: string): Promise<GithubUser> {
 
 export const githubOauth = {
   isConfigured,
+  configStatus,
   buildAuthorizeUrl,
   exchangeCode,
   fetchGithubUser,

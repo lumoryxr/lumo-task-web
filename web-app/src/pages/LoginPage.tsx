@@ -13,6 +13,13 @@ import { Spinner } from "@/components/Spinner";
 import type { LegalDocKey } from "@/pages/legal/content";
 
 /**
+ * Extra waits before asking the server again whether GitHub login is enabled,
+ * after a failed fetch (network error or timeout). Covers a sleeping backend
+ * that needs up to about a minute to wake.
+ */
+export const GITHUB_CONFIG_RETRY_DELAYS_MS = [5_000, 10_000, 20_000];
+
+/**
  * /login — username + password, plus a single GitHub OAuth button that is
  * rendered only when the backend reports GitHub login enabled (#15). Sign-in
  * is mandatory (#14): there is no "continue without an account" escape hatch.
@@ -35,11 +42,31 @@ export function LoginPage() {
 
   useEffect(() => {
     let active = true;
-    api
-      .getGithubConfig()
-      .then((cfg) => { if (active) setGithubEnabled(cfg.githubEnabled); })
-      .catch(() => { if (active) setGithubEnabled(false); });
-    return () => { active = false; };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A failed config fetch is NOT the server saying "disabled": on a free-tier
+    // host (e.g. Render) the backend sleeps when idle and can take close to a
+    // minute to wake, longer than the client's own retries. Treating that
+    // failure as `false` hid the button for the whole visit even though GitHub
+    // login was configured. Keep asking a few more times before giving up.
+    const load = (attempt: number) => {
+      api
+        .getGithubConfig()
+        .then((cfg) => { if (active) setGithubEnabled(cfg.githubEnabled); })
+        .catch(() => {
+          if (!active) return;
+          const delay = GITHUB_CONFIG_RETRY_DELAYS_MS[attempt];
+          if (delay === undefined) {
+            setGithubEnabled(false);
+            return;
+          }
+          timer = setTimeout(() => load(attempt + 1), delay);
+        });
+    };
+    load(0);
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
   }, []);
 
   // A failed GitHub sign-in redirects back here as /login?error=oauth. Surface

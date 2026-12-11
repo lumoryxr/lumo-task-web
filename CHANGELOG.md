@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- fix(auth): **the GitHub login button no longer disappears when the backend is slow to wake.** On a free-tier host the backend can need close to a minute to start after sleeping; the login page treated a failed `/auth/github/config` fetch as "GitHub login disabled" and hid the button for the whole visit. It now asks again after 5 s, 10 s and 20 s before giving up. The backend also logs at startup whether GitHub login is enabled and, if not, which variable names are missing (never values), and points out unprefixed `GITHUB_CLIENT_ID`-style names it ignores. `docs/ops/render-setup.md` has a troubleshooting checklist for a missing button.
+
 ### Changed
 - refactor(settings): **supporting Lumo lives in one place.** The Account page no longer has its own "Support" section; the "Support Lumo" donation link now sits in Settings → About & Support, next to "Report a bug or send feedback". Same link, same wording, opened safely in a new tab.
 

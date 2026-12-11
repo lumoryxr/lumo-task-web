@@ -54,7 +54,9 @@ LUMO_ADMIN_EMAILS=
 
 ## 一、GitHub 登录
 
-三项全部配齐，登录页才出现「用 GitHub 登录」按钮；缺一项按钮就隐藏。
+`LUMO_GITHUB_CLIENT_ID` 和 `LUMO_GITHUB_CLIENT_SECRET` 两项都填了，登录页才出现「用 GitHub 登录」按钮；
+缺任何一项按钮就隐藏。`LUMO_GITHUB_CALLBACK_URL` 不影响按钮是否出现，但强烈建议填上，
+否则 GitHub 会用 OAuth App 里登记的默认回调地址。
 
 1. 打开 <https://github.com/settings/developers> → **OAuth Apps** → **New OAuth App**：
 
@@ -80,6 +82,23 @@ LUMO_ADMIN_EMAILS=
 
 4. 验证：浏览器打开 `https://<后端域名>/v1/auth/github/config`，应返回
    `"githubEnabled":true`；登录页出现 GitHub 按钮，授权后回到前端并进入应用。
+
+### 配了变量但登录页还是没有 GitHub 按钮
+
+按顺序排查：
+
+1. **看后端启动日志**。lumo-task-backend → **Logs**，新实例启动时会打印一行：
+   - `github login enabled`：后端已开启，问题在前端（看第 3 步）。
+   - `github login disabled`：后面的 `missing` 列出缺了哪些变量名；如果有 `hint`，
+     说明你填成了不带 `LUMO_` 前缀的 `GITHUB_CLIENT_ID` 这类名字，后端不会读，要改名。
+   - 看不到这行、只停在 `database configured`：新实例没起来，见上面「在 Render 上改变量的方法」。
+2. **变量要填在 lumo-task-backend 上**，不是 lumo-task-frontend（静态站点）。
+   前端的 Environment 里填 GitHub 变量没有任何作用。
+3. **前端连的是不是这个后端**。前端的 `VITE_API_BASE` 是构建时写进去的，必须是
+   `https://<后端域名>/v1`。如果它指向另一个后端（比如旧地址），那个后端没配 GitHub，按钮就不会出现。
+   改了 `VITE_API_BASE` 之后要重新部署前端。
+4. **免费版后端休眠**。免费实例空闲 15 分钟会休眠，唤醒可能要将近一分钟。登录页会自动
+   多问几次，按钮可能晚几十秒才出现；刷新页面也可以。
 
 ## 二、邮件发送（Resend）
 
