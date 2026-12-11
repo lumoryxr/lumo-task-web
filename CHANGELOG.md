@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- fix(auth): **the GitHub sign-in button no longer disappears when the backend is waking up.** On a sleeping free-tier host (e.g. Render) the first check for GitHub login could time out, which hid the button until the page was reloaded. The login page now asks again after 5 s, 10 s, 20 s, 30 s, 45 s and 60 s, and shows the button as soon as the server answers that GitHub login is on.
+
 ### Changed
 - refactor(settings): **supporting Lumo lives in one place.** The Account page no longer has its own "Support" section; the "Support Lumo" donation link now sits in Settings → About & Support, next to "Report a bug or send feedback". Same link, same wording, opened safely in a new tab.
 

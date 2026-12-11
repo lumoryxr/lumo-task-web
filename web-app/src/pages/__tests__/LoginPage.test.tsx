@@ -246,6 +246,41 @@ describe("LoginPage", () => {
       expect(screen.queryByText("auth.or")).not.toBeInTheDocument();
     });
 
+    it("retries the config fetch when the backend is still waking up, then shows the button", async () => {
+      // A sleeping free-tier backend (e.g. Render) can take longer than the
+      // client's whole retry budget to boot; the first fetch then fails. The
+      // page must keep asking instead of hiding GitHub login for the session.
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mockGetGithubConfig
+          .mockRejectedValueOnce(new Error("请求超时"))
+          .mockResolvedValueOnce({ githubEnabled: true });
+        setup();
+        await waitFor(() => expect(mockGetGithubConfig).toHaveBeenCalledTimes(1));
+        expect(screen.queryByRole("button", { name: "auth.github" })).not.toBeInTheDocument();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(await screen.findByRole("button", { name: "auth.github" })).toBeInTheDocument();
+        expect(mockGetGithubConfig).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("stops retrying the config fetch after a bounded number of failures", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mockGetGithubConfig.mockRejectedValue(new Error("network"));
+        setup();
+        await vi.advanceTimersByTimeAsync(10 * 60_000);
+        const calls = mockGetGithubConfig.mock.calls.length;
+        expect(calls).toBeGreaterThan(1);
+        expect(calls).toBeLessThanOrEqual(7);
+        expect(screen.queryByRole("button", { name: "auth.github" })).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("shows the GitHub button when enabled and full-page-redirects to /start on click", async () => {
       mockGetGithubConfig.mockResolvedValue({ githubEnabled: true });
       setup();

@@ -17,6 +17,10 @@ import type { LegalDocKey } from "@/pages/legal/content";
  * rendered only when the backend reports GitHub login enabled (#15). Sign-in
  * is mandatory (#14): there is no "continue without an account" escape hatch.
  */
+// Delays between GitHub-config retries after a failed fetch (~2.5 min total):
+// long enough to outlast a free-tier cold start plus DB migrations.
+const GITHUB_CONFIG_RETRY_DELAYS_MS = [5_000, 10_000, 20_000, 30_000, 45_000, 60_000];
+
 export function LoginPage() {
   const t = useT();
   const navigate = useNavigate();
@@ -33,13 +37,30 @@ export function LoginPage() {
   const [searchParams] = useSearchParams();
   const oauthErrorShown = useRef(false);
 
+  // A sleeping free-tier backend (e.g. Render) can take longer to boot than the
+  // client's whole per-request retry budget, so the first config fetch may
+  // fail. Keep asking a few more times instead of hiding GitHub login for the
+  // rest of the session; the button stays hidden until the server says yes.
   useEffect(() => {
     let active = true;
-    api
-      .getGithubConfig()
-      .then((cfg) => { if (active) setGithubEnabled(cfg.githubEnabled); })
-      .catch(() => { if (active) setGithubEnabled(false); });
-    return () => { active = false; };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = (attempt: number) => {
+      api
+        .getGithubConfig()
+        .then((cfg) => { if (active) setGithubEnabled(cfg.githubEnabled); })
+        .catch(() => {
+          if (!active) return;
+          setGithubEnabled(false);
+          if (attempt < GITHUB_CONFIG_RETRY_DELAYS_MS.length) {
+            timer = setTimeout(() => load(attempt + 1), GITHUB_CONFIG_RETRY_DELAYS_MS[attempt]);
+          }
+        });
+    };
+    load(0);
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
   }, []);
 
   // A failed GitHub sign-in redirects back here as /login?error=oauth. Surface
