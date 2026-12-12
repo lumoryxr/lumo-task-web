@@ -74,6 +74,7 @@ import { useProjectsStore } from "@/store/useProjectsStore";
 import { useHabitsStore } from "@/store/useHabitsStore";
 import { selectIsSignedIn, useAuthStore } from "@/store/useAuthStore";
 import { useSyncEngine } from "@/hooks/useSyncEngine";
+import { useBackendHeartbeat } from "@/hooks/useBackendHeartbeat";
 import { useDocumentLang } from "@/hooks/useDocumentLang";
 import { ToastStack } from "@/components/ToastStack";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -138,6 +139,7 @@ export default function App() {
   }, [isSignedIn, userId, loadTasks, loadPeople, loadCountdowns, loadHabits, clearTasks, clearPeople, clearCountdowns, clearHabits, loadProjects, clearProjects, loadAppearance]);
 
   useSyncEngine();
+  useBackendHeartbeat();
 
   // Access policy (onboarding gate + mandatory-login gate). Login is required:
   // there is no "continue without an account" path. Public routes (auth,

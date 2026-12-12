@@ -7,6 +7,7 @@ import { assertStartupEmailConfig } from "./lib/email-policy.js";
 import { dbMode } from "./db/client.js";
 import { mountWebStatic } from "./lib/webStatic.js";
 import { log } from "./lib/logger.js";
+import { startKeepAwake } from "./lib/keepAwake.js";
 import { installCrashHandlers } from "./lib/crashHandler.js";
 import { githubOauth } from "./lib/githubOauth.js";
 
@@ -110,6 +111,11 @@ runMigrations()
     log("info", { msg: "backend started", host: hostname ?? "0.0.0.0", port });
     const server = serve({ fetch: app.fetch, port, hostname });
 
+    // On Render's free plan, ping our own public URL every 10 minutes so the
+    // service never goes 15 minutes without inbound traffic and sleeps. Off
+    // everywhere else (no RENDER_EXTERNAL_URL); see lib/keepAwake.ts.
+    const keepAwake = startKeepAwake();
+
     // Graceful shutdown: on a platform stop signal (e.g. Render redeploy), stop
     // accepting new connections and let in-flight requests drain before exit,
     // instead of dropping them mid-flight. A short hard-deadline guarantees the
@@ -119,6 +125,7 @@ runMigrations()
       if (shuttingDown) return;
       shuttingDown = true;
       log("info", { msg: "shutting down", signal });
+      keepAwake?.stop();
       const deadline = setTimeout(() => process.exit(0), 10_000);
       deadline.unref();
       server.close(() => process.exit(0));
