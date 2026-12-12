@@ -138,7 +138,7 @@ export function CalendarView() {
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const headerRef = useRef<HTMLDivElement>(null);
+  const headerRowRef = useRef<HTMLDivElement>(null);
 
   const days = getWeekDays(weekOffset);
 
@@ -301,14 +301,13 @@ export function CalendarView() {
         <div className="flex flex-1 flex-col min-h-0 min-w-0">
 
           {/* Day header row (fixed). It never scrolls by itself: it reserves the
-              same scrollbar gutter as the hour grid and follows the grid's
+              same scrollbar gutter as the hour grid and is shifted by the grid's
               sideways scroll, so both rows keep the same columns. */}
           <div
-            ref={headerRef}
             className="flex-shrink-0 border-b overflow-hidden"
             style={{ borderColor: "var(--border-faint)", scrollbarGutter: "stable" }}
           >
-            <div className="flex" style={{ minWidth: WEEK_MIN_W }}>
+            <div ref={headerRowRef} className="flex" style={{ minWidth: WEEK_MIN_W }}>
               {/* Spacer for time ruler */}
               <div className="flex-shrink-0" style={{ width: TIME_GUTTER_W }} />
               {days.map((day) => {
@@ -367,7 +366,8 @@ export function CalendarView() {
             className="flex-1 overflow-y-auto min-h-0"
             style={{ position: "relative", scrollbarGutter: "stable" }}
             onScroll={(e) => {
-              if (headerRef.current) headerRef.current.scrollLeft = e.currentTarget.scrollLeft;
+              const row = headerRowRef.current;
+              if (row) row.style.transform = `translateX(${-e.currentTarget.scrollLeft}px)`;
             }}
           >
             <div className="flex" style={{ height: GRID_H, minWidth: WEEK_MIN_W }}>
