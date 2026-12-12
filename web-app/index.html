@@ -48,7 +48,9 @@
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
-      if ("serviceWorker" in navigator) {
+      // Not in the desktop app: it loads from file://, where there is no sw.js
+      // to fetch and registering only throws an error on every launch.
+      if ("serviceWorker" in navigator && location.protocol !== "file:") {
         window.addEventListener("load", function() {
           navigator.serviceWorker.register("/sw.js");
         });

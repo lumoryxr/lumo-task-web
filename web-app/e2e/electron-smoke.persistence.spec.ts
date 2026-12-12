@@ -26,6 +26,7 @@ import path from "path";
 import os from "os";
 import fs from "fs";
 import { fileURLToPath } from "url";
+import { waitForAppWindow } from "./electron-window";
 import { shutdownElectron } from "./electron-teardown";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -50,10 +51,8 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page; port: n
     cwd: APP_DIR,
     env: { ...env, NODE_ENV: "test", ELECTRON_DISABLE_SECURITY_WARNINGS: "true", LUMO_USE_DIST: "1" },
   });
-  const page = await app.firstWindow({ timeout: 60_000 });
-  // The window opens on a splash while the backend starts; wait for the app.
-  await page.waitForURL(/index\.html/, { timeout: 60_000 });
-  await page.waitForLoadState("domcontentloaded");
+  // A splash window shows while the backend starts; then the app window opens.
+  const page = await waitForAppWindow(app);
   const port = await page.evaluate(() =>
     (window as unknown as { electronAPI: { getApiPort: () => Promise<number> } })
       .electronAPI.getApiPort()
