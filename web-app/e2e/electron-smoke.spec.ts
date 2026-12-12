@@ -22,6 +22,7 @@ import {
 } from "@playwright/test";
 import path from "path";
 import { fileURLToPath } from "url";
+import { waitForAppWindow } from "./electron-window";
 import { shutdownElectron } from "./electron-teardown";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -54,10 +55,8 @@ test.describe("Electron desktop smoke", () => {
       },
     });
 
-    page = await electronApp.firstWindow({ timeout: 60_000 });
-    // The window opens on a splash while the backend starts; wait for the app.
-    await page.waitForURL(/index\.html/, { timeout: 60_000 });
-    await page.waitForLoadState("domcontentloaded");
+    // A splash window shows while the backend starts; then the app window opens.
+    page = await waitForAppWindow(electronApp);
 
     backendPort = await page.evaluate(() =>
       (window as unknown as { electronAPI: { getApiPort: () => Promise<number> } })
@@ -85,6 +84,22 @@ test.describe("Electron desktop smoke", () => {
 
   test("SMOKE03 – frontend renders (onboarding welcome screen on fresh launch)", async () => {
     await expect(page.getByText("Welcome to Lumo")).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("SMOKE05 – the splash closes once the app window is up (one window, the app)", async () => {
+    // The splash is its own window (electron/main.cjs). The app must never be
+    // loaded INTO the splash window: on macOS that window keeps the splash's
+    // whole-window drag region and no click reaches the app (see
+    // electron-smoke.mac.spec.ts).
+    await expect
+      .poll(
+        () =>
+          electronApp.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().map((w) => w.webContents.getURL())
+          ),
+        { timeout: 15_000 }
+      )
+      .toEqual([expect.stringContaining("index.html")]);
   });
 
   test("SMOKE04 – core CRUD works against the embedded SQLite (register → create → read back)", async () => {
