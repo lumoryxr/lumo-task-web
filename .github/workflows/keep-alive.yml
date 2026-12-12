@@ -1,0 +1,67 @@
+name: Keep Render backend awake
+
+# Render's free web service sleeps after ~15 minutes without traffic, and the
+# first request after that waits ~1 minute while it wakes (cold start + Turso
+# migrations). Pinging it every 10 minutes keeps it awake, so the login page
+# and the "Sign in with GitHub" button load straight away.
+#
+# Target: the URL Render itself reports for the latest successful deploy of the
+# "lumo-task-backend" service (GitHub → Deployments), so it follows the real
+# service even if Render renames it. Set the repository variable
+# RENDER_BACKEND_URL (Settings → Secrets and variables → Actions → Variables)
+# to ping a different backend origin instead, e.g. https://my-backend.onrender.com
+#
+# Notes:
+# - GitHub may start scheduled runs late (sometimes 10–20 min), so the
+#   backend can still fall asleep now and then.
+# - Schedules only run from the default branch, and GitHub pauses them on a
+#   public repo after 60 days with no repository activity.
+# - Render's free instance hours are per workspace: one service awake 24/7
+#   uses most of the monthly allowance.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  deployments: read
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Ping backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping /v1/auth/github/config
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OVERRIDE_URL: ${{ vars.RENDER_BACKEND_URL }}
+        run: |
+          set -euo pipefail
+          base="${OVERRIDE_URL:-}"
+          if [ -z "$base" ]; then
+            # Newest Render deploy of the backend that reported success.
+            for id in $(gh api "repos/${GITHUB_REPOSITORY}/deployments?environment=main%20-%20lumo-task-backend&per_page=10" --jq '.[].id'); do
+              url=$(gh api "repos/${GITHUB_REPOSITORY}/deployments/${id}/statuses" \
+                --jq '[.[] | select(.state == "success")][0].environment_url // empty')
+              if [ -n "$url" ]; then base="$url"; break; fi
+            done
+          fi
+          if [ -z "$base" ]; then
+            echo "::error::No backend URL: set the RENDER_BACKEND_URL repository variable."
+            exit 1
+          fi
+          base="${base%/}"
+          case "$base" in
+            https://*) ;;
+            *) echo "::error::Backend URL must start with https:// (got '$base')"; exit 1 ;;
+          esac
+          echo "Pinging ${base}/v1/auth/github/config"
+          # Generous timeout: a cold start can take about a minute.
+          curl -fsS --max-time 90 --retry 2 --retry-delay 10 "${base}/v1/auth/github/config"
+          echo

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- ci: **keep the free Render backend awake.** A scheduled workflow (`.github/workflows/keep-alive.yml`) calls the Render backend's `/v1/auth/github/config` every 10 minutes, so it doesn't fall asleep and the login page loads without a minute-long wait. It finds the backend URL from Render's own latest successful deploy of `lumo-task-backend`; the `RENDER_BACKEND_URL` repository variable overrides it. It can also be run by hand from the Actions tab.
+
 ### Fixed
 - fix(auth): **the GitHub login button no longer disappears when the backend is slow to wake.** On a free-tier host the backend can need close to a minute to start after sleeping; the login page treated a failed `/auth/github/config` fetch as "GitHub login disabled" and hid the button for the whole visit. It now asks again after 5 s, 10 s and 20 s before giving up. The backend also logs at startup whether GitHub login is enabled and, if not, which variable names are missing (never values), and points out unprefixed `GITHUB_CLIENT_ID`-style names it ignores. `docs/ops/render-setup.md` has a troubleshooting checklist for a missing button.
 
