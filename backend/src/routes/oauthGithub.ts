@@ -26,6 +26,7 @@ import { createRateLimiter } from "../lib/rateLimit.js";
 import { getClientIp } from "../lib/clientIp.js";
 import { audit } from "../lib/audit.js";
 import { githubOauth } from "../lib/githubOauth.js";
+import { bindGithub, findOwner, touchIdentity } from "../lib/identities.js";
 import { appBaseUrl } from "../lib/appBaseUrl.js";
 import type { Context } from "hono";
 import type { Variables } from "../env.js";
@@ -190,12 +191,16 @@ app.get("/callback", oauthRateLimit, async (c) => {
   try {
     // Resolve: an existing GitHub identity logs into its account…
     let userId: string;
-    const existing = await queryOne<{ id: string; session_version: number }>(
-      "SELECT id, session_version FROM users WHERE github_user_id = :gid",
-      { gid: ghUser.id },
-    );
+    const ownerId = await findOwner("github", ghUser.id);
+    const existing = ownerId
+      ? await queryOne<{ id: string; session_version: number }>(
+          "SELECT id, session_version FROM users WHERE id = :id",
+          { id: ownerId },
+        )
+      : null;
     if (existing) {
       userId = existing.id;
+      await touchIdentity(userId, "github", ghUser.login);
       audit("auth.github.login", { userId, ip: clientIp(c) });
     } else {
       // …otherwise create a NEW username-only account. GitHub email is NOT
@@ -209,10 +214,12 @@ app.get("/callback", oauthRateLimit, async (c) => {
       const initials = initialsFromUsername(username);
       const now = new Date().toISOString();
       await execute(
-        `INSERT INTO users (id, email, username, username_lower, password_hash, name, initials, local, plan, email_verified, github_user_id, created_at)
-         VALUES (:id, NULL, :username, :username_lower, :password_hash, :name, :initials, 0, 'free', 0, :gid, :now)`,
-        { id: userId, username, username_lower: usernameLower, password_hash: passwordHash, name: username, initials, gid: ghUser.id, now },
+        `INSERT INTO users (id, email, username, username_lower, password_hash, password_set, name, initials, local, plan, email_verified, created_at)
+         VALUES (:id, NULL, :username, :username_lower, :password_hash, 0, :name, :initials, 0, 'free', 0, :now)`,
+        { id: userId, username, username_lower: usernameLower, password_hash: passwordHash, name: username, initials, now },
       );
+      // Records the identity and sets the users.github_user_id mirror.
+      await bindGithub(userId, ghUser.id, ghUser.login);
       await execute("INSERT INTO settings (user_id) VALUES (:user_id)", { user_id: userId });
       // Issue the one-time recovery code (same as normal registration).
       await issueRecoveryCode(userId);
@@ -290,15 +297,11 @@ app.post("/link", oauthRateLimit, authMiddleware, async (c) => {
     return httpError(c, 502, "OAUTH_EXCHANGE_FAILED", "Couldn't reach GitHub to complete the link. Try again.");
   }
 
-  const clash = await queryOne<{ id: string }>(
-    "SELECT id FROM users WHERE github_user_id = :gid AND id != :id",
-    { gid: ghUser.id, id: userId },
-  );
-  if (clash) {
+  const bound = await bindGithub(userId, ghUser.id, ghUser.login);
+  if (!bound.ok) {
     audit("auth.github.link_conflict", { userId, ip: clientIp(c) });
     return httpError(c, 409, "GITHUB_ALREADY_LINKED", "That GitHub account is already linked to a different Lumo account.");
   }
-  await execute("UPDATE users SET github_user_id = :gid WHERE id = :id", { gid: ghUser.id, id: userId });
   audit("auth.github.link_ok", { userId, ip: clientIp(c) });
   return c.json({ ok: true, githubLinked: true });
 });

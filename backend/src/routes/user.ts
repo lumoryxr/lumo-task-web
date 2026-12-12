@@ -36,6 +36,8 @@ export const USER_SCOPED_TABLES = [
   "recovery_codes",
   "sync_client_state",
   "oauth_handoffs",
+  "user_identities",
+  "verification_codes",
 ] as const;
 
 app.get("/", authMiddleware, async (c) => {

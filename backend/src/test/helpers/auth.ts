@@ -9,6 +9,7 @@
  * target; `signInDemo()` lazily registers a single "primary" fixture user (with
  * per-run RANDOM credentials — never hardcoded) and returns a token for it.
  */
+import { bindEmail } from "../../lib/identities.js";
 import { randomBytes } from "node:crypto";
 import { req } from "./client.js";
 
@@ -81,5 +82,8 @@ export async function newUserWithToken(prefix = "user"): Promise<AuthedUser> {
   // Bind a unique email so tests exercising the email recovery/verification
   // flows have an address to target. Best-effort — never blocks the fixture.
   await req("POST", "/v1/auth/bind-email", { token: body.token, body: { email } });
+  // …and treat it as proven (as if its verification had been completed), so the
+  // address can receive recovery mail — only verified emails can.
+  await bindEmail(body.user.id, email);
   return { token: body.token, userId: body.user.id, username, email };
 }

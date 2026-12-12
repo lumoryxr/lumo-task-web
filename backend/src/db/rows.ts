@@ -19,6 +19,20 @@ export interface UserRow {
   email_verified: number;
   /** GitHub identity id (numeric, stored as text). NULL until linked (#15). */
   github_user_id: string | null;
+  /** 1 when the owner knows the password (0 for GitHub-registered accounts). */
+  password_set: number;
+}
+
+/** A verified binding of an account to an email / GitHub / … identity. */
+export interface IdentityRow {
+  id: string;
+  user_id: string;
+  provider: string;
+  provider_uid: string;
+  display: string | null;
+  verified_at: string;
+  created_at: string;
+  last_used_at: string | null;
 }
 
 export interface TaskRow {
