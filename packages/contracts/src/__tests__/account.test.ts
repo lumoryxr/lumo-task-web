@@ -5,6 +5,8 @@ import {
   SendEmailCodeBodySchema,
   VerifyEmailCodeBodySchema,
   IdentityProviderParamSchema,
+  GithubLinkFinishBodySchema,
+  SetPasswordBodySchema,
 } from "../account.js";
 import { ERROR_CODES } from "../error.js";
 
@@ -43,5 +45,21 @@ describe("account bindings contract", () => {
     assert.equal(ERROR_CODES.CODE_SEND_LIMITED.status, 429);
     assert.equal(ERROR_CODES.EMAIL_UNAVAILABLE.status, 503);
     assert.equal(ERROR_CODES.PASSWORD_REQUIRED.status, 409);
+  });
+});
+
+describe("GitHub linking and first password", () => {
+  test("accepts a parked link code and rejects an empty one", () => {
+    assert.equal(GithubLinkFinishBodySchema.safeParse({ code: "abc" }).success, true);
+    assert.equal(GithubLinkFinishBodySchema.safeParse({ code: "" }).success, false);
+  });
+
+  test("applies the sign-up password rule to a first password", () => {
+    assert.equal(SetPasswordBodySchema.safeParse({ new_password: "goodpass1" }).success, true);
+    assert.equal(SetPasswordBodySchema.safeParse({ new_password: "short1" }).success, false);
+  });
+
+  test("has an error code for an account that already has a password", () => {
+    assert.equal(ERROR_CODES.PASSWORD_ALREADY_SET.status, 409);
   });
 });

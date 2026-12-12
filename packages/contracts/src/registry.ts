@@ -60,6 +60,9 @@ import {
   SendEmailCodeBodySchema,
   SendEmailCodeResponseSchema,
   VerifyEmailCodeBodySchema,
+  GithubLinkStartResponseSchema,
+  GithubLinkFinishBodySchema,
+  SetPasswordBodySchema,
 } from "./account.js";
 import {
   UserProfileWireSchema,
@@ -448,17 +451,6 @@ const oauthRoutes: RouteDef[] = [
       { status: 401, description: "Code unknown, expired, or already used" },
     ],
   },
-  {
-    method: "post",
-    path: "/v1/auth/github/link",
-    tag: "Auth",
-    summary: "Link a GitHub identity to the signed-in account",
-    auth: "bearer",
-    responses: [
-      ok("GitHub identity linked", AuthOkResponseSchema),
-      { status: 409, description: "That GitHub identity is already linked elsewhere" },
-    ],
-  },
 ];
 
 const accountRoutes: RouteDef[] = [
@@ -516,6 +508,50 @@ const accountRoutes: RouteDef[] = [
       ok("Unbound; the account's bindings", AccountIdentitiesWireSchema),
       notFound("Nothing of that kind is bound"),
       { status: 409, description: "PASSWORD_REQUIRED" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/account/identities/github/link-start",
+    tag: "Account",
+    summary: "Start binding a GitHub account to the signed-in account",
+    description:
+      "Returns GitHub's authorize URL. GitHub comes back through /v1/auth/github/callback, which " +
+      "redirects the browser to /#/account?githubLink=<code> (or =error); the app then calls link-finish.",
+    auth: "bearer",
+    responses: [
+      ok("Where to send the browser", GithubLinkStartResponseSchema),
+      { status: 409, description: "GITHUB_ALREADY_LINKED: this account already has a GitHub account bound" },
+      { status: 501, description: "OAUTH_NOT_CONFIGURED" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/account/identities/github/link-finish",
+    tag: "Account",
+    summary: "Bind the GitHub account the callback parked for this account",
+    description: "The code is single-use, lives 10 minutes and only works for the account that started the link.",
+    auth: "bearer",
+    request: GithubLinkFinishBodySchema,
+    responses: [
+      ok("GitHub bound; the account's bindings", AccountIdentitiesWireSchema),
+      { status: 400, description: "OAUTH_STATE_INVALID: unknown, expired, used, or started by another account" },
+      { status: 409, description: "GITHUB_ALREADY_LINKED: that GitHub account belongs to another Lumo account" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/account/password/set",
+    tag: "Account",
+    summary: "Set a first password on an account that has none",
+    description:
+      "For accounts created through GitHub. Once set, the account can sign in with its username " +
+      "and unbind GitHub or its email. Accounts that already have a password use /v1/auth/change-password.",
+    auth: "bearer",
+    request: SetPasswordBodySchema,
+    responses: [
+      ok("Password set", AuthOkResponseSchema),
+      { status: 409, description: "PASSWORD_ALREADY_SET" },
     ],
   },
 ];

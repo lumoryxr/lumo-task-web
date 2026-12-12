@@ -24,6 +24,7 @@ import type {
   AccountIdentitiesWire,
   SendEmailCodeResponse,
   IdentityProvider,
+  GithubLinkStartResponse,
 } from "@lumo/contracts";
 import { ApiError } from "@/api/ApiError";
 
@@ -613,6 +614,25 @@ export const api = {
   /** Prove the address with its code; binds it. Throws INVALID_CODE or CODE_EXPIRED. */
   async verifyEmailCode(input: { email: string; code: string }): Promise<AccountIdentitiesWire> {
     return req<AccountIdentitiesWire>("POST", "/account/email/verify", input);
+  },
+
+  /** Start binding GitHub: returns GitHub's authorize URL to send the browser to. */
+  async startGithubLink(): Promise<GithubLinkStartResponse> {
+    return req<GithubLinkStartResponse>("POST", "/account/identities/github/link-start");
+  },
+
+  /**
+   * Claim the GitHub account the OAuth callback parked for this account (the
+   * `githubLink` code GitHub's redirect brought back). Throws OAUTH_STATE_INVALID
+   * or GITHUB_ALREADY_LINKED.
+   */
+  async finishGithubLink(code: string): Promise<AccountIdentitiesWire> {
+    return req<AccountIdentitiesWire>("POST", "/account/identities/github/link-finish", { code });
+  },
+
+  /** Give a password-less (GitHub-made) account its first password. Throws PASSWORD_ALREADY_SET. */
+  async setPassword(newPassword: string): Promise<void> {
+    await req<{ ok: true }>("POST", "/account/password/set", { new_password: newPassword });
   },
 
   /** Unbind the email or the GitHub account. Throws PASSWORD_REQUIRED for a password-less account. */

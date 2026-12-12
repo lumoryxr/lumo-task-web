@@ -4324,73 +4324,6 @@
         }
       }
     },
-    "/v1/auth/github/link": {
-      "post": {
-        "tags": [
-          "Auth"
-        ],
-        "summary": "Link a GitHub identity to the signed-in account",
-        "operationId": "postV1AuthGithubLink",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "GitHub identity linked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    }
-                  },
-                  "required": [
-                    "ok"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, malformed, or expired bearer token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "That GitHub identity is already linked elsewhere",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/account/identities": {
       "get": {
         "tags": [
@@ -4844,6 +4777,308 @@
           },
           "409": {
             "description": "PASSWORD_REQUIRED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/identities/github/link-start": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Start binding a GitHub account to the signed-in account",
+        "operationId": "postV1AccountIdentitiesGithubLinkStart",
+        "description": "Returns GitHub's authorize URL. GitHub comes back through /v1/auth/github/callback, which redirects the browser to /#/account?githubLink=<code> (or =error); the app then calls link-finish.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where to send the browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "GITHUB_ALREADY_LINKED: this account already has a GitHub account bound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "OAUTH_NOT_CONFIGURED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/identities/github/link-finish": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Bind the GitHub account the callback parked for this account",
+        "operationId": "postV1AccountIdentitiesGithubLinkFinish",
+        "description": "The code is single-use, lives 10 minutes and only works for the account that started the link.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GitHub bound; the account's bindings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "identities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "email",
+                              "github"
+                            ]
+                          },
+                          "display": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "verifiedAt": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "display",
+                          "verifiedAt",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "pendingEmail": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "passwordSet": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "identities",
+                    "pendingEmail",
+                    "passwordSet"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "OAUTH_STATE_INVALID: unknown, expired, used, or started by another account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "GITHUB_ALREADY_LINKED: that GitHub account belongs to another Lumo account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/password/set": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Set a first password on an account that has none",
+        "operationId": "postV1AccountPasswordSet",
+        "description": "For accounts created through GitHub. Once set, the account can sign in with its username and unbind GitHub or its email. Accounts that already have a password use /v1/auth/change-password.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "new_password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "new_password"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Password set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — see `error.fields` for the offending inputs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PASSWORD_ALREADY_SET",
             "content": {
               "application/json": {
                 "schema": {

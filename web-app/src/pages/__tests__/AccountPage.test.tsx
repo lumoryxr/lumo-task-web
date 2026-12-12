@@ -38,6 +38,17 @@ const mockSignOut = vi.fn();
 const mockSendEmailCode = vi.fn();
 const mockVerifyEmailCode = vi.fn();
 const mockUnbindIdentity = vi.fn();
+const mockStartGithubLink = vi.fn();
+const mockFinishGithubLink = vi.fn();
+const mockSetPassword = vi.fn();
+const mockGetGithubConfig = vi.fn();
+const mockGetIdentities = vi.fn();
+vi.mock("@/api/client", () => ({
+  api: {
+    getGithubConfig: (...a: unknown[]) => mockGetGithubConfig(...a),
+    getIdentities: (...a: unknown[]) => mockGetIdentities(...a),
+  },
+}));
 const mockRegenerate = vi.fn();
 const mockRefreshUser = vi.fn();
 
@@ -52,6 +63,7 @@ const USER = {
   plan: "free",
   stats: { tasks: 3, pomodoros: 9, syncOK: true },
   passwordSet: true as boolean | undefined,
+  githubLinked: false as boolean | undefined,
 };
 let currentUser = { ...USER };
 
@@ -64,6 +76,9 @@ function state() {
     sendEmailCode: mockSendEmailCode,
     verifyEmailCode: mockVerifyEmailCode,
     unbindIdentity: mockUnbindIdentity,
+    startGithubLink: mockStartGithubLink,
+    finishGithubLink: mockFinishGithubLink,
+    setPassword: mockSetPassword,
     regenerateRecoveryCode: mockRegenerate,
     refreshUser: mockRefreshUser,
   };
@@ -94,6 +109,12 @@ beforeEach(() => {
   currentUser = { ...USER };
   searchParams = new URLSearchParams();
   delete (window as any).electronAPI;
+  mockGetGithubConfig.mockResolvedValue({ githubEnabled: true });
+  mockGetIdentities.mockResolvedValue({
+    identities: [{ provider: "github", display: "octoada", verifiedAt: "x", createdAt: "x" }],
+    pendingEmail: null,
+    passwordSet: true,
+  });
   (URL as any).createObjectURL = vi.fn(() => "blob:mock");
   (URL as any).revokeObjectURL = vi.fn();
 });
@@ -280,6 +301,79 @@ describe("AccountPage — email binding", () => {
     expect(link).toHaveAttribute("href", "https://web.lumoryxr.com/#/account");
     expect(link).toHaveAttribute("target", "_blank");
     expect(screen.getByText("account.bindings.desktopHint")).toBeInTheDocument();
+  });
+});
+
+describe("AccountPage — GitHub binding", () => {
+  it("offers Connect GitHub and sends the browser to GitHub", async () => {
+    mockStartGithubLink.mockResolvedValue("https://github.com/login/oauth/authorize?state=s");
+    const assign = vi.fn();
+    const realLocation = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { ...realLocation, assign } });
+    render(<AccountPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "account.github.connect" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://github.com/login/oauth/authorize?state=s"));
+    Object.defineProperty(window, "location", { configurable: true, value: realLocation });
+  });
+
+  it("hides the row when GitHub login is off and nothing is bound", async () => {
+    mockGetGithubConfig.mockResolvedValue({ githubEnabled: false });
+    render(<AccountPage />);
+    await waitFor(() => expect(mockGetGithubConfig).toHaveBeenCalled());
+    expect(screen.queryByText("account.github.label")).not.toBeInTheDocument();
+  });
+
+  it("shows the bound login and unbinds after confirming", async () => {
+    currentUser = { ...USER, githubLinked: true };
+    mockUnbindIdentity.mockResolvedValue(undefined);
+    render(<AccountPage />);
+    expect(await screen.findByText("@octoada")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "account.github.unbind" }));
+    const dialog = screen.getByRole("alertdialog", { name: "account.github.unbind" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "account.github.unbind" }));
+    await waitFor(() => expect(mockUnbindIdentity).toHaveBeenCalledWith("github"));
+  });
+
+  it("won't unbind GitHub from an account with no password, and offers Set password", async () => {
+    currentUser = { ...USER, githubLinked: true, passwordSet: false };
+    render(<AccountPage />);
+    expect(await screen.findByRole("button", { name: "account.github.unbind" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "account.changePass" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "account.setPass" }));
+    expect(screen.getByRole("dialog", { name: "account.setPass.title" })).toBeInTheDocument();
+  });
+
+  it("claims ?githubLink=<code> once and clears it", async () => {
+    mockFinishGithubLink.mockResolvedValue(undefined);
+    searchParams = new URLSearchParams("githubLink=abc123");
+    render(<AccountPage />);
+    await waitFor(() => expect(mockFinishGithubLink).toHaveBeenCalledWith("abc123"));
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("account.github.linkedToast"));
+    expect(mockFinishGithubLink).toHaveBeenCalledTimes(1);
+    expect(mockSetSearchParams.mock.calls[0][0].get("githubLink")).toBeNull();
+  });
+
+  it("explains a GitHub account bound elsewhere", async () => {
+    const { ApiError } = await import("@/api/ApiError");
+    mockFinishGithubLink.mockRejectedValue(new ApiError("taken", { code: "GITHUB_ALREADY_LINKED", status: 409 }));
+    searchParams = new URLSearchParams("githubLink=abc123");
+    render(<AccountPage />);
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("account.github.err.taken"));
+  });
+
+  it("reports ?githubLink=error without calling the server", async () => {
+    searchParams = new URLSearchParams("githubLink=error");
+    render(<AccountPage />);
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("account.github.err.failed"));
+    expect(mockFinishGithubLink).not.toHaveBeenCalled();
+  });
+
+  it("is read-only on desktop", async () => {
+    (window as any).electronAPI = { isElectron: true };
+    currentUser = { ...USER, githubLinked: true };
+    render(<AccountPage />);
+    expect(await screen.findByText("account.github.linked")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "account.github.unbind" })).not.toBeInTheDocument();
   });
 });
 

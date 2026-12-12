@@ -1023,6 +1023,29 @@ async function migrateAccountIdentities(): Promise<void> {
       WHERE github_user_id IS NOT NULL`,
     { now },
   );
+
+  // GitHub linking from the account page. A state minted by
+  // POST /v1/account/identities/github/link-start carries purpose 'link' and
+  // the account that asked; the callback then parks the GitHub identity in
+  // `github_link_handoffs` until that same signed-in account claims it.
+  const stateCols = await query<{ name: string }>("PRAGMA table_info(oauth_states)");
+  if (!stateCols.some((c) => c.name === "purpose")) {
+    await execRaw("ALTER TABLE oauth_states ADD COLUMN purpose TEXT NOT NULL DEFAULT 'login'");
+  }
+  if (!stateCols.some((c) => c.name === "user_id")) {
+    await execRaw("ALTER TABLE oauth_states ADD COLUMN user_id TEXT");
+  }
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS github_link_handoffs (
+      code         TEXT PRIMARY KEY,
+      user_id      TEXT NOT NULL,
+      github_id    TEXT NOT NULL,
+      github_login TEXT NOT NULL,
+      created_at   TEXT NOT NULL,
+      used_at      TEXT
+    )
+  `);
+  await execRaw("DELETE FROM github_link_handoffs WHERE created_at < datetime('now', '-1 days')");
 }
 
 // When run directly as a script

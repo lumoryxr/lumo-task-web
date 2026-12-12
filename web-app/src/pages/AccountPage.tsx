@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { IconArrowRight, IconCheck } from "@/components/icons";
@@ -13,6 +13,9 @@ import { presentError } from "@/lib/presentError";
 import { RecoveryCodeCard } from "@/components/RecoveryCodeCard";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmailCodeDialog, type EmailCodeMode } from "@/components/EmailCodeDialog";
+import { SetPasswordDialog } from "@/components/SetPasswordDialog";
+import { ApiError } from "@/api/ApiError";
+import { api } from "@/api/client";
 
 /** Where bindings are managed when the desktop app shows them read-only. */
 const WEB_ACCOUNT_URL = "https://web.lumoryxr.com/#/account";
@@ -68,6 +71,9 @@ export function AccountPage() {
   }, [refreshUser]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [emailMode, setEmailMode] = useState<EmailCodeMode | null>(null);
+  const [setPassOpen, setSetPassOpen] = useState(false);
+  const regenerateRecoveryCode = useAuthStore((s) => s.regenerateRecoveryCode);
+  const finishGithubLink = useAuthStore((s) => s.finishGithubLink);
   const [searchParams, setSearchParams] = useSearchParams();
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
 
@@ -82,6 +88,33 @@ export function AccountPage() {
     if (!isDesktopApp()) setEmailMode(user.email ? "verify" : "bind");
     // Clearing the parameter makes verifyParam null, so this runs once per visit.
   }, [verifyParam, isSignedIn, searchParams, setSearchParams, user.email]);
+
+  // GitHub sends the browser back to /account?githubLink=<code> (or =error)
+  // after "Connect GitHub". Claim the code with this session, once.
+  const githubLinkParam = searchParams.get("githubLink");
+  // A code is single-use; never claim the same one twice (StrictMode re-runs effects).
+  const claimedLink = useRef<string | null>(null);
+  useEffect(() => {
+    if (!githubLinkParam || !isSignedIn || claimedLink.current === githubLinkParam) return;
+    claimedLink.current = githubLinkParam;
+    const next = new URLSearchParams(searchParams);
+    next.delete("githubLink");
+    setSearchParams(next, { replace: true });
+    if (githubLinkParam === "error") {
+      toast.error(t("account.github.err.failed"));
+      return;
+    }
+    finishGithubLink(githubLinkParam).then(
+      () => toast.success(t("account.github.linkedToast")),
+      (err) => {
+        if (err instanceof ApiError && err.code === "GITHUB_ALREADY_LINKED") {
+          toast.error(t("account.github.err.taken"));
+        } else {
+          presentError(err, "account.github.err.failed");
+        }
+      },
+    );
+  }, [githubLinkParam, isSignedIn, searchParams, setSearchParams, finishGithubLink, t]);
 
   async function handleExport() {
     if (exporting) return;
@@ -232,14 +265,23 @@ export function AccountPage() {
       {/* Security */}
       <SettingsSection title={t("account.security")}>
         <EmailBindingRow onOpen={setEmailMode} />
+        <GithubBindingRow />
         <SettingsRow label={t("account.recovery")} helper={t("account.recovery.desc")}>
           <RegenerateRecoveryButton onCode={setRecoveryCode} />
         </SettingsRow>
-        <SettingsRow label={t("account.changePass")}>
-          <button className="btn btn-secondary" onClick={() => navigate("/account/change-password")}>
-            {t("account.changePass")}
-          </button>
-        </SettingsRow>
+        {user.passwordSet === false ? (
+          <SettingsRow label={t("account.setPass")} helper={t("account.setPass.desc")}>
+            <button className="btn btn-primary" onClick={() => setSetPassOpen(true)}>
+              {t("account.setPass")}
+            </button>
+          </SettingsRow>
+        ) : (
+          <SettingsRow label={t("account.changePass")}>
+            <button className="btn btn-secondary" onClick={() => navigate("/account/change-password")}>
+              {t("account.changePass")}
+            </button>
+          </SettingsRow>
+        )}
         <SettingsRow label={t("auth.signout")}>
           <button className="btn btn-secondary" onClick={handleSignOut}>
             {t("auth.signout")}
@@ -293,6 +335,15 @@ export function AccountPage() {
         onDone={(mode) => {
           setEmailMode(null);
           toast.success(t(mode === "change" ? "account.emailCode.changed" : "account.emailCode.bound"));
+        }}
+      />
+
+      <SetPasswordDialog
+        open={setPassOpen}
+        onClose={() => setSetPassOpen(false)}
+        onMakeCode={() => {
+          setSetPassOpen(false);
+          regenerateRecoveryCode().then(setRecoveryCode, (e) => presentError(e, "account.recovery.err"));
         }}
       />
 
@@ -417,6 +468,135 @@ function EmailBindingRow({ onOpen }: { onOpen: (mode: EmailCodeMode) => void }) 
         title={t("account.email.unbind")}
         message={t("account.email.unbind.confirm").replace("{email}", user.email ?? "")}
         confirmLabel={t("account.email.unbind")}
+        onConfirm={() => void unbind()}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </SettingsRow>
+  );
+}
+
+/**
+ * The Security → GitHub row. "Connect GitHub" sends the browser to GitHub and
+ * back to /account?githubLink=…; a bound GitHub account shows its login and
+ * "Unbind" (only once the account has a password, since GitHub may be its only
+ * way in). Hidden when the server has GitHub login off and nothing is bound.
+ * The desktop app shows the state only.
+ */
+function GithubBindingRow() {
+  const t = useT();
+  const user = useAuthStore((s) => s.user);
+  const startGithubLink = useAuthStore((s) => s.startGithubLink);
+  const unbindIdentity = useAuthStore((s) => s.unbindIdentity);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [login, setLogin] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const desktop = isDesktopApp();
+  const linked = Boolean(user.githubLinked);
+  const canUnbind = user.passwordSet !== false;
+
+  useEffect(() => {
+    let active = true;
+    api.getGithubConfig().then(
+      (cfg) => { if (active) setEnabled(cfg.githubEnabled); },
+      () => { if (active) setEnabled(false); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  // The profile only says whether GitHub is bound; the login comes from the bindings.
+  useEffect(() => {
+    if (!linked) {
+      setLogin(null);
+      return;
+    }
+    let active = true;
+    api.getIdentities().then(
+      (res) => {
+        const gh = res.identities.find((i) => i.provider === "github");
+        if (active) setLogin(gh?.display ?? null);
+      },
+      () => { /* the row still reads "Connected" */ },
+    );
+    return () => { active = false; };
+  }, [linked]);
+
+  if (!linked && !enabled) return null;
+
+  async function connect() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const url = await startGithubLink();
+      window.location.assign(url);
+    } catch (e) {
+      presentError(e, "account.github.err.start");
+      setBusy(false);
+    }
+  }
+
+  async function unbind() {
+    setConfirmOpen(false);
+    if (busy) return;
+    setBusy(true);
+    try {
+      await unbindIdentity("github");
+      toast.success(t("account.github.unbind.success"));
+    } catch (e) {
+      presentError(e, "account.github.unbind.err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const helper = linked && !canUnbind && !desktop ? t("account.github.unbind.needPassword") : t("account.github.desc");
+
+  return (
+    <SettingsRow label={t("account.github.label")} helper={helper}>
+      <div className="flex flex-wrap items-center justify-end gap-2.5">
+        {linked ? (
+          <>
+            {login && <span className="text-[12.5px] text-text-secondary">@{login}</span>}
+            <span
+              className="inline-flex items-center rounded-full"
+              style={{
+                padding: "2px 8px",
+                fontSize: 10.5,
+                fontWeight: 600,
+                letterSpacing: "0.04em",
+                color: "var(--status-success)",
+                background: "var(--bg-deep)",
+                border: "1px solid var(--border-faint)",
+              }}
+            >
+              {t("account.github.linked")}
+            </span>
+          </>
+        ) : (
+          <span className="text-[12px] text-text-muted">{t("account.github.none")}</span>
+        )}
+        {desktop ? null : linked ? (
+          <button
+            className="btn btn-secondary"
+            onClick={() => setConfirmOpen(true)}
+            disabled={!canUnbind || busy}
+            aria-busy={busy}
+            title={canUnbind ? undefined : t("account.github.unbind.needPassword")}
+          >
+            {t("account.github.unbind")}
+          </button>
+        ) : (
+          <button className="btn btn-secondary" onClick={() => void connect()} disabled={busy} aria-busy={busy}>
+            {busy ? t("account.github.connecting") : t("account.github.connect")}
+          </button>
+        )}
+      </div>
+      <ConfirmDialog
+        open={confirmOpen}
+        danger
+        title={t("account.github.unbind")}
+        message={t("account.github.unbind.confirm")}
+        confirmLabel={t("account.github.unbind")}
         onConfirm={() => void unbind()}
         onCancel={() => setConfirmOpen(false)}
       />

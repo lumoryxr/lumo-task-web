@@ -38,6 +38,8 @@ export const USER_SCOPED_TABLES = [
   "oauth_handoffs",
   "user_identities",
   "verification_codes",
+  "oauth_states",
+  "github_link_handoffs",
 ] as const;
 
 app.get("/", authMiddleware, async (c) => {
