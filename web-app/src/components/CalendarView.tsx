@@ -19,6 +19,20 @@ const SLOT_MINS = 15;    // snap granularity
 const MIN_BLOCK_H = 28;  // minimum block height in px
 const GRID_H = (END_HOUR - START_HOUR) * HOUR_H;
 
+/* ── Week column layout ──────────────────────────────────────────────
+   The day-header row and the hour grid are two separate rows, so they must
+   share one column layout or the columns drift apart (the further right, the
+   worse). Both rows use the same time-gutter width, the same minimum day width,
+   the same minimum week width, and reserve the same scrollbar gutter: the hour
+   grid scrolls, the header doesn't, and a classic scrollbar (Windows, or macOS
+   with a mouse) would otherwise make the grid's columns narrower than the
+   header's. */
+const TIME_GUTTER_W = 48;
+const DAY_MIN_W = 80;
+const WEEK_MIN_W = TIME_GUTTER_W + 7 * DAY_MIN_W;
+/** Today's column tint, identical in the header and the hour grid; follows the theme accent. */
+const TODAY_BG = "color-mix(in srgb, var(--accent-primary) 3%, transparent)";
+
 function yToScheduledStart(y: number, dayIso: string): string {
   const totalMins = Math.round((y / HOUR_H) * 60 / SLOT_MINS) * SLOT_MINS;
   const clamped = Math.max(0, Math.min((END_HOUR - START_HOUR) * 60 - SLOT_MINS, totalMins));
@@ -124,6 +138,7 @@ export function CalendarView() {
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
 
   const days = getWeekDays(weekOffset);
 
@@ -285,64 +300,80 @@ export function CalendarView() {
         {/* ── Right section: day headers + scrollable time grid ──── */}
         <div className="flex flex-1 flex-col min-h-0 min-w-0">
 
-          {/* Day header row (fixed) */}
-          <div className="flex flex-shrink-0 border-b" style={{ borderColor: "var(--border-faint)" }}>
-            {/* Spacer for time ruler */}
-            <div className="flex-shrink-0" style={{ width: 48 }} />
-            {days.map((day) => {
-              const abbr = DAY_ABBR[day.date.getDay()][locale];
-              const allDayTasks = allDayBuckets.get(day.iso) ?? [];
-              return (
-                <div
-                  key={day.iso}
-                  {...makeAllDayDrop(day.iso)}
-                  data-testid="cal-day-head"
-                  data-today={day.isToday || undefined}
-                  className="flex-1 flex flex-col border-r min-w-0"
-                  style={{
-                    minWidth: 80,
-                    borderColor: "var(--border-faint)",
-                    background: day.isToday ? "rgba(61,255,160,0.03)" : "transparent",
-                  }}
-                >
-                  {/* Day label */}
-                  <div className="flex flex-col items-center py-2 gap-0.5 flex-shrink-0">
-                    <span
-                      className="text-[10px] font-semibold uppercase tracking-widest"
-                      style={{ color: day.isToday ? "var(--accent-primary)" : "var(--text-faint)" }}
-                    >
-                      {abbr}
-                    </span>
-                    <span
-                      className="flex items-center justify-center rounded-full text-[13px] font-semibold tabular-nums leading-none"
-                      style={{
-                        width: 26, height: 26,
-                        background: day.isToday ? "var(--accent-primary)" : "transparent",
-                        color: day.isToday ? "var(--bg-base)" : "var(--text-primary)",
-                      }}
-                    >
-                      {day.date.getDate()}
-                    </span>
-                  </div>
-                  {/* All-day chips area */}
-                  {allDayTasks.length > 0 && (
-                    <div className="px-1 pb-1.5 flex flex-col gap-0.5">
-                      {allDayTasks.map((task) => (
-                        <AllDayChip key={task.id} task={task} />
-                      ))}
+          {/* Day header row (fixed). It never scrolls by itself: it reserves the
+              same scrollbar gutter as the hour grid and follows the grid's
+              sideways scroll, so both rows keep the same columns. */}
+          <div
+            ref={headerRef}
+            className="flex-shrink-0 border-b overflow-hidden"
+            style={{ borderColor: "var(--border-faint)", scrollbarGutter: "stable" }}
+          >
+            <div className="flex" style={{ minWidth: WEEK_MIN_W }}>
+              {/* Spacer for time ruler */}
+              <div className="flex-shrink-0" style={{ width: TIME_GUTTER_W }} />
+              {days.map((day) => {
+                const abbr = DAY_ABBR[day.date.getDay()][locale];
+                const allDayTasks = allDayBuckets.get(day.iso) ?? [];
+                return (
+                  <div
+                    key={day.iso}
+                    {...makeAllDayDrop(day.iso)}
+                    data-testid="cal-day-head"
+                    data-today={day.isToday || undefined}
+                    className="flex-1 flex flex-col border-r min-w-0"
+                    style={{
+                      minWidth: DAY_MIN_W,
+                      borderColor: "var(--border-faint)",
+                      background: day.isToday ? TODAY_BG : "transparent",
+                    }}
+                  >
+                    {/* Day label */}
+                    <div className="flex flex-col items-center py-2 gap-0.5 flex-shrink-0">
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-widest"
+                        style={{ color: day.isToday ? "var(--accent-primary)" : "var(--text-faint)" }}
+                      >
+                        {abbr}
+                      </span>
+                      <span
+                        className="flex items-center justify-center rounded-full text-[13px] font-semibold tabular-nums leading-none"
+                        style={{
+                          width: 26, height: 26,
+                          background: day.isToday ? "var(--accent-primary)" : "transparent",
+                          color: day.isToday ? "var(--bg-base)" : "var(--text-primary)",
+                        }}
+                      >
+                        {day.date.getDate()}
+                      </span>
                     </div>
-                  )}
-                </div>
-              );
-            })}
+                    {/* All-day chips area */}
+                    {allDayTasks.length > 0 && (
+                      <div className="px-1 pb-1.5 flex flex-col gap-0.5">
+                        {allDayTasks.map((task) => (
+                          <AllDayChip key={task.id} task={task} />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Scrollable time grid */}
-          <div ref={scrollRef} data-testid="cal-grid-scroll" className="flex-1 overflow-y-auto min-h-0" style={{ position: "relative" }}>
-            <div className="flex" style={{ height: GRID_H }}>
+          <div
+            ref={scrollRef}
+            data-testid="cal-grid-scroll"
+            className="flex-1 overflow-y-auto min-h-0"
+            style={{ position: "relative", scrollbarGutter: "stable" }}
+            onScroll={(e) => {
+              if (headerRef.current) headerRef.current.scrollLeft = e.currentTarget.scrollLeft;
+            }}
+          >
+            <div className="flex" style={{ height: GRID_H, minWidth: WEEK_MIN_W }}>
 
               {/* Time ruler */}
-              <div className="flex-shrink-0 relative" style={{ width: 48 }}>
+              <div className="flex-shrink-0 relative" style={{ width: TIME_GUTTER_W }}>
                 {Array.from({ length: END_HOUR - START_HOUR }, (_, i) => (
                   <div
                     key={i}
@@ -369,9 +400,9 @@ export function CalendarView() {
                     data-today={day.isToday || undefined}
                     className="flex-1 relative border-r min-w-0"
                     style={{
-                      minWidth: 80,
+                      minWidth: DAY_MIN_W,
                       borderColor: "var(--border-faint)",
-                      background: day.isToday ? "rgba(61,255,160,0.02)" : "transparent",
+                      background: day.isToday ? TODAY_BG : "transparent",
                     }}
                   >
                     {/* Hour grid lines */}
