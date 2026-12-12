@@ -134,6 +134,7 @@ LUMO_ADMIN_EMAILS=
    |---|---|---|
    | `LUMO_AI_KEY` | Anthropic API Key | 是 |
    | `LUMO_AI_CLOUD_GLOBAL_CAP` | 所有用户每月总调用上限，默认 `500` | 否 |
+   | `LUMO_AI_CHAT_BUDGET_MS` | 可选。一次 AI 对话所有模型轮次的总时限（毫秒），默认 `40000`；超时就回一句"太慢了"而不是报错。要比 App 的 90 秒等待短 | 否 |
 
 ## 四、反馈管理员（可选）
 
