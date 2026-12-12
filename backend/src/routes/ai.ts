@@ -17,6 +17,8 @@ import { hlcNow } from "../lib/hlc.js";
 import { decryptSecret } from "../lib/crypto.js";
 import { callLLMWithTools, appendToolResults, type ChatMessage, type LLMConfig } from "../lib/ai-client.js";
 import { TASK_TOOLS, executeTool } from "../lib/ai-tools.js";
+import { matchReadIntent, pickPriorityTask, type ReadIntent } from "../lib/chatIntent.js";
+import { runChatLoop } from "../lib/chatLoop.js";
 import type { Variables } from "../env.js";
 
 const app = new Hono<{ Variables: Variables }>();
@@ -568,20 +570,21 @@ async function tryParseIntent(
     }
   }
 
-  // ── List tasks ───────────────────────────────────────────────────────────
-  if (/^(?:我的任务|今天的任务|查看任务|所有任务|任务列表|show\s+(?:my\s+)?tasks?|list\s+(?:my\s+)?tasks?|what(?:'s|\s+are)\s+my\s+tasks?)$/i.test(t)) {
-    return executeListTasks(locale, jwt, false);
-  }
-  if (/^(?:今天的任务|今日任务|today'?s?\s+tasks?|today'?s?\s+plan)$/i.test(t)) {
-    return executeListTasks(locale, jwt, true);
-  }
-
-  // ── Stats ────────────────────────────────────────────────────────────────
-  if (/^(?:今天完成了什么|今日进度|我的统计|show\s+stats?|my\s+progress|today'?s?\s+stats?)$/i.test(t)) {
-    return executeGetStats(locale, jwt);
-  }
+  // ── Read-only questions (list / today / stats / priority) ────────────────
+  const read = matchReadIntent(t);
+  if (read) return answerReadIntent(read, locale, jwt);
 
   return null;
+}
+
+/** Answer a read-only question straight from the user's tasks — no LLM. */
+async function answerReadIntent(intent: ReadIntent, locale: string, jwt: string): Promise<IntentResult> {
+  switch (intent) {
+    case "list_all":   return executeListTasks(locale, jwt, false);
+    case "list_today": return executeListTasks(locale, jwt, true);
+    case "stats":      return executeGetStats(locale, jwt);
+    case "priority":   return executePriority(locale, jwt);
+  }
 }
 
 async function executeCreateTask(title: string, locale: string, jwt: string): Promise<IntentResult> {
@@ -625,6 +628,38 @@ async function executeGetStats(locale: string, jwt: string): Promise<IntentResul
     ? `今日完成 ${s.today_completed} 个任务，本周完成 ${s.week_completed} 个，专注 ${Math.round(s.week_focus_minutes / 60 * 10) / 10}h。当前待办 ${s.active_tasks} 个（Q1 紧急：${s.q1_active}）`
     : `Today: ${s.today_completed} done. This week: ${s.week_completed} done, ${Math.round(s.week_focus_minutes / 60 * 10) / 10}h focused. Active tasks: ${s.active_tasks} (${s.q1_active} Q1 urgent)`;
   return { reply, toolsUsed: ["get_focus_stats"] };
+}
+
+async function executePriority(locale: string, jwt: string): Promise<IntentResult> {
+  const zh = locale === "zh";
+  const result = await executeTool(
+    { id: "intent-4", name: "list_tasks", args: { today_only: "false" } },
+    jwt,
+    locale,
+  );
+  const tasks = JSON.parse(result) as any[];
+  const today = new Date().toISOString().slice(0, 10);
+  const pick = pickPriorityTask(tasks, today);
+  if (!pick) {
+    return {
+      reply: zh ? "现在没有待办任务，可以歇一会儿，或者创建一个新任务 🌱" : "No open tasks right now. Take a breather, or create a new one! 🌱",
+      toolsUsed: ["list_tasks"],
+    };
+  }
+  const due = typeof pick.due === "string" ? pick.due.slice(0, 10) : null;
+  const why: string[] = [];
+  if (pick.quadrant && pick.quadrant !== "unclassified") why.push(zh ? `${pick.quadrant}` : pick.quadrant);
+  if (pick.today) why.push(zh ? "在今天的计划里" : "in today's plan");
+  if (due) why.push(due < today ? (zh ? `已过期（${due}）` : `overdue (${due})`) : due === today ? (zh ? "今天到期" : "due today") : (zh ? `${due} 到期` : `due ${due}`));
+  const reason = why.length ? (zh ? `（${why.join("，")}）` : ` (${why.join(", ")})`) : "";
+  const todayCount = tasks.filter((t) => t.today).length;
+  const rest = todayCount > 1
+    ? (zh ? `今天的计划里还有 ${todayCount - 1} 个任务。` : `${todayCount - 1} more in today's plan.`)
+    : "";
+  const reply = zh
+    ? `现在最该先做的是「${pick.title}」${reason}。${rest}`
+    : `Your top priority right now is "${pick.title}"${reason}. ${rest}`.trim();
+  return { reply, toolsUsed: ["list_tasks"] };
 }
 
 // POST /ai/breakdown — AI-powered subtask breakdown
@@ -716,21 +751,65 @@ Return ONLY a JSON array of strings, no markdown, no explanation:
   }
 });
 
+/**
+ * Wall-clock budget for one /ai/chat turn (all model rounds + tools). Kept
+ * well under the client's own chat timeout so the server always answers —
+ * with a friendly "that took too long" reply at worst — before the client
+ * gives up. Override with LUMO_AI_CHAT_BUDGET_MS.
+ */
+function chatBudgetMs(): number {
+  const n = Number((process.env.LUMO_AI_CHAT_BUDGET_MS ?? "").trim());
+  return Number.isFinite(n) && n >= 1_000 ? Math.floor(n) : 40_000;
+}
+
+/** Max model rounds per chat turn (decide → tool → answer is 2; 4 leaves room for a lookup + action). */
+const CHAT_MAX_STEPS = 4;
+
+function chatTimeoutReply(locale: string, toolsUsed: string[]): string {
+  const zh = locale === "zh";
+  if (toolsUsed.length > 0) {
+    const done = [...new Set(toolsUsed)].map((n) => n.replace(/_/g, " ")).join(zh ? "、" : ", ");
+    return zh
+      ? `已经执行了：${done}，但 AI 总结回复太慢，没来得及说完。可以看看任务列表确认结果，或者再问我一次。`
+      : `I ran ${done}, but the AI took too long to write the summary. Check your task list, or ask me again.`;
+  }
+  return zh
+    ? "AI 这次回复太慢了，没能及时答完。请再发一次；如果经常这样，可以在设置里换一个更快的模型。"
+    : "The AI took too long to answer this time. Please try again; if it keeps happening, pick a faster model in Settings.";
+}
+
 // POST /ai/chat
 app.post("/chat", chatRateLimit, validate("json", ChatRequestSchema), async (c) => {
   const userId = c.get("userId") as string;
   const { messages, context } = c.req.valid("json");
+  const startedAt = Date.now();
 
   // Extract JWT for tool execution (reuse user's own auth token)
   const jwt = (c.req.header("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+
+  const locale = context?.locale ?? "en";
+  const lastUserMsg = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+
+  // Fast path: simple read-only questions ("list tasks", "today's tasks",
+  // "today's stats", "what's my priority?") are answered straight from the
+  // user's tasks, with or without an AI key. Through the LLM they need 2–3
+  // sequential model rounds, which on a slow model blew the client timeout.
+  const readIntent = matchReadIntent(lastUserMsg);
+  if (readIntent) {
+    try {
+      const answer = await answerReadIntent(readIntent, locale, jwt);
+      log("info", { requestId: c.get("requestId"), route: "POST /v1/ai/chat", stage: "fast-path", intent: readIntent, ms: Date.now() - startedAt });
+      return c.json({ reply: answer.reply, mood: "happy", fallback: false, toolsUsed: answer.toolsUsed });
+    } catch (err: any) {
+      // Fall through to the normal path; the LLM may still answer.
+      log("warn", { requestId: c.get("requestId"), route: "POST /v1/ai/chat", stage: "fast-path", intent: readIntent, msg: err?.message ?? String(err) });
+    }
+  }
 
   const { llmConfig, usingCloud, limitReached } = await getProviderConfig(userId);
   // Resolve active provider for appendToolResults (needs provider name)
   const settingsRow = await queryOne<any>("SELECT ai_provider FROM settings WHERE user_id = :uid", { uid: userId });
   const activeProvider = (settingsRow?.ai_provider ?? (llmConfig?.provider ?? "openai")) as "openai" | "deepseek" | "claude" | "custom";
-
-  const locale = context?.locale ?? "en";
-  const lastUserMsg = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
   // No LLM (no key or limit reached) — try intent parser first, fall back to canned response
   if (!llmConfig || limitReached) {
@@ -751,61 +830,59 @@ app.post("/chat", chatRateLimit, validate("json", ChatRequestSchema), async (c) 
     species: context?.species,
     petName: context?.petName,
   });
-  let currentMessages: unknown[] = [
+  const initialMessages: unknown[] = [
     { role: "system", content: systemPrompt },
     ...messages,
   ];
 
-  const toolsUsed: string[] = [];
-  const MAX_STEPS = 6;
-
   try {
-    for (let step = 0; step < MAX_STEPS; step++) {
-      const result = await callLLMWithTools(llmConfig, currentMessages, TASK_TOOLS);
+    const outcome = await runChatLoop(initialMessages, {
+      callLLM: (msgs, { timeoutMs }) => callLLMWithTools(llmConfig, msgs, TASK_TOOLS, { timeoutMs }),
+      runTool: (call) => executeTool(call, jwt, locale),
+      appendResults: (msgs, turn, calls, results) => appendToolResults(msgs, turn, calls, results, activeProvider),
+    }, { budgetMs: chatBudgetMs(), maxSteps: CHAT_MAX_STEPS });
 
-      if (result.finish === "text") {
-        // If LLM replied without tools but message looks operational, run intent parser as fallback
-        if (step === 0 && toolsUsed.length === 0) {
-          try {
-            const intent = await tryParseIntent(lastUserMsg, locale, jwt);
-            if (intent) {
-              const combined = intent.reply + "\n\n" + result.text;
-              if (usingCloud) await incrementCloudUsage(userId);
-              return c.json({ reply: combined, mood: "happy", fallback: false, toolsUsed: intent.toolsUsed });
-            }
-          } catch {}
-        }
-        if (usingCloud) await incrementCloudUsage(userId);
-        return c.json({
-          reply: result.text,
-          mood: inferMood(result.text, context?.q1Count ?? 0),
-          fallback: false,
-          toolsUsed,
-        });
-      }
+    log("info", { requestId: c.get("requestId"), route: "POST /v1/ai/chat", stage: "llm", outcome: outcome.kind, tools: outcome.toolsUsed.length, ms: Date.now() - startedAt });
 
-      // Execute all tool calls in this step
-      const toolResults: string[] = [];
-      for (const call of result.calls) {
-        toolsUsed.push(call.name);
-        try {
-          const res = await executeTool(call, jwt, locale);
-          toolResults.push(res);
-        } catch (err: any) {
-          toolResults.push(JSON.stringify({ error: err?.message ?? "Tool execution failed" }));
-        }
-      }
-
-      currentMessages = appendToolResults(currentMessages, result.assistantTurn, result.calls, toolResults, activeProvider);
+    if (outcome.kind === "timeout") {
+      return c.json({
+        reply: chatTimeoutReply(locale, outcome.toolsUsed),
+        mood: "idle",
+        // No model answer reached the user: report it as a fallback so callers
+        // (e.g. the "test connection" button) don't read it as a working model.
+        fallback: true,
+        toolsUsed: outcome.toolsUsed,
+      });
     }
 
+    if (outcome.kind === "max_steps") {
+      return c.json({
+        reply: locale === "zh"
+          ? "我遇到了一些问题，请稍后再试。"
+          : "I ran into an issue completing that. Please try again.",
+        mood: "idle",
+        fallback: false,
+        toolsUsed: outcome.toolsUsed,
+      });
+    }
+
+    // If the LLM replied without tools but the message looks operational, run the intent parser as a fallback
+    if (outcome.step === 0 && outcome.toolsUsed.length === 0) {
+      try {
+        const intent = await tryParseIntent(lastUserMsg, locale, jwt);
+        if (intent) {
+          const combined = intent.reply + "\n\n" + outcome.text;
+          if (usingCloud) await incrementCloudUsage(userId);
+          return c.json({ reply: combined, mood: "happy", fallback: false, toolsUsed: intent.toolsUsed });
+        }
+      } catch {}
+    }
+    if (usingCloud) await incrementCloudUsage(userId);
     return c.json({
-      reply: locale === "zh"
-        ? "我遇到了一些问题，请稍后再试。"
-        : "I ran into an issue completing that. Please try again.",
-      mood: "idle",
+      reply: outcome.text,
+      mood: inferMood(outcome.text, context?.q1Count ?? 0),
       fallback: false,
-      toolsUsed,
+      toolsUsed: outcome.toolsUsed,
     });
   } catch (err: any) {
     log("warn", { requestId: c.get("requestId"), route: "POST /v1/ai/chat", stage: "llm", msg: err?.message ?? String(err) });

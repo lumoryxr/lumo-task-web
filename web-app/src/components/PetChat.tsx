@@ -341,6 +341,7 @@ export function PetChat({ petPos, species = "dog", petName = "" }: Props) {
               }}
             >
               <ThinkingDots />
+              <SlowHint />
             </div>
           </div>
         )}
@@ -408,6 +409,29 @@ export function PetChat({ petPos, species = "dog", petName = "" }: Props) {
       />
     </div>,
     document.body
+  );
+}
+
+/** After this long without an answer, tell the user we're still working. */
+const SLOW_HINT_AFTER_MS = 8_000;
+
+/**
+ * Shown under the thinking dots once a reply is slow (a sleeping server waking
+ * up, or a slow model), so a long wait reads as "still working", not as hung.
+ * Mounted only while loading, so the timer restarts with every message.
+ */
+function SlowHint() {
+  const t = useT();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_HINT_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!slow) return null;
+  return (
+    <div data-testid="pet-chat-slow-hint" role="status" style={{ marginTop: 4 }}>
+      {t("ai.chat.slow")}
+    </div>
   );
 }
 

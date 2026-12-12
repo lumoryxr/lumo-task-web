@@ -1,5 +1,6 @@
 import type { ToolDefinition, ToolCall } from "./ai-client.js";
 import { selectTodayPlan, planTaskMinutes, effectiveBudgetHours } from "./planner.js";
+import { pickPriorityTask } from "./chatIntent.js";
 
 // ── Tool definitions ──────────────────────────────────────────────────────────
 //
@@ -184,7 +185,7 @@ export const TASK_TOOLS: ToolDefinition[] = [
 
   {
     name: "get_recommended_task",
-    description: "Get the AI-recommended highest-priority Q1 task to work on right now.",
+    description: "Get the highest-priority open task to work on right now (Q1 in today's plan first, then other Q1, then due or overdue, then today's plan).",
     parameters: { type: "object", properties: {} },
   },
 
@@ -464,9 +465,17 @@ export async function executeTool(
     }
 
     case "get_recommended_task": {
-      const result = await api("POST", "/ai/recommend") as any;
-      if (!result?.task) return JSON.stringify({ task: null, message: "No Q1 tasks in today's plan" });
-      return JSON.stringify({ task: { id: result.task.id, title: taskTitle(result.task), conviction: result.task.conviction } });
+      // Picked locally from the matrix instead of POST /ai/recommend: that
+      // endpoint makes its own LLM call, which nested a third sequential model
+      // round inside a chat turn and pushed "what's my priority?" past the
+      // client timeout. The chat model still explains the pick to the user.
+      const tasks = await listAllTasks();
+      const today = new Date().toISOString().slice(0, 10);
+      const pick = pickPriorityTask(tasks, today);
+      if (!pick) return JSON.stringify({ task: null, message: "No open tasks" });
+      return JSON.stringify({
+        task: { id: pick.id, title: taskTitle(pick), quadrant: pick.quadrant, today: !!pick.today, due: pick.due ?? null },
+      });
     }
 
     // ── Batch / bulk operations ────────────────────────────────────────────

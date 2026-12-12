@@ -50,6 +50,53 @@ describe("API client — request resilience (timeout / retry)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("AI chat gets its own long timeout: still waiting at 15 s, answers at 30 s", async () => {
+    vi.useFakeTimers();
+    // Resolves after 30 s — past the default 15 s cap a slow model used to trip.
+    const fetchMock = vi.fn(
+      (_url: string, init: any) =>
+        new Promise((resolve, reject) => {
+          const t = setTimeout(() => resolve(makeRes(200, { reply: "ok", mood: "idle", fallback: false })), 30_000);
+          init.signal.addEventListener("abort", () => {
+            clearTimeout(t);
+            const e = new Error("The operation was aborted");
+            (e as any).name = "AbortError";
+            reject(e);
+          });
+        })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { api } = await import("../client");
+    const p = api.petChat({ messages: [{ role: "user", content: "list tasks" }], context: {} });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(p).resolves.toMatchObject({ reply: "ok" });
+    expect(fetchMock).toHaveBeenCalledTimes(1); // a POST is never retried
+  });
+
+  it("AI chat that never answers rejects with a typed RequestTimeoutError after AI_CHAT_TIMEOUT_MS", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(
+      (_url: string, init: any) =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener("abort", () => {
+            const e = new Error("The operation was aborted");
+            (e as any).name = "AbortError";
+            reject(e);
+          });
+        })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { api, RequestTimeoutError, AI_CHAT_TIMEOUT_MS } = await import("../client");
+    const p = api.petChat({ messages: [{ role: "user", content: "hi" }], context: {} });
+    const assertion = expect(p).rejects.toBeInstanceOf(RequestTimeoutError);
+    await vi.advanceTimersByTimeAsync(AI_CHAT_TIMEOUT_MS);
+    await assertion;
+    await expect(p).rejects.toThrow(/请求超时/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("AC2: retries an idempotent GET on a network error, then resolves on success", async () => {
     vi.useFakeTimers();
     let calls = 0;
