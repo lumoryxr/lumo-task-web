@@ -136,15 +136,17 @@ test.describe("Electron desktop smoke (macOS)", () => {
     expect(status).toBe(200);
 
     // The reopened window's own buttons act on IT (they used to target the
-    // closed window): maximize via the app's window controls.
+    // closed window). The app's maximize button toggles, and on a small screen
+    // (CI runners are 1024×768) a new window may already count as maximized,
+    // so check that the state flips rather than that it ends up maximized.
+    const isMaximized = () =>
+      electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isMaximized());
+    await expect.poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible())).toBe(true);
+    const before = await isMaximized();
     await reopened.evaluate(() =>
       (window as unknown as { electronAPI: { maximize: () => void } }).electronAPI.maximize()
     );
-    await expect
-      .poll(() => electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isMaximized()), {
-        timeout: 5_000,
-      })
-      .toBe(true);
+    await expect.poll(isMaximized, { timeout: 5_000 }).toBe(!before);
 
     // Cmd+Q → the backend shuts down with the app.
     await electronApp.evaluate(({ app }) => {
