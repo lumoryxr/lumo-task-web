@@ -2280,8 +2280,8 @@ test("TC98 – Supporting Lumo is in Settings → About & Support, not on the Ac
 // which hides this bug. TC99 launches its own browser without that flag, so the
 // hour grid gets the classic, space-taking scrollbar that Windows (and macOS with
 // a mouse) shows.
-test("TC99 – Calendar week: day headers, all-day tasks and today's highlight line up with the hour grid at every width", async ({ browserType, baseURL }) => {
-  const browser = await browserType.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+test("TC99 – Calendar week: day headers, all-day tasks and today's highlight line up with the hour grid at every width", async ({ playwright, baseURL }) => {
+  const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
   try {
     const page = await (await browser.newContext({ baseURL })).newPage();
     await skipOnboardingAndSignIn(page);
