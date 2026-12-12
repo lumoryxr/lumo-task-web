@@ -1,5 +1,5 @@
 # TEMPORARY diagnostics (branch diag/mac-launch only): launch the released
-# macOS app on a real Mac runner and record what it does.
+# macOS app on a real Mac runner and click it with real OS mouse events.
 name: Mac launch diagnostics
 on:
   push:
@@ -7,8 +7,8 @@ on:
 permissions:
   contents: read
 jobs:
-  released-dmg:
-    name: Launch released v3.1.9 dmg
+  click-test:
+    name: Real-click test (released vs fixed main.cjs)
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
@@ -16,47 +16,61 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - name: Download and install v3.1.9
+      - name: Build clicker
+        run: swiftc -O scripts/diag/click.swift -o /tmp/click && /tmp/click 5 5
+      - name: Install released v3.1.9 + a copy with the fixed main.cjs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sw_vers; uname -m
           gh release download v3.1.9 -p '*.dmg' -D /tmp/dmg -R "$GITHUB_REPOSITORY"
           MNT="$(mktemp -d)"
           hdiutil attach /tmp/dmg/*.dmg -nobrowse -readonly -mountpoint "$MNT"
           ditto "$MNT/Lumo Task.app" "/Applications/Lumo Task.app"
+          ditto "$MNT/Lumo Task.app" "/tmp/fixed/Lumo Task.app"
           hdiutil detach "$MNT"
-          codesign -dv --verbose=2 "/Applications/Lumo Task.app" 2>&1 | head -20
-          ls -la "/Applications/Lumo Task.app/Contents/Resources" "/Applications/Lumo Task.app/Contents/Resources/backend" || true
-          find "/Applications/Lumo Task.app/Contents/Resources/backend/node_modules" -name '*.node' -exec file {} \; || true
-      - name: Run A — launch binary directly, probe for 100s
+          R="/tmp/fixed/Lumo Task.app/Contents/Resources"
+          npx --yes @electron/asar@3 extract "$R/app.asar" /tmp/asar
+          cp web-app/electron/main.cjs /tmp/asar/electron/main.cjs
+          npx --yes @electron/asar@3 pack /tmp/asar "$R/app.asar"
+          codesign --force --deep --sign - --timestamp=none "/tmp/fixed/Lumo Task.app"
+          codesign --verify --deep --strict "/tmp/fixed/Lumo Task.app"
+      - name: Released app — real click on onboarding
         run: |
-          "/Applications/Lumo Task.app/Contents/MacOS/Lumo Task" --remote-debugging-port=9222 --enable-logging=stderr > /tmp/run-a-stdout.log 2>&1 &
-          echo $! > /tmp/run-a.pid
-          node scripts/diag/mac-probe.mjs 9222 /tmp/probe-a 100 || true
-          echo "--- processes"; ps aux | grep -i "lumo" | grep -v grep || true
-          kill "$(cat /tmp/run-a.pid)" || true; sleep 3; pkill -f "Lumo Task" || true
-      - name: Run B — second launch via LaunchServices (open), probe for 60s
+          rm -rf "$HOME/Library/Application Support/lumo-task-app"
+          "/Applications/Lumo Task.app/Contents/MacOS/Lumo Task" --remote-debugging-port=9222 > /tmp/released.log 2>&1 &
+          node scripts/diag/mac-click-test.mjs 9222 /tmp/click released || true
+          screencapture -x /tmp/released.png || true
+          pkill -f "Lumo Task" || true; sleep 3
+      - name: Fixed main.cjs — real click on onboarding
         run: |
-          open -a "/Applications/Lumo Task.app" --args --remote-debugging-port=9223
-          node scripts/diag/mac-probe.mjs 9223 /tmp/probe-b 60 || true
-          ps aux | grep -i "lumo" | grep -v grep || true
-          osascript -e 'quit app "Lumo Task"' || true; sleep 3; pkill -f "Lumo Task" || true
-      - name: Collect logs
+          rm -rf "$HOME/Library/Application Support/lumo-task-app"
+          "/tmp/fixed/Lumo Task.app/Contents/MacOS/Lumo Task" --remote-debugging-port=9223 > /tmp/fixed.log 2>&1 &
+          node scripts/diag/mac-click-test.mjs 9223 /tmp/click fixed || true
+          screencapture -x /tmp/fixed.png || true
+          echo "--- close window, reopen via Dock (activate)"
+          node -e '
+            const port = 9223;
+            (async () => {
+              const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+              const t = list.find((x) => x.type === "page");
+              const ws = new WebSocket(t.webSocketDebuggerUrl);
+              await new Promise((r) => (ws.onopen = r));
+              ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "window.electronAPI.close()" } }));
+              setTimeout(() => process.exit(0), 1000);
+            })();'
+          sleep 3
+          echo "pages after close:"; curl -s http://127.0.0.1:9223/json/list | grep -o '"url": "[^"]*"' || true
+          pgrep -fl "Lumo Task" | head -3 || true
+          open "/tmp/fixed/Lumo Task.app"
+          sleep 6
+          echo "pages after reopen:"; curl -s http://127.0.0.1:9223/json/list | grep -o '"url": "[^"]*"' || true
+          node scripts/diag/mac-probe.mjs 9223 /tmp/probe-reopen 12 | cut -c1-300 || true
+          osascript -e 'quit app "Lumo Task"' || true; sleep 4
+          echo "still running after Cmd+Q?"; pgrep -fl "Lumo Task" || echo "no — quit cleanly"
+          pkill -f "Lumo Task" || true
+      - name: Logs
         if: always()
         run: |
-          mkdir -p /tmp/diag
-          cp -R /tmp/probe-a /tmp/probe-b /tmp/diag/ 2>/dev/null || true
-          cp /tmp/run-a-stdout.log /tmp/diag/ 2>/dev/null || true
-          cp -R "$HOME/Library/Application Support/Lumo Task/logs" /tmp/diag/app-logs 2>/dev/null || true
-          ls -la "$HOME/Library/Application Support/Lumo Task" || true
-          cp -R "$HOME/Library/Logs/DiagnosticReports" /tmp/diag/crash 2>/dev/null || true
-          log show --last 10m --predicate 'process CONTAINS "Lumo" OR eventMessage CONTAINS "Lumo"' --style compact > /tmp/diag/unified.log 2>&1 || true
-          echo "===== app log"; cat "$HOME/Library/Application Support/Lumo Task/logs/"*.log || true
-          echo "===== run A stdout (tail)"; tail -n 200 /tmp/run-a-stdout.log || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: mac-diag-released
-          path: /tmp/diag
-          retention-days: 7
+          echo "===== released stdout"; tail -n 40 /tmp/released.log || true
+          echo "===== fixed stdout"; tail -n 60 /tmp/fixed.log || true
+          echo "===== app log"; cat "$HOME/Library/Application Support/lumo-task-app/logs/"*.log | tail -n 60 || true

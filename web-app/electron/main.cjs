@@ -339,49 +339,97 @@ function stopBackend(timeoutMs = 5000) {
 const APP_INDEX = path.join(__dirname, "../dist/index.html");
 const SPLASH_PAGE = path.join(__dirname, "splash.html");
 
+const WINDOW_OPTIONS = {
+  width: 1280,
+  height: 800,
+  minWidth: 900,
+  minHeight: 600,
+  title: "Lumo Task",
+  backgroundColor: "#080b0a",
+  frame: false,
+  show: false,
+};
+
+/** The app's main window, or null while only the splash is up / after it closed. */
+let mainWindow = null;
+
 /**
- * The app window. It is created the moment Electron is ready and first shows a
- * small splash page while the bundled backend starts (on a fresh Windows
- * install that includes creating the database). Previously the window was only
- * created once the backend answered, so for several seconds after the
- * installer's Finish nothing appeared at all — and the installer, which waits
- * for the launched app to become responsive, looked frozen too.
+ * The splash window, shown the moment Electron is ready while the bundled
+ * backend starts (on a fresh install that includes creating the database).
+ * Previously no window appeared for several seconds — and the Windows
+ * installer, which waits for the launched app to become responsive, looked
+ * frozen too.
+ *
+ * It is a SEPARATE window from the app on purpose. The splash is draggable
+ * all over (`-webkit-app-region: drag` on its body, the window is frameless).
+ * Chromium only reports drag regions for pages that declare some, so when the
+ * same window navigated from the splash to the app, macOS kept the splash's
+ * whole-window drag region: on the onboarding and login pages (which declare
+ * none) every click started a window drag instead of reaching the page, and
+ * the app looked stuck. A fresh window never inherits those regions.
  */
-function createWindow({ splash = false } = {}) {
+function createSplashWindow() {
+  const splash = new BrowserWindow({
+    ...WINDOW_OPTIONS,
+    webPreferences: { contextIsolation: true, nodeIntegration: false },
+  });
+  splash.once("ready-to-show", () => splash.show());
+  splash.loadFile(SPLASH_PAGE, { query: { lang: app.getLocale().toLowerCase().startsWith("zh") ? "zh" : "en" } });
+  return splash;
+}
+
+/**
+ * Create the app window. `onShown` runs once it is on screen (used to close the
+ * splash only when there is something to replace it with).
+ */
+function createMainWindow({ bounds, onShown } = {}) {
   const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 900,
-    minHeight: 600,
-    title: "Lumo Task",
-    backgroundColor: "#080b0a",
-    frame: false,
-    show: false,
+    ...WINDOW_OPTIONS,
+    ...(bounds ?? {}),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       preload: path.join(__dirname, "preload.cjs"),
     },
   });
-  win.once("ready-to-show", () => win.show());
-
-  if (splash) {
-    win.loadFile(SPLASH_PAGE, { query: { lang: app.getLocale().toLowerCase().startsWith("zh") ? "zh" : "en" } });
-  } else {
-    win.loadFile(APP_INDEX);
-  }
-
+  mainWindow = win;
+  win.once("ready-to-show", () => {
+    win.show();
+    if (onShown) onShown();
+  });
+  win.on("closed", () => {
+    if (mainWindow === win) mainWindow = null;
+  });
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: "deny" };
   });
+  win.loadFile(APP_INDEX);
+  return win;
+}
 
-  ipcMain.on("win:minimize", () => win.minimize());
-  ipcMain.on("win:maximize", () => {
+/** The window an IPC message came from (null if it has since closed). */
+function senderWindow(event) {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  return win && !win.isDestroyed() ? win : null;
+}
+
+/**
+ * IPC handlers are registered ONCE, not per window. They used to be added in
+ * createWindow(), so on macOS — where the app stays running after its window is
+ * closed and the Dock icon opens a new one — the second window threw
+ * "Attempted to register a second handler for 'get-api-port'" and its window
+ * buttons acted on the closed window.
+ */
+function registerIpcHandlers() {
+  ipcMain.on("win:minimize", (e) => senderWindow(e)?.minimize());
+  ipcMain.on("win:maximize", (e) => {
+    const win = senderWindow(e);
+    if (!win) return;
     if (win.isMaximized()) win.unmaximize();
     else win.maximize();
   });
-  ipcMain.on("win:close", () => win.close());
+  ipcMain.on("win:close", (e) => senderWindow(e)?.close());
 
   ipcMain.handle("get-api-port", async () => {
     await backendReady;
@@ -397,12 +445,14 @@ function createWindow({ splash = false } = {}) {
    * Opens a native folder-picker dialog.
    * Returns the selected folder path, or null if the user cancelled.
    */
-  ipcMain.handle("db:chooseFolder", async () => {
-    const result = await dialog.showOpenDialog(win, {
+  ipcMain.handle("db:chooseFolder", async (e) => {
+    const options = {
       properties: ["openDirectory", "createDirectory"],
       title: "Choose Lumo Database Location",
       buttonLabel: "Select Folder",
-    });
+    };
+    const win = senderWindow(e);
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
     return result.canceled ? null : result.filePaths[0];
   });
 
@@ -503,52 +553,56 @@ function createWindow({ splash = false } = {}) {
   });
 
   // ── Pet focus compact mode ────────────────────────────────────────────────
-  let savedBounds = null;
-  let wasMaximized = false;
-  ipcMain.on("win:enter-focus", () => {
-    wasMaximized = win.isMaximized();
+  // Per-window saved geometry, so a reopened window (macOS) starts clean.
+  const compactState = new WeakMap();
+  ipcMain.on("win:enter-focus", (e) => {
+    const win = senderWindow(e);
+    if (!win) return;
+    const wasMaximized = win.isMaximized();
     // Save bounds before unmaximize to avoid racing getBounds() against the
     // async unmaximize animation on Windows.
-    savedBounds = win.getBounds();
+    compactState.set(win, { wasMaximized, savedBounds: win.getBounds() });
     if (wasMaximized) win.unmaximize();
-    const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+    // workArea, not workAreaSize: on macOS the menu bar (and a Dock on the
+    // left) offset the usable area, so its origin is not (0, 0).
+    const { x, y, width, height } = screen.getDisplayMatching(win.getBounds()).workArea;
     win.setMinimumSize(1, 1);
     win.setAlwaysOnTop(true, "floating");
     // 240×280 physical pixels keeps the widget correctly sized across DPI scales:
     // 125% → 192×224 CSS px, 150% → 160×187 CSS px, 200% → 120×140 CSS px.
     win.setSize(240, 280, true);
-    win.setPosition(width - 260, height - 300);
+    win.setPosition(x + width - 260, y + height - 300);
     // Pre-focus so the first click restores the window instead of just activating it.
     win.focus();
   });
-  ipcMain.on("win:exit-focus", () => {
+  ipcMain.on("win:exit-focus", (e) => {
+    const win = senderWindow(e);
+    if (!win) return;
+    const { wasMaximized = false, savedBounds = null } = compactState.get(win) ?? {};
+    compactState.delete(win);
     win.setAlwaysOnTop(false);
     win.setMinimumSize(900, 600);
     if (wasMaximized) {
       // Skip setBounds — maximize() restores the correct pre-compact geometry.
       win.maximize();
-      wasMaximized = false;
-      savedBounds = null;
     } else if (savedBounds) {
       win.setBounds(savedBounds, true);
-      savedBounds = null;
     } else {
       win.setSize(1280, 800, true);
       win.center();
     }
   });
-
-  return win;
 }
 
 app.whenReady().then(async () => {
   const logFile = initLogger();
-  log(`[main] App ready — version ${app.getVersion()}, userData=${app.getPath("userData")}`);
+  log(`[main] App ready — version ${app.getVersion()}, platform=${process.platform}/${process.arch}, userData=${app.getPath("userData")}`);
   log(`[main] Log file: ${logFile}`);
+  registerIpcHandlers();
 
-  // Show a window right away (splash), and start the backend alongside it.
+  // Show the splash right away, and start the backend alongside it.
   const startedAt = Date.now();
-  const win = createWindow({ splash: true });
+  const splash = createSplashWindow();
 
   try {
     await startBackend();
@@ -556,7 +610,7 @@ app.whenReady().then(async () => {
     resolveBackendReady();
   } catch (err) {
     log(`[main] FATAL: Failed to start backend — ${err?.stack ?? err}`);
-    if (!win.isDestroyed()) win.destroy();
+    if (!splash.isDestroyed()) splash.destroy();
     const { response } = await dialog.showMessageBox({
       type: "error",
       title: "Lumo Task — Backend Error",
@@ -576,17 +630,36 @@ app.whenReady().then(async () => {
     return;
   }
 
-  // The user may have closed the splash meanwhile (the app is then quitting).
-  if (!win.isDestroyed()) win.loadFile(APP_INDEX);
+  // The user may have closed the splash meanwhile: elsewhere the app is then
+  // quitting; on macOS it stays in the Dock and `activate` opens the window.
+  if (splash.isDestroyed()) return;
+  // Open the app where the splash is, then close the splash once the app is
+  // on screen, so there is no gap and no jump.
+  createMainWindow({
+    bounds: splash.getBounds(),
+    onShown: () => { if (!splash.isDestroyed()) splash.close(); },
+  });
 });
 
 app.on("window-all-closed", () => {
-  if (backendProcess) {
-    try { backendProcess.kill(); } catch {}
-  }
+  // macOS convention: closing the last window keeps the app running (Dock
+  // icon, Cmd+Q to quit) and clicking the Dock icon reopens it — so the
+  // backend must keep running too. It used to be killed here, and a reopened
+  // window then waited on a backend that no longer existed.
   if (process.platform !== "darwin") app.quit();
 });
 
 app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0 && backendProcess) createWindow();
+  // Dock click / reopening the app with no window open (macOS).
+  if (!app.isReady() || BrowserWindow.getAllWindows().length > 0) return;
+  createMainWindow();
+});
+
+let quitting = false;
+app.on("before-quit", (event) => {
+  if (quitting || !backendProcess) return;
+  // Let the backend exit (closing the database) before the app goes away.
+  quitting = true;
+  event.preventDefault();
+  stopBackend(3000).finally(() => app.quit());
 });
