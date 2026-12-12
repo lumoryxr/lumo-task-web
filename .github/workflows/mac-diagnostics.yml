@@ -1,5 +1,4 @@
-# TEMPORARY diagnostics (branch diag/mac-launch only): launch the released
-# macOS app on a real Mac runner and click it with real OS mouse events.
+# TEMPORARY diagnostics (branch diag/mac-launch only).
 name: Mac launch diagnostics
 on:
   push:
@@ -7,18 +6,16 @@ on:
 permissions:
   contents: read
 jobs:
-  click-test:
-    name: Real-click test (released vs fixed main.cjs)
+  maximize:
+    name: Window controls on macOS (released app)
     runs-on: macos-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - name: Build clicker
-        run: swiftc -O scripts/diag/click.swift -o /tmp/click && /tmp/click 5 5
-      - name: Install released v3.1.9 + a copy with the fixed main.cjs
+      - name: Install released v3.1.9
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -26,51 +23,29 @@ jobs:
           MNT="$(mktemp -d)"
           hdiutil attach /tmp/dmg/*.dmg -nobrowse -readonly -mountpoint "$MNT"
           ditto "$MNT/Lumo Task.app" "/Applications/Lumo Task.app"
-          ditto "$MNT/Lumo Task.app" "/tmp/fixed/Lumo Task.app"
           hdiutil detach "$MNT"
-          R="/tmp/fixed/Lumo Task.app/Contents/Resources"
-          npx --yes @electron/asar@3 extract "$R/app.asar" /tmp/asar
-          cp web-app/electron/main.cjs /tmp/asar/electron/main.cjs
-          npx --yes @electron/asar@3 pack /tmp/asar "$R/app.asar"
-          codesign --force --deep --sign - --timestamp=none "/tmp/fixed/Lumo Task.app"
-          codesign --verify --deep --strict "/tmp/fixed/Lumo Task.app"
-      - name: Released app — real click on onboarding
+      - name: Maximize / restore / minimize via the app's window buttons
         run: |
-          rm -rf "$HOME/Library/Application Support/lumo-task-app"
-          "/Applications/Lumo Task.app/Contents/MacOS/Lumo Task" --remote-debugging-port=9222 > /tmp/released.log 2>&1 &
-          node scripts/diag/mac-click-test.mjs 9222 /tmp/click released || true
-          screencapture -x /tmp/released.png || true
-          pkill -f "Lumo Task" || true; sleep 3
-      - name: Fixed main.cjs — real click on onboarding
-        run: |
-          rm -rf "$HOME/Library/Application Support/lumo-task-app"
-          "/tmp/fixed/Lumo Task.app/Contents/MacOS/Lumo Task" --remote-debugging-port=9223 > /tmp/fixed.log 2>&1 &
-          node scripts/diag/mac-click-test.mjs 9223 /tmp/click fixed || true
-          screencapture -x /tmp/fixed.png || true
-          echo "--- close window, reopen via Dock (activate)"
+          "/Applications/Lumo Task.app/Contents/MacOS/Lumo Task" --remote-debugging-port=9222 > /tmp/a.log 2>&1 &
+          sleep 12
           node -e '
-            const port = 9223;
             (async () => {
-              const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+              const list = await (await fetch("http://127.0.0.1:9222/json/list")).json();
               const t = list.find((x) => x.type === "page");
               const ws = new WebSocket(t.webSocketDebuggerUrl);
               await new Promise((r) => (ws.onopen = r));
-              ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "window.electronAPI.close()" } }));
-              setTimeout(() => process.exit(0), 1000);
+              let id = 0; const pend = new Map();
+              ws.onmessage = (e) => { const m = JSON.parse(e.data); if (pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } };
+              const ev = (expression) => new Promise((r) => { const i = ++id; pend.set(i, (m) => r(m.result?.result?.value)); ws.send(JSON.stringify({ id: i, method: "Runtime.evaluate", params: { expression, returnByValue: true } })); });
+              const geo = () => ev("JSON.stringify({x: screenX, y: screenY, w: outerWidth, h: outerHeight, aw: screen.availWidth, ah: screen.availHeight, sw: screen.width, sh: screen.height, vis: document.visibilityState})");
+              const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+              console.log("start     ", await geo());
+              await ev("window.electronAPI.maximize()"); await wait(2500);
+              console.log("maximize  ", await geo());
+              await ev("window.electronAPI.maximize()"); await wait(2500);
+              console.log("toggle    ", await geo());
+              await ev("window.electronAPI.minimize()"); await wait(2500);
+              console.log("minimize  ", await geo());
+              process.exit(0);
             })();'
-          sleep 3
-          echo "pages after close:"; curl -s http://127.0.0.1:9223/json/list | grep -o '"url": "[^"]*"' || true
-          pgrep -fl "Lumo Task" | head -3 || true
-          open "/tmp/fixed/Lumo Task.app"
-          sleep 6
-          echo "pages after reopen:"; curl -s http://127.0.0.1:9223/json/list | grep -o '"url": "[^"]*"' || true
-          node scripts/diag/mac-probe.mjs 9223 /tmp/probe-reopen 12 | cut -c1-300 || true
-          osascript -e 'quit app "Lumo Task"' || true; sleep 4
-          echo "still running after Cmd+Q?"; pgrep -fl "Lumo Task" || echo "no — quit cleanly"
           pkill -f "Lumo Task" || true
-      - name: Logs
-        if: always()
-        run: |
-          echo "===== released stdout"; tail -n 40 /tmp/released.log || true
-          echo "===== fixed stdout"; tail -n 60 /tmp/fixed.log || true
-          echo "===== app log"; cat "$HOME/Library/Application Support/lumo-task-app/logs/"*.log | tail -n 60 || true
