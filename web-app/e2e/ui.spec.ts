@@ -2276,12 +2276,14 @@ test("TC98 – Supporting Lumo is in Settings → About & Support, not on the Ac
 // TC99  Calendar week view: the header row and the hour grid share one set of columns
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Playwright's headless Chromium hides scrollbars by default; this test needs the
-// classic, space-taking scrollbar that Windows (and macOS with a mouse) shows.
-test.describe("calendar week layout with classic scrollbars", () => {
-  test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
-
-  test("TC99 – Calendar week: day headers, all-day tasks and today's highlight line up with the hour grid at every width", async ({ page }) => {
+// Playwright's headless Chromium hides scrollbars by default (--hide-scrollbars),
+// which hides this bug. TC99 launches its own browser without that flag, so the
+// hour grid gets the classic, space-taking scrollbar that Windows (and macOS with
+// a mouse) shows.
+test("TC99 – Calendar week: day headers, all-day tasks and today's highlight line up with the hour grid at every width", async ({ browserType, baseURL }) => {
+  const browser = await browserType.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    const page = await (await browser.newContext({ baseURL })).newPage();
     await skipOnboardingAndSignIn(page);
     await mockAPIWithData(page);
     const today = dayFromToday(0);
@@ -2341,5 +2343,7 @@ test.describe("calendar week layout with classic scrollbars", () => {
         await expectColumnsAligned(`${width}px scrolled sideways`);
       }
     }
-  });
+  } finally {
+    await browser.close();
+  }
 });
