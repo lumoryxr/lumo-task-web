@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { StrongPasswordSchema } from "./auth.js";
 
 /**
  * Account bindings contract — the `/v1/account/*` protocol.
@@ -60,9 +61,28 @@ export const IdentityProviderParamSchema = z.object({
   provider: IdentityProviderSchema,
 });
 
+/** POST /v1/account/identities/github/link-start — where to send the browser. */
+export const GithubLinkStartResponseSchema = z.object({
+  /** GitHub's authorize page; it comes back to /#/account?githubLink=<code>. */
+  url: z.string().url(),
+});
+
+/** POST /v1/account/identities/github/link-finish — claim the parked identity. */
+export const GithubLinkFinishBodySchema = z.object({
+  code: z.string().min(1).max(128),
+});
+
+/** POST /v1/account/password/set — first password for an account that has none. */
+export const SetPasswordBodySchema = z.object({
+  new_password: StrongPasswordSchema,
+});
+
 export type IdentityProvider = z.infer<typeof IdentityProviderSchema>;
 export type IdentityWire = z.infer<typeof IdentityWireSchema>;
 export type AccountIdentitiesWire = z.infer<typeof AccountIdentitiesWireSchema>;
 export type SendEmailCodeInput = z.input<typeof SendEmailCodeBodySchema>;
 export type SendEmailCodeResponse = z.infer<typeof SendEmailCodeResponseSchema>;
 export type VerifyEmailCodeInput = z.input<typeof VerifyEmailCodeBodySchema>;
+export type GithubLinkStartResponse = z.infer<typeof GithubLinkStartResponseSchema>;
+export type GithubLinkFinishInput = z.input<typeof GithubLinkFinishBodySchema>;
+export type SetPasswordInput = z.input<typeof SetPasswordBodySchema>;

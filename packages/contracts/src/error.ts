@@ -54,6 +54,7 @@ export const ERROR_CODES = {
   NOT_ENABLED: { status: 409, about: "Operation requires a feature that is not enabled" },
   GITHUB_ALREADY_LINKED: { status: 409, about: "That GitHub identity is already bound to a different account" },
   EMAIL_UNCHANGED: { status: 409, about: "That address is already the account's bound email" },
+  PASSWORD_ALREADY_SET: { status: 409, about: "The account already has a password; change it with the current one instead" },
   PASSWORD_REQUIRED: { status: 409, about: "The change would leave the account without a way to sign in or recover; set a password first" },
   WRITE_CONFLICT: { status: 409, about: "The record kept changing while saving; retry the request" },
   // 429 — too many requests

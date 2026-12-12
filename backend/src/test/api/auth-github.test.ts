@@ -4,7 +4,6 @@
  *   GET  /v1/auth/github/start     — 501 unconfigured · 302 authorize when set
  *   GET  /v1/auth/github/callback  — state validation · new-vs-existing account
  *   POST /v1/auth/github/exchange  — one-time session handoff (single-use)
- *   POST /v1/auth/github/link      — bind identity · 409 when already linked
  *
  * The GitHub HTTP layer is mocked via the `githubOauth` seam — no real network
  * call is ever made. Env credentials are toggled per test to exercise both the
@@ -12,7 +11,7 @@
  */
 import { test, describe, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { req, setupDb, newUserWithToken } from "../helpers/index.js";
+import { req, setupDb } from "../helpers/index.js";
 import { githubOauth } from "../../lib/githubOauth.js";
 
 const CLIENT_ID = "test-client-id";
@@ -168,41 +167,6 @@ describe("POST /v1/auth/github/exchange", () => {
     const { status, body } = await req("POST", "/v1/auth/github/exchange", { body: { code: "nope-nope" } });
     assert.equal(status, 400);
     assert.equal(body.error.code, "OAUTH_STATE_INVALID");
-  });
-});
-
-describe("POST /v1/auth/github/link", () => {
-  beforeEach(() => {
-    enableGithub();
-    githubOauth.exchangeCode = async () => "fake-access-token";
-  });
-
-  test("409 GITHUB_ALREADY_LINKED when the identity is bound to another account", async () => {
-    const linkedId = "900300";
-    githubOauth.fetchGithubUser = async () => ({ id: linkedId, login: "octoLink" });
-
-    const a = await newUserWithToken("gha");
-    const b = await newUserWithToken("ghb");
-
-    // Account A binds the identity.
-    const linkA = await req("GET", "/v1/auth/github/start"); // mint state
-    const stateA = paramFromLocation(linkA.headers.get("location"), "state");
-    const resA = await req("POST", `/v1/auth/github/link?code=abc&state=${stateA}`, { token: a.token });
-    assert.equal(resA.status, 200);
-    assert.equal(resA.body.githubLinked, true);
-
-    // Account B tries to bind the SAME identity → conflict.
-    const linkB = await req("GET", "/v1/auth/github/start");
-    const stateB = paramFromLocation(linkB.headers.get("location"), "state");
-    const resB = await req("POST", `/v1/auth/github/link?code=abc&state=${stateB}`, { token: b.token });
-    assert.equal(resB.status, 409);
-    assert.equal(resB.body.error.code, "GITHUB_ALREADY_LINKED");
-  });
-
-  test("401 when unauthenticated", async () => {
-    const state = await mintState();
-    const { status } = await req("POST", `/v1/auth/github/link?code=abc&state=${state}`);
-    assert.equal(status, 401);
   });
 });
 

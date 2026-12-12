@@ -49,6 +49,12 @@ interface AuthState {
   verifyEmailCode: (email: string, code: string) => Promise<void>;
   /** Unbind the email or the GitHub account, then refresh the user. */
   unbindIdentity: (provider: "email" | "github") => Promise<void>;
+  /** Start binding GitHub; resolves with GitHub's authorize URL to navigate to. */
+  startGithubLink: () => Promise<string>;
+  /** Bind the GitHub account GitHub's redirect brought back, then refresh the user. */
+  finishGithubLink: (code: string) => Promise<void>;
+  /** Give a password-less account its first password, then refresh the user. */
+  setPassword: (newPassword: string) => Promise<void>;
   /** Regenerate the account recovery code; resolves with the new plaintext (once). */
   regenerateRecoveryCode: () => Promise<string>;
   /** Re-fetch the signed-in user (e.g. to pick up a freshly-verified email). */
@@ -175,6 +181,21 @@ export const useAuthStore = create<AuthState>()(
 
       async unbindIdentity(provider) {
         await api.unbindIdentity(provider);
+        await get().refreshUser();
+      },
+
+      async startGithubLink() {
+        const { url } = await api.startGithubLink();
+        return url;
+      },
+
+      async finishGithubLink(code) {
+        await api.finishGithubLink(code);
+        await get().refreshUser();
+      },
+
+      async setPassword(newPassword) {
+        await api.setPassword(newPassword);
         await get().refreshUser();
       },
 

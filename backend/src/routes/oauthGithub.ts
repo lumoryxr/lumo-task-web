@@ -5,7 +5,9 @@
  * server-side so the GitHub `client_secret` never reaches the browser, and the
  * resulting Lumo session is handed to the SPA via a one-time `code` (never a
  * token in a URL fragment). Every endpoint is rate-limited and audited (without
- * secrets). When the server is not configured (`LUMO_GITHUB_CLIENT_ID` /
+ * secrets). Linking GitHub to a signed-in account starts at
+ * POST /v1/account/identities/github/link-start and comes back through the same
+ * /callback (see finishLinkCallback). When the server is not configured (`LUMO_GITHUB_CLIENT_ID` /
  * `LUMO_GITHUB_CLIENT_SECRET` unset) `/start` returns 501 and `/config` reports
  * `githubEnabled: false` so the frontend hides the button.
  */
@@ -20,7 +22,6 @@ import { signToken } from "../lib/jwt.js";
 import { issueRefreshToken } from "../lib/refreshToken.js";
 import { issueRecoveryCode } from "../lib/recoveryCode.js";
 import { hashPassword } from "../lib/password.js";
-import { authMiddleware } from "../middleware/auth.js";
 import { httpError } from "../lib/errors.js";
 import { createRateLimiter } from "../lib/rateLimit.js";
 import { getClientIp } from "../lib/clientIp.js";
@@ -136,23 +137,66 @@ app.get("/start", oauthRateLimit, async (c) => {
   return c.redirect(githubOauth.buildAuthorizeUrl(state), 302);
 });
 
+/** What a consumed state was minted for. */
+interface ConsumedState {
+  /** 'login' (sign in / register) or 'link' (bind GitHub to `userId`). */
+  purpose: string;
+  /** The signed-in account that asked to link; null for a login. */
+  userId: string | null;
+}
+
 /**
- * Validate + single-use-consume an OAuth `state`. Returns true only when the
- * state is known, unexpired, and not previously consumed — the UPDATE's
- * `changes` count makes the consume atomic against a double-submit.
+ * Validate + single-use-consume an OAuth `state`. Returns what it was minted
+ * for only when the state is known, unexpired, and not previously consumed —
+ * the UPDATE's `changes` count makes the consume atomic against a double-submit.
  */
-async function consumeState(state: string): Promise<boolean> {
-  const row = await queryOne<{ created_at: string; used_at: string | null }>(
-    "SELECT created_at, used_at FROM oauth_states WHERE state = :s",
+async function consumeState(state: string): Promise<ConsumedState | null> {
+  const row = await queryOne<{ created_at: string; used_at: string | null; purpose: string | null; user_id: string | null }>(
+    "SELECT created_at, used_at, purpose, user_id FROM oauth_states WHERE state = :s",
     { s: state },
   );
-  if (!row || row.used_at) return false;
-  if (Date.now() - new Date(row.created_at).getTime() > STATE_TTL_MS) return false;
+  if (!row || row.used_at) return null;
+  if (Date.now() - new Date(row.created_at).getTime() > STATE_TTL_MS) return null;
   const res = await execute(
     "UPDATE oauth_states SET used_at = :now WHERE state = :s AND used_at IS NULL",
     { now: new Date().toISOString(), s: state },
   );
-  return res.changes === 1;
+  if (res.changes !== 1) return null;
+  return { purpose: row.purpose ?? "login", userId: row.user_id ?? null };
+}
+
+/**
+ * Finish a link-purpose callback. The browser arriving here carries no Lumo
+ * session, so the GitHub identity is parked behind a one-time code and the SPA
+ * claims it with its own session (POST /v1/account/identities/github/link-finish),
+ * which must be the account that started the link. That stops a forged link
+ * (someone else's state completed in your browser) from binding anything.
+ */
+async function finishLinkCallback(
+  c: Context<{ Variables: Variables }>,
+  linkUserId: string | null,
+  code: string | undefined,
+): Promise<Response> {
+  const back = (q: string) => c.redirect(`${appBaseUrl(c)}/#/account?githubLink=${q}`, 302);
+  if (!linkUserId || !code) {
+    audit("auth.github.link_callback_no_code", { ip: clientIp(c) });
+    return back("error");
+  }
+  let ghUser: { id: string; login: string };
+  try {
+    const accessToken = await githubOauth.exchangeCode(code);
+    ghUser = await githubOauth.fetchGithubUser(accessToken);
+  } catch {
+    audit("auth.github.link_exchange_failed", { userId: linkUserId, ip: clientIp(c) });
+    return back("error");
+  }
+  const handoff = nanoid(32);
+  await execute(
+    `INSERT INTO github_link_handoffs (code, user_id, github_id, github_login, created_at)
+     VALUES (:code, :uid, :gid, :login, :now)`,
+    { code: handoff, uid: linkUserId, gid: ghUser.id, login: ghUser.login, now: new Date().toISOString() },
+  );
+  return back(encodeURIComponent(handoff));
 }
 
 // GET /callback — GitHub redirects here with ?code&state. Validate state, run
@@ -169,9 +213,18 @@ app.get("/callback", oauthRateLimit, async (c) => {
   if (!githubOauth.isConfigured()) {
     return c.redirect(`${appBaseUrl(c)}/#/login?error=oauth`, 302);
   }
-  if (!state || !(await consumeState(state))) {
+  const consumed = state ? await consumeState(state) : null;
+  if (!consumed) {
     audit("auth.github.state_invalid", { ip: clientIp(c) });
     return c.redirect(`${appBaseUrl(c)}/#/login?error=oauth`, 302);
+  }
+  if (consumed.purpose === "link") {
+    try {
+      return await finishLinkCallback(c, consumed.userId, code);
+    } catch {
+      audit("auth.github.link_callback_failed", { ip: clientIp(c) });
+      return c.redirect(`${appBaseUrl(c)}/#/account?githubLink=error`, 302);
+    }
   }
   if (!code) {
     // User denied / GitHub error — no code to exchange. Back to login.
@@ -273,39 +326,6 @@ app.post("/exchange", oauthRateLimit, validate("json", GithubExchangeBodySchema)
   if (!user) return httpError(c, 400, "OAUTH_STATE_INVALID", "This GitHub sign-in session is invalid or has expired.");
   audit("auth.github.exchange_ok", { userId: row.user_id, ip: clientIp(c) });
   return c.json({ token: row.token, refreshToken: row.refresh_token, user });
-});
-
-// POST /link — authenticated. Bind the caller's GitHub identity to the current
-// account (account-page "Connect GitHub"). 409 if that identity is already bound
-// to a DIFFERENT account.
-app.post("/link", oauthRateLimit, authMiddleware, async (c) => {
-  const userId = c.get("userId") as string;
-  if (!githubOauth.isConfigured()) {
-    return httpError(c, 501, "OAUTH_NOT_CONFIGURED", "GitHub login is not enabled on this server.");
-  }
-  const code = c.req.query("code");
-  const state = c.req.query("state");
-  if (!state || !(await consumeState(state))) {
-    return httpError(c, 400, "OAUTH_STATE_INVALID", "This GitHub link request is invalid or has expired.");
-  }
-  if (!code) return httpError(c, 400, "OAUTH_STATE_INVALID", "This GitHub link request is invalid or has expired.");
-
-  let ghUser: { id: string; login: string };
-  try {
-    const accessToken = await githubOauth.exchangeCode(code);
-    ghUser = await githubOauth.fetchGithubUser(accessToken);
-  } catch {
-    audit("auth.github.link_exchange_failed", { userId, ip: clientIp(c) });
-    return httpError(c, 502, "OAUTH_EXCHANGE_FAILED", "Couldn't reach GitHub to complete the link. Try again.");
-  }
-
-  const bound = await bindGithub(userId, ghUser.id, ghUser.login);
-  if (!bound.ok) {
-    audit("auth.github.link_conflict", { userId, ip: clientIp(c) });
-    return httpError(c, 409, "GITHUB_ALREADY_LINKED", "That GitHub account is already linked to a different Lumo account.");
-  }
-  audit("auth.github.link_ok", { userId, ip: clientIp(c) });
-  return c.json({ ok: true, githubLinked: true });
 });
 
 export default app;
