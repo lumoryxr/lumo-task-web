@@ -1,15 +1,17 @@
 name: Keep Render backend awake
 
-# BACKUP ONLY. While someone has the website open, the web app now calls the
-# backend's /health every 10 minutes (web-app/src/hooks/useBackendHeartbeat.ts),
-# and once as soon as the page loads. GitHub's scheduled runs proved far too
-# late for keeping it awake on their own: in this repository the daily
-# scheduled jobs start 9–17 hours after their cron time, and this workflow had
-# not run once in its first 8 hours. Render's free web service sleeps after
-# ~15 minutes without traffic, so a ping that arrives hours late does nothing.
+# BACKUP ONLY. The backend now keeps itself awake: on Render it calls its own
+# public /health every 10 minutes (backend/src/lib/keepAwake.ts). While someone
+# has the website open, the web app also calls /health on load and every 10
+# minutes (web-app/src/hooks/useBackendHeartbeat.ts). GitHub's scheduled runs
+# proved far too late for this: in this repository the daily scheduled jobs
+# start 9–17 hours after their cron time, and this workflow had not run once in
+# its first 8 hours. Render's free web service sleeps after ~15 minutes without
+# traffic, so a ping that arrives hours late does nothing.
 #
 # What this workflow is still good for:
-# - "Run workflow" by hand (Actions tab) to wake the backend on demand.
+# - "Run workflow" by hand (Actions tab) to wake the backend on demand, e.g.
+#   if it was suspended or the self-ping was turned off (LUMO_KEEP_AWAKE=0).
 # - The schedule stays as a harmless backup. It avoids minute :00, which
 #   GitHub names as its busiest time and where queued runs may be dropped.
 #
