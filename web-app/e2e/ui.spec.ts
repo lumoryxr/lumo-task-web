@@ -2280,7 +2280,7 @@ test("TC98 – Supporting Lumo is in Settings → About & Support, not on the Ac
 // which hides this bug. TC99 launches its own browser without that flag, so the
 // hour grid gets the classic, space-taking scrollbar that Windows (and macOS with
 // a mouse) shows.
-test("TC99 – Calendar week: day headers, all-day tasks and today's highlight line up with the hour grid at every width", async ({ playwright, baseURL }) => {
+test("TC99 – Calendar week: day headers, all-day tasks and today's highlight line up with the hour grid at every width", async ({ playwright, baseURL }, testInfo) => {
   const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
   try {
     const page = await (await browser.newContext({ baseURL })).newPage();
@@ -2329,6 +2329,8 @@ test("TC99 – Calendar week: day headers, all-day tasks and today's highlight l
       expect(gutter, `${width}px: the hour grid should show a space-taking scrollbar`).toBeGreaterThan(0);
 
       await expectColumnsAligned(`${width}px`);
+      // Kept in the HTML report, so the layout can be looked at, not only measured.
+      await testInfo.attach(`calendar-week-${width}px`, { body: await page.screenshot(), contentType: "image/png" });
 
       // Today's column is tinted the same in the header and in the hour grid.
       const headBg = await page.locator('[data-testid="cal-day-head"][data-today]').evaluate((el) => getComputedStyle(el).backgroundColor);
