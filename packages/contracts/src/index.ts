@@ -26,6 +26,7 @@ export * from "./feedback.js";
 export * from "./error.js";
 export * from "./ai.js";
 export * from "./auth.js";
+export * from "./account.js";
 export * from "./settings.js";
 export * from "./focus.js";
 export * from "./storage.js";

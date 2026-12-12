@@ -1,82 +1,42 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { VerifyEmailPage } from "../VerifyEmailPage";
-import { ApiError } from "@/api/ApiError";
 
 vi.mock("@/i18n/useT", () => ({ useT: () => (k: string) => k, t: (k: string) => k }));
 vi.mock("@/components/AuthShell", () => ({
   AuthShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
-const mockPresentError = vi.fn();
-vi.mock("@/lib/presentError", () => ({ presentError: (...a: unknown[]) => mockPresentError(...a) }));
-
-const mockVerify = vi.fn();
-const mockRefresh = vi.fn();
+const h = vi.hoisted(() => ({ local: false }));
 vi.mock("@/store/useAuthStore", () => ({
-  useAuthStore: (
-    sel: (s: {
-      verifyEmail: typeof mockVerify;
-      refreshUser: typeof mockRefresh;
-      user: { local: boolean; id: string };
-    }) => unknown,
-  ) => sel({ verifyEmail: mockVerify, refreshUser: mockRefresh, user: { local: false, id: "u_1" } }),
+  useAuthStore: (sel: (s: { user: { local: boolean; id: string } }) => unknown) =>
+    sel({ user: { local: h.local, id: h.local ? "local" : "u_1" } }),
   selectIsSignedIn: (s: { user: { local: boolean; id: string } }) => !s.user.local && s.user.id !== "local",
 }));
 
-const h = vi.hoisted(() => ({ search: "token=evt_123" }));
 const mockNavigate = vi.fn();
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual("react-router-dom");
-  return {
-    ...actual,
-    useNavigate: () => mockNavigate,
-    useSearchParams: () => [new URLSearchParams(h.search), vi.fn()],
-  };
+  return { ...actual, useNavigate: () => mockNavigate };
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.search = "token=evt_123";
-  mockRefresh.mockResolvedValue(undefined);
+  h.local = false;
 });
 
-describe("VerifyEmailPage", () => {
-  it("shows success from the backend ?status=success redirect and refreshes the user (no POST)", async () => {
-    h.search = "status=success";
+describe("VerifyEmailPage (old links)", () => {
+  it("explains that links were replaced by codes and opens Account to verify", () => {
     render(<VerifyEmailPage />);
-    expect(await screen.findByText("auth.verify.success.title")).toBeInTheDocument();
-    expect(mockRefresh).toHaveBeenCalled();
-    expect(mockVerify).not.toHaveBeenCalled();
+    expect(screen.getByText("auth.verify.retired.title")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "auth.verify.retired.cta" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/account?verify=email");
   });
 
-  it("shows invalid from the backend ?status=invalid redirect (no POST, no refresh)", async () => {
-    h.search = "status=invalid";
+  it("sends a signed-out visitor to sign in", () => {
+    h.local = true;
     render(<VerifyEmailPage />);
-    expect(screen.getByText("auth.verify.invalid.title")).toBeInTheDocument();
-    expect(mockVerify).not.toHaveBeenCalled();
-    expect(mockRefresh).not.toHaveBeenCalled();
-  });
-
-  it("auto-verifies the token on mount and refreshes the user on success", async () => {
-    mockVerify.mockResolvedValue(undefined);
-    render(<VerifyEmailPage />);
-    await waitFor(() => expect(mockVerify).toHaveBeenCalledWith("evt_123"));
-    expect(mockRefresh).toHaveBeenCalled();
-    expect(await screen.findByText("auth.verify.success.title")).toBeInTheDocument();
-  });
-
-  it("shows the invalid state when there is no token (never calls the API)", async () => {
-    h.search = "";
-    render(<VerifyEmailPage />);
-    expect(screen.getByText("auth.verify.invalid.title")).toBeInTheDocument();
-    expect(mockVerify).not.toHaveBeenCalled();
-  });
-
-  it("shows the invalid state when the token is rejected", async () => {
-    mockVerify.mockRejectedValueOnce(new ApiError("bad", { code: "INVALID_VERIFICATION_TOKEN", status: 400 }));
-    render(<VerifyEmailPage />);
-    await waitFor(() => expect(screen.getByText("auth.verify.invalid.title")).toBeInTheDocument());
-    expect(mockPresentError).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "auth.login.btn" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/login");
   });
 });

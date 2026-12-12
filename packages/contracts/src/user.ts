@@ -30,6 +30,13 @@ export const UserProfileWireSchema = z.object({
   local: z.boolean(),
   /** Whether the account's email address has been confirmed. */
   emailVerified: z.boolean(),
+  /** Whether a GitHub account is bound (it can then be used to sign in). */
+  githubLinked: z.boolean().optional(),
+  /**
+   * False for an account created through GitHub that never set a password.
+   * Optional so an older server's profile still parses; absent means true.
+   */
+  passwordSet: z.boolean().optional(),
   plan: z.string(),
   renewsAt: z.string().nullable(),
   stats: z.object({

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { IconArrowRight, IconCheck } from "@/components/icons";
 import { useT } from "@/i18n/useT";
 import { buildXlsx, exportBundleToSheets } from "@/lib/xlsx";
@@ -10,8 +10,12 @@ import { DogEvolutionBadge } from "@/components/DogEvolutionBadge";
 import { useModalA11y } from "@/hooks/useModalA11y";
 import { toast } from "@/store/useToastStore";
 import { presentError } from "@/lib/presentError";
-import { ApiError } from "@/api/ApiError";
 import { RecoveryCodeCard } from "@/components/RecoveryCodeCard";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { EmailCodeDialog, type EmailCodeMode } from "@/components/EmailCodeDialog";
+
+/** Where bindings are managed when the desktop app shows them read-only. */
+const WEB_ACCOUNT_URL = "https://web.lumoryxr.com/#/account";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -45,10 +49,9 @@ export function AccountPage() {
   const refreshUser = useAuthStore((s) => s.refreshUser);
   const [exporting, setExporting] = useState(false);
 
-  // The email is verified server-side, often on ANOTHER device/tab (the link
-  // typically opens on a phone). This page's cached user would otherwise stay
-  // frozen at "Unverified" until a reload. Re-fetch on mount and whenever the
-  // tab regains focus, so returning here reflects the real verified state.
+  // Bindings can change on another device or tab (e.g. the web app while the
+  // desktop app shows them read-only). Re-fetch on mount and whenever the tab
+  // regains focus, so returning here reflects the real state.
   // refreshUser is a no-op for local (signed-out) users, so it's safe to call
   // unconditionally before the signed-in guard below.
   useEffect(() => {
@@ -64,8 +67,21 @@ export function AccountPage() {
     };
   }, [refreshUser]);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [emailOpen, setEmailOpen] = useState(false);
+  const [emailMode, setEmailMode] = useState<EmailCodeMode | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
+
+  // "?verify=email" (from the banner or the retired link page) opens the code
+  // dialog for the pending address straight away.
+  const verifyParam = searchParams.get("verify");
+  useEffect(() => {
+    if (verifyParam !== "email" || !isSignedIn) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("verify");
+    setSearchParams(next, { replace: true });
+    if (!isDesktopApp()) setEmailMode(user.email ? "verify" : "bind");
+    // Clearing the parameter makes verifyParam null, so this runs once per visit.
+  }, [verifyParam, isSignedIn, searchParams, setSearchParams, user.email]);
 
   async function handleExport() {
     if (exporting) return;
@@ -215,21 +231,7 @@ export function AccountPage() {
 
       {/* Security */}
       <SettingsSection title={t("account.security")}>
-        <SettingsRow label={t("account.email.label")} helper={t("account.email.desc")}>
-          <div className="flex items-center gap-2.5">
-            {user.email ? (
-              <>
-                <span className="text-[12.5px] text-text-secondary">{user.email}</span>
-                <EmailStatePill verified={user.emailVerified !== false} />
-              </>
-            ) : (
-              <span className="text-[12px] text-text-muted">{t("account.email.none")}</span>
-            )}
-            <button className="btn btn-secondary" onClick={() => setEmailOpen(true)}>
-              {user.email ? t("account.email.change") : t("account.email.bind")}
-            </button>
-          </div>
-        </SettingsRow>
+        <EmailBindingRow onOpen={setEmailMode} />
         <SettingsRow label={t("account.recovery")} helper={t("account.recovery.desc")}>
           <RegenerateRecoveryButton onCode={setRecoveryCode} />
         </SettingsRow>
@@ -283,13 +285,14 @@ export function AccountPage() {
         }}
       />
 
-      <EmailDialog
-        open={emailOpen}
-        hasEmail={Boolean(user.email)}
-        onCancel={() => setEmailOpen(false)}
-        onBound={() => {
-          setEmailOpen(false);
-          toast.success(t("account.email.success"));
+      <EmailCodeDialog
+        open={emailMode !== null}
+        mode={emailMode ?? "bind"}
+        initialEmail={emailMode === "verify" ? user.email ?? "" : ""}
+        onClose={() => setEmailMode(null)}
+        onDone={(mode) => {
+          setEmailMode(null);
+          toast.success(t(mode === "change" ? "account.emailCode.changed" : "account.emailCode.bound"));
         }}
       />
 
@@ -298,7 +301,12 @@ export function AccountPage() {
   );
 }
 
-/** Small verified/unverified pill for a bound email. */
+/** True inside the Electron desktop app, where bindings are read-only. */
+function isDesktopApp(): boolean {
+  return typeof window !== "undefined" && Boolean(window.electronAPI?.isElectron);
+}
+
+/** Small verified/pending pill for a bound email. */
 function EmailStatePill({ verified }: { verified: boolean }) {
   const t = useT();
   return (
@@ -314,8 +322,105 @@ function EmailStatePill({ verified }: { verified: boolean }) {
         border: "1px solid var(--border-faint)",
       }}
     >
-      {verified ? t("account.email.verified") : t("account.email.unverified")}
+      {verified ? t("account.email.verified") : t("account.email.pending")}
     </span>
+  );
+}
+
+/**
+ * The Security → Email row. With no email it offers "Bind email"; a pending
+ * (unverified) email gets "Verify"; a verified one gets "Change" and "Unbind".
+ * Unbinding needs a password on the account, so an account without one can't
+ * lock itself out. The desktop app shows the state read-only with a link to
+ * manage it on the web.
+ */
+function EmailBindingRow({ onOpen }: { onOpen: (mode: EmailCodeMode) => void }) {
+  const t = useT();
+  const user = useAuthStore((s) => s.user);
+  const unbindIdentity = useAuthStore((s) => s.unbindIdentity);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const desktop = isDesktopApp();
+  const verified = Boolean(user.email) && user.emailVerified !== false;
+  const canUnbind = user.passwordSet !== false;
+
+  async function unbind() {
+    setConfirmOpen(false);
+    if (busy) return;
+    setBusy(true);
+    try {
+      await unbindIdentity("email");
+      toast.success(t("account.email.unbind.success"));
+    } catch (e) {
+      presentError(e, "account.email.unbind.err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const helper = desktop
+    ? t("account.bindings.desktopHint")
+    : user.email && !verified
+      ? t("account.email.pendingDesc")
+      : !canUnbind && verified
+        ? t("account.email.unbind.needPassword")
+        : t("account.email.desc");
+
+  return (
+    <SettingsRow label={t("account.email.label")} helper={helper}>
+      <div className="flex flex-wrap items-center justify-end gap-2.5">
+        {user.email ? (
+          <>
+            <span className="text-[12.5px] text-text-secondary">{user.email}</span>
+            <EmailStatePill verified={verified} />
+          </>
+        ) : (
+          <span className="text-[12px] text-text-muted">{t("account.email.none")}</span>
+        )}
+        {desktop ? (
+          <a className="btn btn-secondary" href={WEB_ACCOUNT_URL} target="_blank" rel="noopener noreferrer">
+            {t("account.bindings.manageOnWeb")}
+          </a>
+        ) : !user.email ? (
+          <button className="btn btn-secondary" onClick={() => onOpen("bind")}>
+            {t("account.email.bind")}
+          </button>
+        ) : !verified ? (
+          <>
+            <button className="btn btn-primary" onClick={() => onOpen("verify")}>
+              {t("account.email.verifyNow")}
+            </button>
+            <button className="btn btn-secondary" onClick={() => onOpen("change")}>
+              {t("account.email.change")}
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="btn btn-secondary" onClick={() => onOpen("change")}>
+              {t("account.email.change")}
+            </button>
+            <button
+              className="btn btn-secondary"
+              onClick={() => setConfirmOpen(true)}
+              disabled={!canUnbind || busy}
+              aria-busy={busy}
+              title={canUnbind ? undefined : t("account.email.unbind.needPassword")}
+            >
+              {t("account.email.unbind")}
+            </button>
+          </>
+        )}
+      </div>
+      <ConfirmDialog
+        open={confirmOpen}
+        danger
+        title={t("account.email.unbind")}
+        message={t("account.email.unbind.confirm").replace("{email}", user.email ?? "")}
+        confirmLabel={t("account.email.unbind")}
+        onConfirm={() => void unbind()}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </SettingsRow>
   );
 }
 
@@ -466,132 +571,6 @@ function DeleteAccountDialog({
           </button>
         </div>
       </div>
-    </div>,
-    document.body,
-  );
-}
-
-/**
- * Bind (or change) the account email. Sets it unverified and sends a
- * verification link; usage is never blocked. Surfaces EMAIL_TAKEN inline.
- */
-function EmailDialog({
-  open,
-  hasEmail,
-  onCancel,
-  onBound,
-}: {
-  open: boolean;
-  hasEmail: boolean;
-  onCancel: () => void;
-  onBound: () => void;
-}) {
-  const t = useT();
-  const bindEmail = useAuthStore((s) => s.bindEmail);
-  const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const close = () => {
-    if (busy) return;
-    setEmail("");
-    setError(null);
-    onCancel();
-  };
-  const dialogRef = useModalA11y<HTMLFormElement>(close, open);
-
-  if (!open) return null;
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!email.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await bindEmail(email.trim());
-      setEmail("");
-      onBound();
-    } catch (err) {
-      if (err instanceof ApiError && err.code === "EMAIL_TAKEN") {
-        setError(t("account.email.taken"));
-      } else if (err instanceof ApiError && err.fields?.length) {
-        setError(err.fields[0].message);
-      } else {
-        presentError(err, "account.email.err");
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return createPortal(
-    <div
-      style={{
-        position: "fixed", inset: 0, zIndex: 300,
-        display: "flex", alignItems: "center", justifyContent: "center",
-        background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)", padding: 16,
-      }}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}
-    >
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-label={hasEmail ? t("account.email.modal.changeTitle") : t("account.email.modal.bindTitle")}
-        ref={dialogRef}
-        tabIndex={-1}
-        onSubmit={submit}
-        style={{
-          background: "var(--bg-elevated)",
-          border: "1px solid var(--border-default)",
-          borderRadius: "var(--radius-lg)",
-          boxShadow: "var(--shadow-lifted)",
-          width: 420, maxWidth: "calc(100vw - 32px)",
-        }}
-      >
-        <div style={{ padding: "20px 20px 16px" }}>
-          <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
-            {hasEmail ? t("account.email.modal.changeTitle") : t("account.email.modal.bindTitle")}
-          </h2>
-          <p style={{ margin: "10px 0 0", fontSize: 13, lineHeight: 1.5, color: "var(--text-secondary)" }}>
-            {t("account.email.modal.body")}
-          </p>
-          <label
-            htmlFor="bind-email-input"
-            style={{ display: "block", margin: "16px 0 6px", fontSize: 12, color: "var(--text-muted)" }}
-          >
-            {t("account.email.modal.prompt")}
-          </label>
-          <input
-            id="bind-email-input"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            disabled={busy}
-            className="input"
-            style={{ width: "100%" }}
-          />
-          {error && (
-            <span role="alert" className="block text-[11px] mt-2" style={{ color: "var(--status-urgent)" }}>
-              {error}
-            </span>
-          )}
-        </div>
-
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "0 20px 20px" }}>
-          <button type="button" className="btn btn-secondary" onClick={close} disabled={busy}>
-            {t("common.cancel")}
-          </button>
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={!email.trim() || busy}
-            aria-busy={busy}
-          >
-            {busy ? t("account.email.modal.busy") : t("account.email.modal.submit")}
-          </button>
-        </div>
-      </form>
     </div>,
     document.body,
   );

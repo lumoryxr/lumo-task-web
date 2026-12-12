@@ -47,7 +47,7 @@ export const UsernameSchema = z
     message: "That username is reserved",
   });
 
-/** Opaque, single-use token delivered by email (verify / reset) or held by the client (refresh). */
+/** Opaque, single-use token delivered by email (reset) or held by the client (refresh). */
 const OpaqueTokenSchema = z.string().min(1).max(512);
 
 // ── Request bodies ────────────────────────────────────────────────────────────
@@ -66,10 +66,6 @@ export const RegisterBodySchema = z.object({
 export const SigninBodySchema = z.object({
   username: z.string().min(1).max(32),
   password: z.string(),
-});
-
-export const BindEmailBodySchema = z.object({
-  email: z.string().email().max(255),
 });
 
 export const RecoveryResetBodySchema = z.object({
@@ -94,10 +90,6 @@ export const ForgotPasswordBodySchema = z.object({
 export const ResetPasswordBodySchema = z.object({
   token: OpaqueTokenSchema,
   new_password: StrongPasswordSchema,
-});
-
-export const VerifyEmailBodySchema = z.object({
-  token: OpaqueTokenSchema,
 });
 
 /**
@@ -134,16 +126,9 @@ export const RecoveryCodeResponseSchema = z.object({
   recoveryCode: z.string(),
 });
 
-/** POST /v1/auth/bind-email — the address is stored UNVERIFIED and a link is sent. */
-export const BindEmailResponseSchema = z.object({
-  ok: z.literal(true),
-  email: z.string(),
-  emailVerified: z.literal(false),
-});
-
 /**
  * The generic acknowledgement shared by signout / change-password /
- * forgot-password / reset-password / verify-email / resend-verification.
+ * forgot-password / reset-password.
  *
  * `forgot-password` intentionally returns this same `{ ok: true }` whether or
  * not the address exists — a distinguishable response would turn the endpoint
@@ -157,17 +142,14 @@ export const AuthOkResponseSchema = z.object({
 
 export type RegisterInput = z.input<typeof RegisterBodySchema>;
 export type SigninInput = z.input<typeof SigninBodySchema>;
-export type BindEmailInput = z.input<typeof BindEmailBodySchema>;
 export type RecoveryResetInput = z.input<typeof RecoveryResetBodySchema>;
 export type ChangePasswordInput = z.input<typeof ChangePasswordBodySchema>;
 export type RefreshInput = z.input<typeof RefreshBodySchema>;
 export type ForgotPasswordInput = z.input<typeof ForgotPasswordBodySchema>;
 export type ResetPasswordInput = z.input<typeof ResetPasswordBodySchema>;
-export type VerifyEmailInput = z.input<typeof VerifyEmailBodySchema>;
 export type GithubExchangeInput = z.input<typeof GithubExchangeBodySchema>;
 
 export type AuthSessionWire = z.infer<typeof AuthSessionWireSchema>;
 export type RefreshResponse = z.infer<typeof RefreshResponseSchema>;
 export type RecoveryCodeResponse = z.infer<typeof RecoveryCodeResponseSchema>;
-export type BindEmailResponse = z.infer<typeof BindEmailResponseSchema>;
 export type AuthOkResponse = z.infer<typeof AuthOkResponseSchema>;

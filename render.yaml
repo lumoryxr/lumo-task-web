@@ -50,20 +50,18 @@ services:
       - key: TURSO_AUTH_TOKEN
         sync: false            # from: turso db tokens create lumo-task
       # Public origin of the WEB APP (the SPA). Used for the password-reset link
-      # (/reset-password?token=…), the post-verification redirect target, and the
-      # post-login GitHub OAuth redirect back to the SPA. Set it to the frontend
-      # site URL in this split frontend/backend deployment. Unset → the backend
-      # derives the origin from the incoming request (right only for single-origin).
-      # NOTE: email verification no longer depends on this to COMPLETE — the
-      # verification link points at the backend's own GET /v1/auth/verify-email,
-      # which verifies server-side and only then redirects to this SPA origin. So
-      # a wrong/unset value degrades the post-verify landing page, not verification.
+      # (/reset-password?token=…), the landing page for old verification links,
+      # and the post-login GitHub OAuth redirect back to the SPA. Set it to the
+      # frontend site URL in this split frontend/backend deployment. Unset → the
+      # backend derives the origin from the incoming request (right only for
+      # single-origin). Email binding itself uses a 6-digit code typed into the
+      # app, so it never depends on this value.
       - key: LUMO_APP_BASE_URL
         sync: false            # the frontend SPA origin, e.g. https://lumo-task-frontend.onrender.com
-      # Public origin of THIS API — where the emailed verification link points so
-      # the click lands on the server that minted the token. Optional: unset → the
-      # backend derives it from the incoming request (correct behind a trusted
-      # proxy). Set it only if the request-derived origin is wrong for your setup.
+      # Public origin of THIS API. Optional: unset → the backend derives it from
+      # the incoming request (correct behind a trusted proxy). Email binding no
+      # longer mails links to the API, so nothing needs it today; it is kept for
+      # links that must land on the API itself.
       - key: LUMO_API_BASE_URL
         sync: false            # e.g. https://lumo-task-backend.onrender.com
       # ── Optional features below: step-by-step setup (GitHub OAuth app, Resend

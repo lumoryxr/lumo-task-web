@@ -1,21 +1,22 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useT } from "@/i18n/useT";
-import { toast } from "@/store/useToastStore";
-import { presentError } from "@/lib/presentError";
 import { selectIsSignedIn, useAuthStore } from "@/store/useAuthStore";
 
 const DISMISS_KEY = "lumo.verifyBanner.dismissed";
 
 /**
- * A soft "verify your email" nudge shown at the top of the app frame while the
- * signed-in account is unverified. Verification is non-blocking, so this is a
- * gentle prompt — dismissable for the session — with a one-tap resend.
+ * A soft nudge at the top of the app while the account has an email that was
+ * typed under the old link flow but never proved. Such an address can't be used
+ * to reset the password until it is verified with a code on the Account page,
+ * which "Verify" opens. Dismissable for the browser session; never shown in the
+ * desktop app, where bindings are managed on the web.
  */
 export function VerifyEmailBanner() {
   const t = useT();
+  const navigate = useNavigate();
   const isSignedIn = useAuthStore(selectIsSignedIn);
   const user = useAuthStore((s) => s.user);
-  const resendVerification = useAuthStore((s) => s.resendVerification);
 
   // Dismissed for this browser session only — it returns next session until verified.
   const [dismissed, setDismissed] = useState(() => {
@@ -25,11 +26,11 @@ export function VerifyEmailBanner() {
       return false;
     }
   });
-  const [sending, setSending] = useState(false);
 
-  // Only nudge a signed-in account that has an email BOUND but not yet verified.
-  // A username-only account (no email) is never nudged — email is optional.
-  if (!isSignedIn || !user.email || user.emailVerified !== false || dismissed) return null;
+  const isDesktop = typeof window !== "undefined" && Boolean(window.electronAPI?.isElectron);
+  // Only nudge a signed-in account whose email is bound but not proved. A
+  // username-only account (no email) is never nudged — email is optional.
+  if (!isSignedIn || isDesktop || !user.email || user.emailVerified !== false || dismissed) return null;
 
   function dismiss() {
     try {
@@ -38,19 +39,6 @@ export function VerifyEmailBanner() {
       /* sessionStorage unavailable — dismiss for this render only */
     }
     setDismissed(true);
-  }
-
-  async function resend() {
-    if (sending) return;
-    setSending(true);
-    try {
-      await resendVerification();
-      toast.success(t("banner.verify.sent"));
-    } catch (err) {
-      presentError(err, "banner.verify.err");
-    } finally {
-      setSending(false);
-    }
   }
 
   return (
@@ -63,19 +51,14 @@ export function VerifyEmailBanner() {
         color: "var(--text-primary)",
       }}
     >
-      <span className="flex-1 min-w-0">
-        {t("banner.verify.text")}
-        {user.email ? <span className="text-text-secondary"> · {user.email}</span> : null}
-      </span>
+      <span className="flex-1 min-w-0">{t("banner.verify.text").replace("{email}", user.email)}</span>
       <button
         type="button"
         className="btn btn-secondary"
         style={{ height: 28, padding: "0 12px", fontSize: 12 }}
-        onClick={resend}
-        disabled={sending}
-        aria-busy={sending}
+        onClick={() => navigate("/account?verify=email")}
       >
-        {sending ? t("banner.verify.sending") : t("banner.verify.resend")}
+        {t("banner.verify.action")}
       </button>
       <button
         type="button"

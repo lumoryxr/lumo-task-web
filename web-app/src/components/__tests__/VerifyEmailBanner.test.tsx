@@ -1,18 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { VerifyEmailBanner } from "../VerifyEmailBanner";
 
 vi.mock("@/i18n/useT", () => ({ useT: () => (k: string) => k, t: (k: string) => k }));
 
-const mockToastSuccess = vi.fn();
-vi.mock("@/store/useToastStore", () => ({
-  toast: { success: (...a: unknown[]) => mockToastSuccess(...a), error: vi.fn() },
-}));
+const mockNavigate = vi.fn();
+vi.mock("react-router-dom", () => ({ useNavigate: () => mockNavigate }));
 
-const mockPresentError = vi.fn();
-vi.mock("@/lib/presentError", () => ({ presentError: (...a: unknown[]) => mockPresentError(...a) }));
-
-const mockResend = vi.fn();
 const h = vi.hoisted(() => ({
   signedIn: true,
   emailVerified: false as boolean | undefined,
@@ -20,11 +14,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("@/store/useAuthStore", () => ({
   selectIsSignedIn: () => h.signedIn,
-  useAuthStore: (sel: (s: any) => unknown) =>
-    sel({
-      user: { email: h.email, emailVerified: h.emailVerified },
-      resendVerification: mockResend,
-    }),
+  useAuthStore: (sel: (s: any) => unknown) => sel({ user: { email: h.email, emailVerified: h.emailVerified } }),
 }));
 
 beforeEach(() => {
@@ -35,14 +25,16 @@ beforeEach(() => {
   try { sessionStorage.clear(); } catch { /* ignore */ }
 });
 
+afterEach(() => {
+  delete (window as any).electronAPI;
+});
+
 describe("VerifyEmailBanner", () => {
-  it("renders for a signed-in unverified user and resends on click", async () => {
-    mockResend.mockResolvedValue(undefined);
+  it("names the unverified address and opens Account to verify it", () => {
     render(<VerifyEmailBanner />);
-    expect(screen.getByText("banner.verify.text")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "banner.verify.resend" }));
-    await waitFor(() => expect(mockResend).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("banner.verify.sent"));
+    expect(screen.getByRole("status")).toHaveTextContent("banner.verify.text");
+    fireEvent.click(screen.getByRole("button", { name: "banner.verify.action" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/account?verify=email");
   });
 
   it("renders nothing when the email is already verified", () => {
@@ -63,9 +55,15 @@ describe("VerifyEmailBanner", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it("renders nothing in the desktop app, where bindings are managed on the web", () => {
+    (window as any).electronAPI = { isElectron: true };
+    const { container } = render(<VerifyEmailBanner />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("can be dismissed for the session", () => {
     render(<VerifyEmailBanner />);
     fireEvent.click(screen.getByRole("button", { name: "banner.verify.dismiss" }));
-    expect(screen.queryByText("banner.verify.text")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });

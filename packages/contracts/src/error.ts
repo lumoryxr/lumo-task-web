@@ -31,6 +31,8 @@ export const ERROR_CODES = {
   INVALID_STAGE: { status: 400, about: "Referenced stage does not exist in the task's project" },
   PROGRESS_LOG_FULL: { status: 400, about: "The task already holds the maximum number of progress notes" },
   NO_CLOUD_BASE: { status: 400, about: "Cloud API base URL is not configured" },
+  INVALID_CODE: { status: 400, about: "Verification code is wrong (the code stays valid until its tries run out)" },
+  CODE_EXPIRED: { status: 400, about: "Verification code expired, was used, was replaced by a newer one, or ran out of tries" },
   // 401 — auth
   UNAUTHORIZED: { status: 401, about: "Missing, invalid, or revoked access token" },
   INVALID_CREDENTIALS: { status: 401, about: "Email not found or password mismatch" },
@@ -51,7 +53,11 @@ export const ERROR_CODES = {
   USERNAME_TAKEN: { status: 409, about: "Username is already registered" },
   NOT_ENABLED: { status: 409, about: "Operation requires a feature that is not enabled" },
   GITHUB_ALREADY_LINKED: { status: 409, about: "That GitHub identity is already bound to a different account" },
+  EMAIL_UNCHANGED: { status: 409, about: "That address is already the account's bound email" },
+  PASSWORD_REQUIRED: { status: 409, about: "The change would leave the account without a way to sign in or recover; set a password first" },
   WRITE_CONFLICT: { status: 409, about: "The record kept changing while saving; retry the request" },
+  // 429 — too many requests
+  CODE_SEND_LIMITED: { status: 429, about: "Too many verification codes requested; see Retry-After" },
   // 500 — server
   INTERNAL_ERROR: { status: 500, about: "Unspecified server fault" },
   SYNC_FAILED: { status: 500, about: "A sync operation failed server-side" },
@@ -59,6 +65,7 @@ export const ERROR_CODES = {
   AI_UNAVAILABLE: { status: 502, about: "AI provider unavailable or returned an unexpected result" },
   AI_PARSE_ERROR: { status: 502, about: "AI provider response could not be parsed" },
   CLOUD_UNREACHABLE: { status: 502, about: "Cloud request failed to reach the server" },
+  EMAIL_UNAVAILABLE: { status: 503, about: "The email could not be sent (no provider configured, or the provider refused it)" },
   OAUTH_EXCHANGE_FAILED: { status: 502, about: "GitHub OAuth token exchange or user fetch failed upstream" },
   // 501 — not implemented / not configured
   OAUTH_NOT_CONFIGURED: { status: 501, about: "GitHub OAuth is not configured on this server (env credentials unset)" },

@@ -19,6 +19,9 @@
       "name": "Auth"
     },
     {
+      "name": "Account"
+    },
+    {
       "name": "User"
     },
     {
@@ -2704,6 +2707,12 @@
           "emailVerified": {
             "type": "boolean"
           },
+          "githubLinked": {
+            "type": "boolean"
+          },
+          "passwordSet": {
+            "type": "boolean"
+          },
           "plan": {
             "type": "string"
           },
@@ -2918,6 +2927,12 @@
                 "type": "boolean"
               },
               "emailVerified": {
+                "type": "boolean"
+              },
+              "githubLinked": {
+                "type": "boolean"
+              },
+              "passwordSet": {
                 "type": "boolean"
               },
               "plan": {
@@ -3837,113 +3852,6 @@
         }
       }
     },
-    "/v1/auth/bind-email": {
-      "post": {
-        "tags": [
-          "Auth"
-        ],
-        "summary": "Bind or change the account email",
-        "operationId": "postV1AuthBindEmail",
-        "description": "The address is stored UNVERIFIED and a verification link is sent. An unverified or absent email never blocks usage.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "email"
-                ]
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Email bound (unverified); verification sent",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "email": {
-                      "type": "string"
-                    },
-                    "emailVerified": {
-                      "type": "boolean",
-                      "enum": [
-                        false
-                      ]
-                    }
-                  },
-                  "required": [
-                    "ok",
-                    "email",
-                    "emailVerified"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation failed — see `error.fields` for the offending inputs",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, malformed, or expired bearer token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Another account already owns that address",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/auth/forgot-password": {
       "post": {
         "tags": [
@@ -4238,137 +4146,12 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Verify an email from the link in the message",
+        "summary": "Old email-verification link (retired)",
         "operationId": "getV1AuthVerifyEmail",
-        "description": "Browser entry point — consumes the token and redirects into the app.",
+        "description": "Emails are now bound with a 6-digit code (see /v1/account/email/*). Links sent before that change land here; nothing is verified, and the browser is sent to a page that explains how to verify with a code.",
         "responses": {
           "302": {
-            "description": "Redirect into the app with the result"
-          },
-          "500": {
-            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Auth"
-        ],
-        "summary": "Verify an email programmatically",
-        "operationId": "postV1AuthVerifyEmail",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "token": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "token"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Email verified",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    }
-                  },
-                  "required": [
-                    "ok"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Verification token invalid, expired, or already consumed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/auth/resend-verification": {
-      "post": {
-        "tags": [
-          "Auth"
-        ],
-        "summary": "Resend the verification email",
-        "operationId": "postV1AuthResendVerification",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Verification email sent",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    }
-                  },
-                  "required": [
-                    "ok"
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, malformed, or expired bearer token",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
+            "description": "Redirect into the app's notice page"
           },
           "500": {
             "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
@@ -4587,6 +4370,480 @@
           },
           "409": {
             "description": "That GitHub identity is already linked elsewhere",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/identities": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List the account's bound logins (email, GitHub)",
+        "operationId": "getV1AccountIdentities",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bound identities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "identities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "email",
+                              "github"
+                            ]
+                          },
+                          "display": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "verifiedAt": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "display",
+                          "verifiedAt",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "pendingEmail": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "passwordSet": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "identities",
+                    "pendingEmail",
+                    "passwordSet"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/email/send-code": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Email a 6-digit code to the address being bound",
+        "operationId": "postV1AccountEmailSendCode",
+        "description": "The code is valid for 10 minutes and 5 tries, and a new code replaces the previous one. Limits: one code per 60 s, 5 per account per hour, 10 per address per day.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Code sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "expiresIn": {
+                      "type": "integer"
+                    },
+                    "resendAfter": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "expiresIn",
+                    "resendAfter"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — see `error.fields` for the offending inputs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "EMAIL_TAKEN (another account has it) or EMAIL_UNCHANGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "CODE_SEND_LIMITED; Retry-After says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "EMAIL_UNAVAILABLE: the email could not be sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/email/verify": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Prove the address with its code and bind it",
+        "operationId": "postV1AccountEmailVerify",
+        "description": "Binding a new address replaces the old one; the old address gets a notice that it was replaced. An account that only typed this address unverified loses it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "email",
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Email bound; the account's bindings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "identities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "email",
+                              "github"
+                            ]
+                          },
+                          "display": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "verifiedAt": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "display",
+                          "verifiedAt",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "pendingEmail": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "passwordSet": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "identities",
+                    "pendingEmail",
+                    "passwordSet"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_CODE (wrong) or CODE_EXPIRED (expired, used, replaced or out of tries)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "EMAIL_TAKEN: another account bound it meanwhile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/identities/{provider}": {
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Unbind the account's email or GitHub account",
+        "operationId": "deleteV1AccountIdentitiesProvider",
+        "description": "Refused with PASSWORD_REQUIRED for an account with no password: its GitHub account is its only way in and its email its only recovery route.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unbound; the account's bindings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "identities": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "provider": {
+                            "type": "string",
+                            "enum": [
+                              "email",
+                              "github"
+                            ]
+                          },
+                          "display": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "verifiedAt": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "display",
+                          "verifiedAt",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "pendingEmail": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "passwordSet": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "identities",
+                    "pendingEmail",
+                    "passwordSet"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing of that kind is bound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PASSWORD_REQUIRED",
             "content": {
               "application/json": {
                 "schema": {
