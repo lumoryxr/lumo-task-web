@@ -1146,7 +1146,7 @@ describe("DFX · Security — GET /v1/user profile + stats aggregate tenant scop
     const { status, body } = await api("GET", "/v1/user", { token: owner.token });
     assert.equal(status, 200);
     assert.equal(body.username, "profile-owner", "username must be the token-owner's");
-    assert.equal(body.email, null, "email is unbound (null) until /bind-email");
+    assert.equal(body.email, null, "email is unbound (null) until one is bound with a code");
     assert.equal(body.name, "profile-owner", "name must be the token-owner's (defaults to the username)");
     assert.equal(body.id, owner.id, "id must be the token-owner's");
   });
@@ -3575,7 +3575,7 @@ describe("DFX · Security — auth/refresh rotation, single-use & reuse-detectio
 // only as the `registerUser` fixture helper. Auth is now USERNAME-first
 // (commit 1945fba): `register`/`signin` take `{ username, password }` — there is
 // no `email` or `name` at the auth boundary anymore (email is bound later via
-// `POST /v1/auth/bind-email`; `name` defaults to the username).
+// the Account page's email code; `name` defaults to the username).
 //
 // Each body is gated by a Zod schema (`RegisterBody` / `SigninBody`, routes/auth.ts)
 // that runs via `validate("json", …)` BEFORE the handler touches the users table

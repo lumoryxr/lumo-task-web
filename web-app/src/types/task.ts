@@ -93,6 +93,10 @@ export interface User {
   local: boolean;
   /** Whether the account's email address has been confirmed. */
   emailVerified?: boolean;
+  /** Whether a GitHub account is bound. */
+  githubLinked?: boolean;
+  /** False for an account created through GitHub with no password set; absent means true. */
+  passwordSet?: boolean;
   /** Subscription tier. */
   plan?: "free" | "pro";
   /** Renewal date for paid plans. */

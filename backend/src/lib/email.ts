@@ -40,11 +40,11 @@ function isProd(): boolean {
   return process.env.NODE_ENV === "production";
 }
 
-async function sendViaResend(msg: EmailMessage, apiKey: string): Promise<void> {
+async function sendViaResend(msg: EmailMessage, apiKey: string): Promise<boolean> {
   const from = process.env.LUMO_EMAIL_FROM;
   if (!from) {
     console.error("[email] LUMO_EMAIL_FROM is not set; cannot send via Resend.");
-    return;
+    return false;
   }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -63,15 +63,21 @@ async function sendViaResend(msg: EmailMessage, apiKey: string): Promise<void> {
   if (!res.ok) {
     // Log the status only — never the body (it echoes the message).
     console.error(`[email] Resend send failed with status ${res.status}`);
+    return false;
   }
+  return true;
 }
 
 /**
- * Send a transactional email. Resolves even when no provider is configured (the
- * caller — e.g. forgot-password — must not change its response based on delivery,
- * to avoid leaking whether an address exists).
+ * Send a transactional email. Never throws, and resolves even when no provider
+ * is configured. Resolves `true` when the message was handed to the provider (or
+ * captured by the dev transport) and `false` when it was not sent.
+ *
+ * Callers that must not reveal whether an address exists (forgot-password)
+ * ignore the result. Callers where the user waits for the message (a
+ * verification code) report a `false` so the user isn't left waiting.
  */
-export async function sendEmail(msg: EmailMessage): Promise<void> {
+export async function sendEmail(msg: EmailMessage): Promise<boolean> {
   // Normalize identically to the boot guard (lib/email-policy) so a case/space
   // variant like "Resend" or "  resend " that PASSES startup validation also
   // actually selects the transport here — otherwise it would silently fall
@@ -81,9 +87,9 @@ export async function sendEmail(msg: EmailMessage): Promise<void> {
 
   try {
     if (provider === "resend" && process.env.LUMO_RESEND_API_KEY) {
-      await sendViaResend(msg, process.env.LUMO_RESEND_API_KEY);
-      console.log(JSON.stringify({ ...audit, transport: "resend" }));
-      return;
+      const sent = await sendViaResend(msg, process.env.LUMO_RESEND_API_KEY);
+      console.log(JSON.stringify({ ...audit, transport: "resend", sent }));
+      return sent;
     }
 
     if (isProd()) {
@@ -91,13 +97,15 @@ export async function sendEmail(msg: EmailMessage): Promise<void> {
         "[email] No email provider configured; message NOT sent. " +
           "Set LUMO_EMAIL_PROVIDER=resend, LUMO_RESEND_API_KEY, and LUMO_EMAIL_FROM to enable delivery.",
       );
-      return;
+      return false;
     }
 
     // Dev transport: capture for tests/local, log a secret-free line.
     outbox.push(msg);
     console.log(JSON.stringify({ ...audit, transport: "dev" }));
+    return true;
   } catch (err) {
     console.error("[email] send failed:", err instanceof Error ? err.message : err);
+    return false;
   }
 }

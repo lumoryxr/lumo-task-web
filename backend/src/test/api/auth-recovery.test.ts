@@ -3,7 +3,6 @@
  *   POST /v1/auth/register               — issues a one-time recovery code
  *   POST /v1/auth/recovery/reset         — offline password reset via the code
  *   POST /v1/auth/recovery-code/regenerate — replaces the active code
- *   POST /v1/auth/bind-email             — binds an (unverified) email
  */
 import { test, describe, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -137,48 +136,7 @@ describe("POST /v1/auth/recovery-code/regenerate", () => {
   });
 });
 
-describe("POST /v1/auth/bind-email", () => {
-  test("binds an unverified email and sends a verification link", async () => {
-    const { token } = await register("bind");
-    const email = uniqueEmail("bind");
-    const res = await req("POST", "/v1/auth/bind-email", { token, body: { email } });
-    assert.equal(res.status, 200);
-    assert.equal(res.body.email, email);
-    assert.equal(res.body.emailVerified, false);
-
-    const mails = drainOutbox();
-    assert.equal(mails.length, 1, "binding should send a verification email");
-    assert.equal(mails[0].to, email);
-
-    // GET /v1/user now reflects the bound (still unverified) email.
-    const me = await req("GET", "/v1/user", { token });
-    assert.equal(me.body.email, email);
-    assert.equal(me.body.emailVerified, false);
-  });
-
-  test("409 EMAIL_TAKEN when another account already owns the email", async () => {
-    const email = uniqueEmail("shared");
-    const a = await register("owner");
-    await req("POST", "/v1/auth/bind-email", { token: a.token, body: { email } });
-
-    const b = await register("clash");
-    const res = await req("POST", "/v1/auth/bind-email", { token: b.token, body: { email } });
-    assert.equal(res.status, 409);
-    assert.equal(res.body.error.code, "EMAIL_TAKEN");
-  });
-
-  test("401 without a token", async () => {
-    const { status } = await req("POST", "/v1/auth/bind-email", { body: { email: uniqueEmail("x") } });
-    assert.equal(status, 401);
-  });
-
-  test("400 on a malformed email", async () => {
-    const { token } = await register("badmail");
-    const res = await req("POST", "/v1/auth/bind-email", { token, body: { email: "not-an-email" } });
-    assert.equal(res.status, 400);
-    assert.equal(res.body.error.code, "VALIDATION_ERROR");
-  });
-
+describe("username-only accounts", () => {
   test("recovery still works for a username-only account with no email bound", async () => {
     const { username, recoveryCode } = await register("noemail");
     const res = await req("POST", "/v1/auth/recovery/reset", {

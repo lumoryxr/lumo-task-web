@@ -240,22 +240,11 @@ describe("identities", () => {
     const owner = await bareUser("real");
     const email = uniqueEmail("contested");
     // Legacy flow: the squatter typed the address but never verified it.
-    const typed = await req("POST", "/v1/auth/bind-email", { token: squatter.token, body: { email } });
-    assert.equal(typed.status, 200);
+    await execute("UPDATE users SET email = :email, email_verified = 0 WHERE id = :id", { email, id: squatter.userId });
 
     assert.equal((await bindEmail(owner.userId, email)).ok, true);
     const s = await queryOne<{ email: string | null }>("SELECT email FROM users WHERE id = :id", { id: squatter.userId });
     assert.equal(s?.email, null);
-  });
-
-  test("the legacy bind-email refuses an address another account has verified", async () => {
-    const a = await bareUser("legacy-a");
-    const b = await bareUser("legacy-b");
-    const email = uniqueEmail("legacy");
-    await bindEmail(a.userId, email);
-    const r = await req("POST", "/v1/auth/bind-email", { token: b.token, body: { email: email.toUpperCase() } });
-    assert.equal(r.status, 409);
-    assert.equal(r.body.error.code, "EMAIL_TAKEN");
   });
 
   test("unbinding clears the identity and its mirror", async () => {
@@ -288,7 +277,7 @@ describe("POST /v1/auth/forgot-password only trusts verified emails", () => {
   test("an address that was typed but never verified gets no reset mail", async () => {
     const u = await bareUser("fp-unverified");
     const email = uniqueEmail("fp-unverified");
-    await req("POST", "/v1/auth/bind-email", { token: u.token, body: { email } });
+    await execute("UPDATE users SET email = :email, email_verified = 0 WHERE id = :id", { email, id: u.userId });
     drainOutbox();
     const r = await req("POST", "/v1/auth/forgot-password", { body: { email } });
     assert.equal(r.status, 200);

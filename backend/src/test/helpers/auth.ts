@@ -51,13 +51,9 @@ export async function ensureDemoUser(): Promise<void> {
     body: { username: DEMO_USERNAME, password: DEMO_PASSWORD },
   });
   if (status !== 201 && status !== 409) throw new Error(`demo register failed (${status})`);
-  // Bind the demo email so email-targeted flows can reach this account.
-  if (status === 201) {
-    await req("POST", "/v1/auth/bind-email", {
-      token: body.token,
-      body: { email: DEMO_EMAIL },
-    });
-  }
+  // Bind the demo email (as if proved with a code) so email-targeted flows can
+  // reach this account.
+  if (status === 201) await bindEmail(body.user.id, DEMO_EMAIL);
   demoRegistered = true;
 }
 
@@ -79,11 +75,8 @@ export async function newUserWithToken(prefix = "user"): Promise<AuthedUser> {
     body: { username, password: "password123" },
   });
   if (status !== 201) throw new Error(`register failed (${status})`);
-  // Bind a unique email so tests exercising the email recovery/verification
-  // flows have an address to target. Best-effort — never blocks the fixture.
-  await req("POST", "/v1/auth/bind-email", { token: body.token, body: { email } });
-  // …and treat it as proven (as if its verification had been completed), so the
-  // address can receive recovery mail — only verified emails can.
+  // Bind a unique email, as if it had been proved with a code, so tests of the
+  // email flows have an address to target — only verified emails get mail.
   await bindEmail(body.user.id, email);
   return { token: body.token, userId: body.user.id, username, email };
 }

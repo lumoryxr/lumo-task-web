@@ -183,3 +183,11 @@ export async function verifyCode(input: VerifyInput, now = Date.now()): Promise<
   if (res.changes === 0) return { ok: false, reason: "not_found" };
   return { ok: true };
 }
+
+/**
+ * Forget a code that was never delivered (the email failed to send), so it
+ * neither counts against the send limits nor starts the resend cooldown.
+ */
+export async function discardCode(id: string): Promise<void> {
+  await execute("DELETE FROM verification_codes WHERE id = :id", { id });
+}

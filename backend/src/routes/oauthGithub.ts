@@ -106,6 +106,8 @@ async function buildUserResponse(userId: string) {
     initials: user.initials,
     local: Boolean(user.local),
     emailVerified: Boolean(user.email_verified),
+    githubLinked: Boolean(user.github_user_id),
+    passwordSet: Boolean(user.password_set),
     plan: user.plan ?? "free",
     renewsAt: user.renews_at ?? null,
     stats: { tasks: stats?.task_count ?? 0, pomodoros: stats?.pomo_count ?? 0, syncOK: syncOk() },

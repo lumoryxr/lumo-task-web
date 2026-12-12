@@ -43,14 +43,14 @@ interface AuthState {
   resetPassword: (token: string, newPassword: string) => Promise<void>;
   /** Reset a password with a recovery code — the universal offline fallback. */
   recoveryReset: (input: { username: string; code: string; newPassword: string }) => Promise<void>;
-  /** Bind (or change) the account email; goes through the verification flow. */
-  bindEmail: (email: string) => Promise<void>;
+  /** Email a 6-digit code to the address being bound; resolves with its timings (seconds). */
+  sendEmailCode: (email: string) => Promise<{ expiresIn: number; resendAfter: number }>;
+  /** Bind the address with the code it received, then refresh the user. */
+  verifyEmailCode: (email: string, code: string) => Promise<void>;
+  /** Unbind the email or the GitHub account, then refresh the user. */
+  unbindIdentity: (provider: "email" | "github") => Promise<void>;
   /** Regenerate the account recovery code; resolves with the new plaintext (once). */
   regenerateRecoveryCode: () => Promise<string>;
-  /** Confirm the account email with the token from the verification link. */
-  verifyEmail: (token: string) => Promise<void>;
-  /** Re-send the verification email for the signed-in user. */
-  resendVerification: () => Promise<void>;
   /** Re-fetch the signed-in user (e.g. to pick up a freshly-verified email). */
   refreshUser: () => Promise<void>;
   /** GDPR/CCPA export — returns the caller's full data bundle for download. */
@@ -162,27 +162,25 @@ export const useAuthStore = create<AuthState>()(
         await api.recoveryReset({ username, code, new_password: newPassword });
       },
 
-      async bindEmail(email) {
-        // The page owns presentation (inline EMAIL_TAKEN vs. toast). On success,
-        // refresh the user so the account view reflects the newly-bound (still
-        // unverified) email and the verify banner appears.
-        await api.bindEmail(email);
+      async sendEmailCode(email) {
+        // Passthrough — the dialog owns presentation (inline errors, countdown).
+        const res = await api.sendEmailCode(email);
+        return { expiresIn: res.expiresIn, resendAfter: res.resendAfter };
+      },
+
+      async verifyEmailCode(email, code) {
+        await api.verifyEmailCode({ email, code });
+        await get().refreshUser();
+      },
+
+      async unbindIdentity(provider) {
+        await api.unbindIdentity(provider);
         await get().refreshUser();
       },
 
       async regenerateRecoveryCode() {
         // Passthrough — returns the new one-time plaintext for the page to show.
         return api.regenerateRecoveryCode();
-      },
-
-      async verifyEmail(token) {
-        // Passthrough — the page owns presentation. On success the caller
-        // refreshes the user so the "verify your email" banner clears.
-        await api.verifyEmail(token);
-      },
-
-      async resendVerification() {
-        await api.resendVerification();
       },
 
       async refreshUser() {

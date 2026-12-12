@@ -44,8 +44,6 @@ import {
 import {
   RegisterBodySchema,
   SigninBodySchema,
-  BindEmailBodySchema,
-  BindEmailResponseSchema,
   RecoveryResetBodySchema,
   ChangePasswordBodySchema,
   RefreshBodySchema,
@@ -53,11 +51,16 @@ import {
   RecoveryCodeResponseSchema,
   ForgotPasswordBodySchema,
   ResetPasswordBodySchema,
-  VerifyEmailBodySchema,
   GithubExchangeBodySchema,
   AuthSessionWireSchema,
   AuthOkResponseSchema,
 } from "./auth.js";
+import {
+  AccountIdentitiesWireSchema,
+  SendEmailCodeBodySchema,
+  SendEmailCodeResponseSchema,
+  VerifyEmailCodeBodySchema,
+} from "./account.js";
 import {
   UserProfileWireSchema,
   DataExportWireSchema,
@@ -348,21 +351,6 @@ const authRoutes: RouteDef[] = [
   },
   {
     method: "post",
-    path: "/v1/auth/bind-email",
-    tag: "Auth",
-    summary: "Bind or change the account email",
-    description:
-      "The address is stored UNVERIFIED and a verification link is sent. An unverified " +
-      "or absent email never blocks usage.",
-    auth: "bearer",
-    request: BindEmailBodySchema,
-    responses: [
-      ok("Email bound (unverified); verification sent", BindEmailResponseSchema),
-      { status: 409, description: "Another account already owns that address" },
-    ],
-  },
-  {
-    method: "post",
     path: "/v1/auth/forgot-password",
     tag: "Auth",
     summary: "Request a password-reset email",
@@ -411,30 +399,13 @@ const authRoutes: RouteDef[] = [
     method: "get",
     path: "/v1/auth/verify-email",
     tag: "Auth",
-    summary: "Verify an email from the link in the message",
-    description: "Browser entry point — consumes the token and redirects into the app.",
+    summary: "Old email-verification link (retired)",
+    description:
+      "Emails are now bound with a 6-digit code (see /v1/account/email/*). Links sent before " +
+      "that change land here; nothing is verified, and the browser is sent to a page that " +
+      "explains how to verify with a code.",
     auth: "public",
-    responses: [{ status: 302, description: "Redirect into the app with the result" }],
-  },
-  {
-    method: "post",
-    path: "/v1/auth/verify-email",
-    tag: "Auth",
-    summary: "Verify an email programmatically",
-    auth: "public",
-    request: VerifyEmailBodySchema,
-    responses: [
-      ok("Email verified", AuthOkResponseSchema),
-      { status: 400, description: "Verification token invalid, expired, or already consumed" },
-    ],
-  },
-  {
-    method: "post",
-    path: "/v1/auth/resend-verification",
-    tag: "Auth",
-    summary: "Resend the verification email",
-    auth: "bearer",
-    responses: [ok("Verification email sent", AuthOkResponseSchema)],
+    responses: [{ status: 302, description: "Redirect into the app's notice page" }],
   },
 ];
 
@@ -486,6 +457,65 @@ const oauthRoutes: RouteDef[] = [
     responses: [
       ok("GitHub identity linked", AuthOkResponseSchema),
       { status: 409, description: "That GitHub identity is already linked elsewhere" },
+    ],
+  },
+];
+
+const accountRoutes: RouteDef[] = [
+  {
+    method: "get",
+    path: "/v1/account/identities",
+    tag: "Account",
+    summary: "List the account's bound logins (email, GitHub)",
+    auth: "bearer",
+    responses: [ok("Bound identities", AccountIdentitiesWireSchema)],
+  },
+  {
+    method: "post",
+    path: "/v1/account/email/send-code",
+    tag: "Account",
+    summary: "Email a 6-digit code to the address being bound",
+    description:
+      "The code is valid for 10 minutes and 5 tries, and a new code replaces the previous one. " +
+      "Limits: one code per 60 s, 5 per account per hour, 10 per address per day.",
+    auth: "bearer",
+    request: SendEmailCodeBodySchema,
+    responses: [
+      ok("Code sent", SendEmailCodeResponseSchema),
+      { status: 409, description: "EMAIL_TAKEN (another account has it) or EMAIL_UNCHANGED" },
+      { status: 429, description: "CODE_SEND_LIMITED; Retry-After says when to try again" },
+      { status: 503, description: "EMAIL_UNAVAILABLE: the email could not be sent" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/account/email/verify",
+    tag: "Account",
+    summary: "Prove the address with its code and bind it",
+    description:
+      "Binding a new address replaces the old one; the old address gets a notice that it was " +
+      "replaced. An account that only typed this address unverified loses it.",
+    auth: "bearer",
+    request: VerifyEmailCodeBodySchema,
+    responses: [
+      ok("Email bound; the account's bindings", AccountIdentitiesWireSchema),
+      { status: 400, description: "INVALID_CODE (wrong) or CODE_EXPIRED (expired, used, replaced or out of tries)" },
+      { status: 409, description: "EMAIL_TAKEN: another account bound it meanwhile" },
+    ],
+  },
+  {
+    method: "delete",
+    path: "/v1/account/identities/:provider",
+    tag: "Account",
+    summary: "Unbind the account's email or GitHub account",
+    description:
+      "Refused with PASSWORD_REQUIRED for an account with no password: its GitHub account is " +
+      "its only way in and its email its only recovery route.",
+    auth: "bearer",
+    responses: [
+      ok("Unbound; the account's bindings", AccountIdentitiesWireSchema),
+      notFound("Nothing of that kind is bound"),
+      { status: 409, description: "PASSWORD_REQUIRED" },
     ],
   },
 ];
@@ -1075,6 +1105,7 @@ export const API_ROUTES: readonly RouteDef[] = Object.freeze([
   ...infraRoutes,
   ...authRoutes,
   ...oauthRoutes,
+  ...accountRoutes,
   ...userRoutes,
   ...taskRoutes,
   ...peopleRoutes,

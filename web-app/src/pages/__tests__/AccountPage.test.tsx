@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { AccountPage } from "../AccountPage";
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
@@ -32,12 +32,12 @@ vi.mock("@/lib/presentError", () => ({
   presentError: (...a: unknown[]) => mockPresentError(...a),
 }));
 
-import { ApiError } from "@/api/ApiError";
-
 const mockExportData = vi.fn();
 const mockDeleteAccount = vi.fn();
 const mockSignOut = vi.fn();
-const mockBindEmail = vi.fn();
+const mockSendEmailCode = vi.fn();
+const mockVerifyEmailCode = vi.fn();
+const mockUnbindIdentity = vi.fn();
 const mockRegenerate = vi.fn();
 const mockRefreshUser = vi.fn();
 
@@ -51,15 +51,19 @@ const USER = {
   local: false,
   plan: "free",
   stats: { tasks: 3, pomodoros: 9, syncOK: true },
+  passwordSet: true as boolean | undefined,
 };
+let currentUser = { ...USER };
 
 function state() {
   return {
-    user: USER,
+    user: currentUser,
     signOut: mockSignOut,
     exportData: mockExportData,
     deleteAccount: mockDeleteAccount,
-    bindEmail: mockBindEmail,
+    sendEmailCode: mockSendEmailCode,
+    verifyEmailCode: mockVerifyEmailCode,
+    unbindIdentity: mockUnbindIdentity,
     regenerateRecoveryCode: mockRegenerate,
     refreshUser: mockRefreshUser,
   };
@@ -71,14 +75,25 @@ vi.mock("@/store/useAuthStore", () => ({
 }));
 
 const mockNavigate = vi.fn();
+let searchParams = new URLSearchParams();
+const mockSetSearchParams = vi.fn((next: URLSearchParams) => {
+  searchParams = next;
+});
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual("react-router-dom");
-  return { ...actual, useNavigate: () => mockNavigate };
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+    useSearchParams: () => [searchParams, mockSetSearchParams],
+  };
 });
 
 // jsdom lacks the Blob-URL API used by the download helper.
 beforeEach(() => {
   vi.clearAllMocks();
+  currentUser = { ...USER };
+  searchParams = new URLSearchParams();
+  delete (window as any).electronAPI;
   (URL as any).createObjectURL = vi.fn(() => "blob:mock");
   (URL as any).revokeObjectURL = vi.fn();
 });
@@ -118,7 +133,7 @@ describe("AccountPage — data & danger zone", () => {
     expect(screen.getByRole("button", { name: "account.delete.btn" })).toBeInTheDocument();
   });
 
-  it("re-fetches the user on mount so a verification done elsewhere is reflected", () => {
+  it("re-fetches the user on mount so a binding changed elsewhere is reflected", () => {
     render(<AccountPage />);
     expect(mockRefreshUser).toHaveBeenCalled();
   });
@@ -197,26 +212,74 @@ describe("AccountPage — data & danger zone", () => {
 });
 
 describe("AccountPage — email binding", () => {
-  it("binds an email through the dialog and shows a success toast", async () => {
-    mockBindEmail.mockResolvedValue(undefined);
+  it("offers Bind email when no email is bound", () => {
+    currentUser = { ...USER, email: null, emailVerified: false };
     render(<AccountPage />);
-    // USER has an email → the control reads "change".
-    fireEvent.click(screen.getByRole("button", { name: "account.email.change" }));
-    fireEvent.change(screen.getByPlaceholderText("you@example.com"), { target: { value: "new@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "account.email.modal.submit" }));
-    await waitFor(() => expect(mockBindEmail).toHaveBeenCalledWith("new@example.com"));
-    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("account.email.success"));
+    expect(screen.getByText("account.email.none")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "account.email.bind" }));
+    expect(screen.getByRole("dialog", { name: "account.emailCode.bindTitle" })).toBeInTheDocument();
   });
 
-  it("shows an inline EMAIL_TAKEN message without a success toast", async () => {
-    mockBindEmail.mockRejectedValueOnce(new ApiError("taken", { code: "EMAIL_TAKEN", status: 409 }));
+  it("shows a pending email with Verify, which opens the dialog prefilled", () => {
+    currentUser = { ...USER, emailVerified: false };
     render(<AccountPage />);
+    expect(screen.getByText("account.email.pending")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "account.email.unbind" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "account.email.verifyNow" }));
+    expect(screen.getByRole("dialog", { name: "account.emailCode.verifyTitle" })).toBeInTheDocument();
+    expect(screen.getByLabelText("account.emailCode.emailLabel")).toHaveValue("ada@example.com");
+  });
+
+  it("changes a verified email with a code and shows the changed toast", async () => {
+    mockSendEmailCode.mockResolvedValue({ expiresIn: 600, resendAfter: 60 });
+    mockVerifyEmailCode.mockResolvedValue(undefined);
+    render(<AccountPage />);
+    expect(screen.getByText("account.email.verified")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "account.email.change" }));
-    fireEvent.change(screen.getByPlaceholderText("you@example.com"), { target: { value: "dupe@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "account.email.modal.submit" }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("account.email.taken");
-    expect(mockToastSuccess).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("account.emailCode.emailLabel"), { target: { value: "new@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "account.emailCode.send" }));
+    await waitFor(() => expect(mockSendEmailCode).toHaveBeenCalledWith("new@example.com"));
+    fireEvent.change(await screen.findByLabelText("account.emailCode.codeLabel"), { target: { value: "123456" } });
+    await waitFor(() => expect(mockVerifyEmailCode).toHaveBeenCalledWith("new@example.com", "123456"));
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("account.emailCode.changed"));
+  });
+
+  it("unbinds a verified email only after confirming", async () => {
+    mockUnbindIdentity.mockResolvedValue(undefined);
+    render(<AccountPage />);
+    fireEvent.click(screen.getByRole("button", { name: "account.email.unbind" }));
+    expect(mockUnbindIdentity).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("alertdialog", { name: "account.email.unbind" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "account.email.unbind" }));
+    await waitFor(() => expect(mockUnbindIdentity).toHaveBeenCalledWith("email"));
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("account.email.unbind.success"));
+  });
+
+  it("won't unbind the email of an account with no password", () => {
+    currentUser = { ...USER, passwordSet: false };
+    render(<AccountPage />);
+    expect(screen.getByRole("button", { name: "account.email.unbind" })).toBeDisabled();
+    expect(screen.getByText("account.email.unbind.needPassword")).toBeInTheDocument();
+  });
+
+  it("opens the verify dialog from ?verify=email and clears the parameter", async () => {
+    currentUser = { ...USER, emailVerified: false };
+    searchParams = new URLSearchParams("verify=email");
+    render(<AccountPage />);
+    expect(await screen.findByRole("dialog", { name: "account.emailCode.verifyTitle" })).toBeInTheDocument();
+    expect(mockSetSearchParams).toHaveBeenCalled();
+    expect(mockSetSearchParams.mock.calls[0][0].get("verify")).toBeNull();
+  });
+
+  it("is read-only on desktop with a link to manage it on the web", () => {
+    (window as any).electronAPI = { isElectron: true };
+    render(<AccountPage />);
+    expect(screen.queryByRole("button", { name: "account.email.change" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "account.email.unbind" })).not.toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "account.bindings.manageOnWeb" });
+    expect(link).toHaveAttribute("href", "https://web.lumoryxr.com/#/account");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(screen.getByText("account.bindings.desktopHint")).toBeInTheDocument();
   });
 });
 

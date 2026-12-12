@@ -116,7 +116,7 @@ curl https://app.example.com/v1/auth/github/config
 
 - GitHub 登录：回到登录页点按钮，走完 GitHub 授权后应跳回
   `https://app.example.com/#/oauth/github?code=...` 然后进入应用。
-- 邮件：目标邮箱应收到「Verify your Lumo email」/「Reset your Lumo password」。
+- 邮件：在「账号 → 安全 → 邮箱」绑定邮箱，目标邮箱应收到「Lumo 验证码 123456」这样的验证码邮件；「忘记密码」应收到「Reset your Lumo password」。
 
 ---
 

@@ -21,6 +21,9 @@ import type {
   UpdateFeedbackInput,
   AdminFeedbackListResponse,
   AdminFeedbackUpdateResponse,
+  AccountIdentitiesWire,
+  SendEmailCodeResponse,
+  IdentityProvider,
 } from "@lumo/contracts";
 import { ApiError } from "@/api/ApiError";
 
@@ -594,13 +597,27 @@ export const api = {
     return { user: res.user, recoveryCode: res.recoveryCode };
   },
 
+  /** The account's bound logins (email, GitHub) and any email still waiting for a code. */
+  async getIdentities(): Promise<AccountIdentitiesWire> {
+    return req<AccountIdentitiesWire>("GET", "/account/identities");
+  },
+
   /**
-   * Bind (or change) the signed-in account's email. The email is set unverified
-   * and a verification link is emailed; usage is never blocked. Throws an
-   * ApiError with code EMAIL_TAKEN when another account already owns it.
+   * Email a 6-digit code to the address being bound. Throws an ApiError with
+   * EMAIL_TAKEN, EMAIL_UNCHANGED, CODE_SEND_LIMITED or EMAIL_UNAVAILABLE.
    */
-  async bindEmail(email: string): Promise<{ email: string; emailVerified: boolean }> {
-    return req<{ ok: true; email: string; emailVerified: boolean }>("POST", "/auth/bind-email", { email });
+  async sendEmailCode(email: string): Promise<SendEmailCodeResponse> {
+    return req<SendEmailCodeResponse>("POST", "/account/email/send-code", { email });
+  },
+
+  /** Prove the address with its code; binds it. Throws INVALID_CODE or CODE_EXPIRED. */
+  async verifyEmailCode(input: { email: string; code: string }): Promise<AccountIdentitiesWire> {
+    return req<AccountIdentitiesWire>("POST", "/account/email/verify", input);
+  },
+
+  /** Unbind the email or the GitHub account. Throws PASSWORD_REQUIRED for a password-less account. */
+  async unbindIdentity(provider: IdentityProvider): Promise<AccountIdentitiesWire> {
+    return req<AccountIdentitiesWire>("DELETE", `/account/identities/${provider}`);
   },
 
   /**
@@ -638,17 +655,6 @@ export const api = {
   // with code INVALID_RESET_TOKEN when the link is bad/expired/used.
   async resetPassword(input: { token: string; new_password: string }): Promise<void> {
     await req<{ ok: true }>("POST", "/auth/reset-password", input);
-  },
-
-  // Confirm an email with the token from the verification link. Throws an
-  // ApiError with code INVALID_VERIFICATION_TOKEN when the link is bad/expired.
-  async verifyEmail(token: string): Promise<void> {
-    await req<{ ok: true }>("POST", "/auth/verify-email", { token });
-  },
-
-  // Re-send the verification email for the signed-in user (no-op if verified).
-  async resendVerification(): Promise<void> {
-    await req<{ ok: true }>("POST", "/auth/resend-verification");
   },
 
   async signOut(): Promise<User> {

@@ -3,13 +3,11 @@ import { validate } from "../lib/validate.js";
 import {
   RegisterBodySchema,
   SigninBodySchema,
-  BindEmailBodySchema,
   RecoveryResetBodySchema,
   ChangePasswordBodySchema,
   RefreshBodySchema,
   ForgotPasswordBodySchema,
   ResetPasswordBodySchema,
-  VerifyEmailBodySchema,
 } from "@lumo/contracts";
 import { nanoid } from "nanoid";
 import { query, queryOne, execute } from "../db/client.js";
@@ -17,11 +15,11 @@ import { signToken } from "../lib/jwt.js";
 import { issueRefreshToken, rotateRefreshToken, revokeRefreshToken, revokeAllForUser } from "../lib/refreshToken.js";
 import { hashPassword, verifyPassword, dummyVerify } from "../lib/password.js";
 import { issueResetToken, consumeResetToken } from "../lib/passwordReset.js";
-import { issueVerificationToken, consumeVerificationToken } from "../lib/emailVerification.js";
 import { issueRecoveryCode, verifyAndConsumeRecoveryCode } from "../lib/recoveryCode.js";
 import { sendEmail } from "../lib/email.js";
-import { bindEmail, findOwner, findUserByVerifiedEmail } from "../lib/identities.js";
-import { appBaseUrl, apiBaseUrl, spaRouteUrl } from "../lib/appBaseUrl.js";
+import { findUserByVerifiedEmail } from "../lib/identities.js";
+import { actionEmailHtml } from "../lib/emailTemplates.js";
+import { appBaseUrl, spaRouteUrl } from "../lib/appBaseUrl.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { httpError } from "../lib/errors.js";
 import { createRateLimiter } from "../lib/rateLimit.js";
@@ -41,72 +39,6 @@ const app = new Hono<{ Variables: Variables }>();
 // 10 auth attempts per IP per minute, keyed on the trusted-proxy-resolved IP so
 // a spoofed X-Forwarded-For prefix can't be rotated to bypass the limit.
 const authRateLimit = createRateLimiter<{ Variables: Variables }>(10, 60_000, getClientIp);
-
-// Escape text interpolated into the HTML email body. Names come from user input;
-// the link is our own same-origin URL built from a URL-safe base64url token, but
-// we escape it too so it is safe in both an href attribute and body text.
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (ch) =>
-    ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : ch === '"' ? "&quot;" : "&#39;",
-  );
-}
-
-/**
- * Minimal HTML body for an action email (verify / reset). The clickable link
- * lives in an <a href> AND as a copy-paste span — an href attribute is never
- * subject to the plain-text line-wrapping that truncates a long inline URL (the
- * bug that produced a short, invalid token). The plain-text body is still sent
- * alongside for text-only clients.
- */
-function actionEmailHtml(opts: { name: string; intro: string; link: string; cta: string; footer: string }): string {
-  const href = escapeHtml(opts.link);
-  return (
-    `<!doctype html><html><body style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1a1a1a;line-height:1.6;max-width:32rem;margin:0 auto">` +
-    `<p>Hi ${escapeHtml(opts.name)},</p>` +
-    `<p>${escapeHtml(opts.intro)}</p>` +
-    `<p><a href="${href}" style="display:inline-block;padding:10px 18px;background:var(--accent,#4f46e5);background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none">${escapeHtml(opts.cta)}</a></p>` +
-    `<p style="color:#555;font-size:13px">If the button doesn't work, copy and paste this link into your browser:<br><span style="word-break:break-all">${href}</span></p>` +
-    `<p style="color:#888;font-size:12px">${escapeHtml(opts.footer)}</p>` +
-    `</body></html>`
-  );
-}
-
-/**
- * Issue a fresh verification token and email the confirmation link. Best-effort:
- * a delivery failure is logged by the email lib but never blocks the caller
- * (registration must still succeed if email is down).
- *
- * `apiBase` is the resolved public API origin (see lib/appBaseUrl.apiBaseUrl) —
- * the link points at the API's own `GET /v1/auth/verify-email`, NOT the SPA, so
- * the click always lands on the server that minted the token (reachable with no
- * cross-origin SPA load / CORS). That endpoint verifies server-side and then
- * redirects the browser to the SPA result page.
- */
-async function sendVerificationEmail(userId: string, email: string, name: string, apiBase: string): Promise<void> {
-  const rawToken = await issueVerificationToken(userId);
-  const link = `${apiBase}/v1/auth/verify-email?token=${encodeURIComponent(rawToken)}`;
-  const intro = "Welcome to Lumo! Please confirm your email address using the link below. It expires in 24 hours.";
-  const footer = "If you didn't create a Lumo account, you can safely ignore this email.";
-  await sendEmail({
-    to: email,
-    subject: "Verify your Lumo email",
-    text: `Hi ${name},\n\n${intro}\n\n${link}\n\n${footer}`,
-    html: actionEmailHtml({ name, intro, link, cta: "Verify email", footer }),
-  });
-}
-
-/**
- * A legacy verification link was opened: the account's pending `users.email`
- * is now proven, so record it as the account's bound email identity (which also
- * sets the `email_verified` mirror). False when another account already holds
- * that address as a verified identity — then nothing changes.
- */
-async function confirmLegacyEmail(userId: string): Promise<boolean> {
-  const user = await queryOne<Pick<UserRow, "email">>("SELECT email FROM users WHERE id = :id", { id: userId });
-  if (!user?.email) return false;
-  const res = await bindEmail(userId, user.email);
-  return res.ok;
-}
 
 function clientIp(c: Context<{ Variables: Variables }>): string {
   return getClientIp(c);
@@ -132,7 +64,7 @@ app.post("/register", authRateLimit, validate("json", RegisterBodySchema), async
   const id = "u_" + nanoid(10);
   const password_hash = await hashPassword(password);
   // Username-only registration: the display name defaults to the username and
-  // there is no email yet (bound later via /bind-email).
+  // there is no email yet (bound later on the Account page with a code).
   const name = username;
   const initials = initialsFromUsername(username);
   const now = new Date().toISOString();
@@ -157,7 +89,7 @@ app.post("/register", authRateLimit, validate("json", RegisterBodySchema), async
     refreshToken,
     recoveryCode,
     user: {
-      id, username, email: null, name, initials, local: false, emailVerified: false,
+      id, username, email: null, name, initials, local: false, emailVerified: false, githubLinked: false, passwordSet: true,
       plan: "free", renewsAt: null,
       stats: { tasks: 0, pomodoros: 0, syncOK: syncOk() },
     },
@@ -207,46 +139,13 @@ app.post("/signin", authRateLimit, validate("json", SigninBodySchema), async (c)
       initials: user.initials,
       local: Boolean(user.local),
       emailVerified: Boolean(user.email_verified),
+      githubLinked: Boolean(user.github_user_id),
+      passwordSet: Boolean(user.password_set),
       plan: user.plan ?? "free",
       renewsAt: user.renews_at ?? null,
       stats: { tasks: stats?.task_count ?? 0, pomodoros: stats?.pomo_count ?? 0, syncOK: syncOk() },
     },
   });
-});
-
-// Bind (or change) the signed-in account's email. The email is set UNVERIFIED
-// and a verification link is sent via the existing flow — an unverified/absent
-// email never blocks usage. EMAIL_TAKEN (409) if another account already owns it.
-app.post("/bind-email", authRateLimit, authMiddleware, validate("json", BindEmailBodySchema), async (c) => {
-  const userId = c.get("userId") as string;
-  const { email } = c.req.valid("json");
-
-  const user = await queryOne<UserRow>("SELECT * FROM users WHERE id = :id", { id: userId });
-  if (!user) return httpError(c, 404, "NOT_FOUND", "Not found");
-
-  const owner = await findOwner("email", email);
-  const clash = await queryOne<{ id: string }>(
-    "SELECT id FROM users WHERE email = :email AND id != :id",
-    { email, id: userId },
-  );
-  if ((owner && owner !== userId) || clash) return httpError(c, 409, "EMAIL_TAKEN", "Email already registered");
-
-  await execute(
-    "UPDATE users SET email = :email, email_verified = 0 WHERE id = :id",
-    { email, id: userId },
-  );
-  // Invalidate any outstanding verification tokens issued for a PREVIOUS email.
-  // Tokens are not email-scoped (they only carry the userId), so without this a
-  // stale link from an earlier address would flip `email_verified` on for the
-  // newly-bound, unconfirmed email.
-  await execute("DELETE FROM email_verification_tokens WHERE user_id = :id", { id: userId });
-  audit("auth.bind_email", { userId, ip: clientIp(c) });
-
-  // Best-effort verification email — binding succeeds even if delivery is down.
-  await sendVerificationEmail(userId, email, user.name, apiBaseUrl(c));
-  audit("auth.verify_email.sent", { userId, ip: clientIp(c) });
-
-  return c.json({ ok: true, email, emailVerified: false });
 });
 
 // Reset a password with a recovery code (the offline fallback, always available).
@@ -386,94 +285,26 @@ app.post("/reset-password", authRateLimit, validate("json", ResetPasswordBodySch
   return c.json({ ok: true });
 });
 
-// Minimal, dependency-free result page rendered ONLY when no SPA origin is known
-// (LUMO_APP_BASE_URL unset AND no derivable request host) — so a click still ends
-// on a coherent outcome even in a misconfigured deployment. The happy path below
-// redirects to the branded SPA result page instead.
-function verifyResultPage(ok: boolean): string {
-  const title = ok ? "Email verified" : "Verification link invalid";
-  const body = ok
-    ? "Your email address has been verified. You can close this window and return to Lumo."
-    : "This verification link is invalid or has expired. Request a fresh link from the app.";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
-    `<meta name="viewport" content="width=device-width, initial-scale=1">` +
-    `<title>${title}</title></head>` +
-    `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1.5rem;text-align:center;color:#1a1a1a">` +
-    `<h1 style="font-size:1.25rem">${title}</h1><p style="color:#555;line-height:1.6">${body}</p></body></html>`;
-}
-
-// Confirm an email by opening the emailed link (GET — the click IS the intent).
-// The link points at THIS API, so the click always reaches a live endpoint and
-// verification completes server-side HERE, with no dependency on the SPA booting
-// or a cross-origin POST. On completion we redirect the browser to the SPA result
-// page (?status=success|invalid); if no SPA origin is known we render a minimal
-// self-contained page so the user still sees the outcome. Public + rate-limited.
-// Single-use: a valid token flips the flag once; a reused/expired/unknown token
-// lands on the invalid result.
-//
-// NOTE: a GET link may be pre-fetched by email security scanners, which would
-// consume the single-use token before the human clicks. The end state is still
-// correct (the email is verified); the human's later click then shows the
-// invalid result with a path to request a fresh link. This is an accepted,
-// standard trade-off for verification links (unlike password reset, where the
-// POST + new-password form makes prefetch inert).
+// Old email-verification links. Emails are now bound with a 6-digit code on the
+// Account page (routes/account.ts); a link mailed before that change verifies
+// nothing any more. The browser is sent to the app's notice page, which explains
+// how to verify with a code. Public + rate-limited, like every auth route.
 app.get("/verify-email", authRateLimit, async (c) => {
-  const token = c.req.query("token") ?? "";
-  let ok = false;
-  const result = token ? await consumeVerificationToken(token) : ({ ok: false, reason: "unknown" } as const);
-  if (result.ok && (await confirmLegacyEmail(result.userId))) {
-    audit("auth.verify_email.ok", { userId: result.userId, ip: clientIp(c) });
-    ok = true;
-  } else if (result.ok) {
-    audit("auth.verify_email.fail", { ip: clientIp(c), reason: "taken", via: "link" });
-  } else {
-    // Log WHY (unknown/expired/used) so a live "invalid link" is diagnosable.
-    audit("auth.verify_email.fail", { ip: clientIp(c), reason: result.reason, via: "link" });
-  }
-
+  audit("auth.verify_email.retired_link", { ip: clientIp(c) });
   const base = appBaseUrl(c);
   if (base) {
     // HashRouter SPA route — the '#' is mandatory (see spaRouteUrl).
-    return c.redirect(spaRouteUrl(base, `/verify-email?status=${ok ? "success" : "invalid"}`), 302);
+    return c.redirect(spaRouteUrl(base, "/verify-email?status=retired"), 302);
   }
-  return c.html(verifyResultPage(ok), ok ? 200 : 400);
-});
-
-// Confirm an email address with the token from the verification link. Public
-// (the user may not be signed in on the device they open the link with) and
-// rate-limited. Retained for backward compatibility with older links that point
-// straight at the SPA (which POSTs the token here), and for programmatic clients.
-// Idempotent-ish: a valid token flips the flag once; reusing it (now consumed)
-// returns the invalid-token error.
-app.post("/verify-email", authRateLimit, validate("json", VerifyEmailBodySchema), async (c) => {
-  const { token } = c.req.valid("json");
-  const result = await consumeVerificationToken(token);
-  if (!result.ok) {
-    audit("auth.verify_email.fail", { ip: clientIp(c), reason: result.reason, via: "post" });
-    return httpError(c, 400, "INVALID_VERIFICATION_TOKEN", "This verification link is invalid or has expired. Request a new one.");
-  }
-  if (!(await confirmLegacyEmail(result.userId))) {
-    audit("auth.verify_email.fail", { ip: clientIp(c), reason: "taken", via: "post" });
-    return httpError(c, 400, "INVALID_VERIFICATION_TOKEN", "This verification link is invalid or has expired. Request a new one.");
-  }
-  audit("auth.verify_email.ok", { userId: result.userId, ip: clientIp(c) });
-  return c.json({ ok: true });
-});
-
-// Re-send the verification email for the signed-in user. No-op (still 200) when
-// the account is already verified, so the response never depends on state in a
-// way a caller could probe.
-app.post("/resend-verification", authRateLimit, authMiddleware, async (c) => {
-  const userId = c.get("userId") as string;
-  const user = await queryOne<UserRow>("SELECT * FROM users WHERE id = :id", { id: userId });
-  if (!user) return httpError(c, 404, "NOT_FOUND", "Not found");
-  // No-op (still 200) when already verified OR when no email is bound — the
-  // response never depends on state in a way a caller could probe.
-  if (user.email && !user.email_verified) {
-    await sendVerificationEmail(user.id, user.email, user.name, apiBaseUrl(c));
-    audit("auth.verify_email.resend", { userId, ip: clientIp(c) });
-  }
-  return c.json({ ok: true });
+  return c.html(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+      `<meta name="viewport" content="width=device-width, initial-scale=1"><title>Lumo</title></head>` +
+      `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1.5rem;text-align:center;color:#1a1a1a">` +
+      `<p style="line-height:1.6">这个验证链接已经停用。请在 Lumo 的账号页用邮箱验证码绑定邮箱。</p>` +
+      `<p style="color:#555;line-height:1.6">This verification link no longer works. Bind your email with a code on the Account page in Lumo.</p>` +
+      `</body></html>`,
+    410,
+  );
 });
 
 app.post("/signout", authMiddleware, async (c) => {
