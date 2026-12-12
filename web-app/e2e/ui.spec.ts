@@ -2343,6 +2343,12 @@ test("TC99 – Calendar week: day headers, all-day tasks and today's highlight l
       const overflow = await grid.evaluate((el) => el.scrollWidth - el.clientWidth);
       if (overflow > 0) {
         await grid.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+        // The header follows on the grid's scroll event, which fires on the next frame.
+        await expect.poll(async () => {
+          const h = await heads.first().boundingBox();
+          const c = await cols.first().boundingBox();
+          return h && c ? Math.abs(h.x - c.x) : Infinity;
+        }, { message: `${width}px: the header should follow the grid's sideways scroll` }).toBeLessThanOrEqual(1);
         await expectColumnsAligned(`${width}px scrolled sideways`);
       }
     }
