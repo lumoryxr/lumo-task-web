@@ -38,6 +38,7 @@ import {
 } from "@playwright/test";
 import path from "path";
 import { fileURLToPath } from "url";
+import { waitForAppWindow } from "./electron-window";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -84,10 +85,8 @@ test.describe("Electron app", () => {
       },
     });
 
-    page = await electronApp.firstWindow({ timeout: 60_000 });
-    // The window opens on a splash while the backend starts; wait for the app.
-    await page.waitForURL(/index\.html/, { timeout: 60_000 });
-    await page.waitForLoadState("domcontentloaded");
+    // A splash window shows while the backend starts; then the app window opens.
+    page = await waitForAppWindow(electronApp);
 
     backendPort = await page.evaluate(() =>
       (window as unknown as { electronAPI: { getApiPort: () => Promise<number> } })
