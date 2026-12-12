@@ -2306,14 +2306,15 @@ test("TC99 – Calendar week: day headers, all-day tasks and today's highlight l
     const cols = page.getByTestId("cal-day-col");
     const grid = page.getByTestId("cal-grid-scroll");
 
-    async function expectColumnsAligned(label: string) {
+    const expectColumnsAligned = async (label: string) => {
       for (let i = 0; i < 7; i++) {
-        const h = (await heads.nth(i).boundingBox())!;
-        const c = (await cols.nth(i).boundingBox())!;
+        const h = await heads.nth(i).boundingBox();
+        const c = await cols.nth(i).boundingBox();
+        if (!h || !c) throw new Error(`${label}: day ${i} is not on screen`);
         expect.soft(Math.abs(h.x - c.x), `${label}: day ${i} left edge (header ${h.x}, grid ${c.x})`).toBeLessThanOrEqual(1);
         expect.soft(Math.abs(h.width - c.width), `${label}: day ${i} width (header ${h.width}, grid ${c.width})`).toBeLessThanOrEqual(1);
       }
-    }
+    };
 
     // Wide like a desktop window, a laptop, and narrow enough that the week scrolls sideways.
     for (const width of [1886, 1280, 960]) {
