@@ -933,6 +933,96 @@ export async function runMigrations() {
       used  INTEGER NOT NULL DEFAULT 0
     )
   `);
+
+  await migrateAccountIdentities();
+}
+
+/**
+ * Account binding (邮箱验证码绑定 + GitHub 绑定). Idempotent.
+ *
+ *   • `user_identities` — every VERIFIED way an account is bound to the outside
+ *     world: an email address, a GitHub account, later Google / Apple / phone.
+ *     `(provider, provider_uid)` is unique so one email / one GitHub account
+ *     belongs to exactly one Lumo account; `(user_id, provider)` is unique so an
+ *     account binds at most one of each kind. Only verified rows live here — an
+ *     address someone merely typed never blocks its real owner.
+ *   • `verification_codes` — short-lived 6-digit codes (email now, SMS later),
+ *     stored as an HMAC, never in plain text. Shared by binding and, later, the
+ *     step-up check for sensitive operations.
+ *   • `users.password_set` — whether the account has a password its owner knows.
+ *     GitHub-registered accounts were created with a random, unknowable one.
+ *
+ * `users.email` / `email_verified` / `github_user_id` stay as mirrors so older
+ * readers (sync, export, admin) keep working while the identities table becomes
+ * the source of truth.
+ */
+async function migrateAccountIdentities(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS user_identities (
+      id           TEXT PRIMARY KEY,
+      user_id      TEXT NOT NULL,
+      provider     TEXT NOT NULL,
+      provider_uid TEXT NOT NULL,
+      display      TEXT,
+      verified_at  TEXT NOT NULL,
+      created_at   TEXT NOT NULL,
+      last_used_at TEXT
+    )
+  `);
+  await execRaw(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_identities_provider_uid ON user_identities(provider, provider_uid)",
+  );
+  await execRaw(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_identities_user_provider ON user_identities(user_id, provider)",
+  );
+
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS verification_codes (
+      id          TEXT PRIMARY KEY,
+      user_id     TEXT NOT NULL,
+      purpose     TEXT NOT NULL,
+      channel     TEXT NOT NULL,
+      target      TEXT NOT NULL,
+      code_hash   TEXT NOT NULL,
+      attempts    INTEGER NOT NULL DEFAULT 0,
+      expires_at  TEXT NOT NULL,
+      consumed_at TEXT,
+      created_at  TEXT NOT NULL
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_vcodes_user_purpose ON verification_codes(user_id, purpose, created_at)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_vcodes_target ON verification_codes(target, created_at)");
+  // Codes live minutes; the send-rate windows look back a day at most.
+  await execRaw("DELETE FROM verification_codes WHERE created_at < datetime('now', '-2 days')");
+
+  const cols = await query<{ name: string }>("PRAGMA table_info(users)");
+  if (!cols.some((c) => c.name === "password_set")) {
+    await execRaw("ALTER TABLE users ADD COLUMN password_set INTEGER NOT NULL DEFAULT 1");
+    // Until now the only way to get a github_user_id was to REGISTER through
+    // GitHub (the account page had no "connect GitHub" button), and those
+    // accounts got a random password nobody knows.
+    await execRaw("UPDATE users SET password_set = 0 WHERE github_user_id IS NOT NULL");
+  }
+
+  // Backfill identities from the legacy columns. INSERT OR IGNORE + the unique
+  // indexes make this safe to re-run. Emails are compared lowercased; when two
+  // accounts hold the same address in different case, the oldest account keeps it.
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT OR IGNORE INTO user_identities (id, user_id, provider, provider_uid, display, verified_at, created_at)
+     SELECT 'idn_' || lower(hex(randomblob(8))), id, 'email', lower(trim(email)), trim(email), :now, :now
+       FROM users
+      WHERE email IS NOT NULL AND trim(email) != '' AND email_verified = 1
+      ORDER BY created_at ASC`,
+    { now },
+  );
+  await execute(
+    `INSERT OR IGNORE INTO user_identities (id, user_id, provider, provider_uid, display, verified_at, created_at)
+     SELECT 'idn_' || lower(hex(randomblob(8))), id, 'github', github_user_id, NULL, :now, :now
+       FROM users
+      WHERE github_user_id IS NOT NULL`,
+    { now },
+  );
 }
 
 // When run directly as a script

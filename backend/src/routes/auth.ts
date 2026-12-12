@@ -20,6 +20,7 @@ import { issueResetToken, consumeResetToken } from "../lib/passwordReset.js";
 import { issueVerificationToken, consumeVerificationToken } from "../lib/emailVerification.js";
 import { issueRecoveryCode, verifyAndConsumeRecoveryCode } from "../lib/recoveryCode.js";
 import { sendEmail } from "../lib/email.js";
+import { bindEmail, findOwner, findUserByVerifiedEmail } from "../lib/identities.js";
 import { appBaseUrl, apiBaseUrl, spaRouteUrl } from "../lib/appBaseUrl.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { httpError } from "../lib/errors.js";
@@ -92,6 +93,19 @@ async function sendVerificationEmail(userId: string, email: string, name: string
     text: `Hi ${name},\n\n${intro}\n\n${link}\n\n${footer}`,
     html: actionEmailHtml({ name, intro, link, cta: "Verify email", footer }),
   });
+}
+
+/**
+ * A legacy verification link was opened: the account's pending `users.email`
+ * is now proven, so record it as the account's bound email identity (which also
+ * sets the `email_verified` mirror). False when another account already holds
+ * that address as a verified identity — then nothing changes.
+ */
+async function confirmLegacyEmail(userId: string): Promise<boolean> {
+  const user = await queryOne<Pick<UserRow, "email">>("SELECT email FROM users WHERE id = :id", { id: userId });
+  if (!user?.email) return false;
+  const res = await bindEmail(userId, user.email);
+  return res.ok;
 }
 
 function clientIp(c: Context<{ Variables: Variables }>): string {
@@ -210,11 +224,12 @@ app.post("/bind-email", authRateLimit, authMiddleware, validate("json", BindEmai
   const user = await queryOne<UserRow>("SELECT * FROM users WHERE id = :id", { id: userId });
   if (!user) return httpError(c, 404, "NOT_FOUND", "Not found");
 
+  const owner = await findOwner("email", email);
   const clash = await queryOne<{ id: string }>(
     "SELECT id FROM users WHERE email = :email AND id != :id",
     { email, id: userId },
   );
-  if (clash) return httpError(c, 409, "EMAIL_TAKEN", "Email already registered");
+  if ((owner && owner !== userId) || clash) return httpError(c, 409, "EMAIL_TAKEN", "Email already registered");
 
   await execute(
     "UPDATE users SET email = :email, email_verified = 0 WHERE id = :id",
@@ -250,7 +265,7 @@ app.post("/recovery/reset", authRateLimit, validate("json", RecoveryResetBodySch
 
   const new_hash = await hashPassword(new_password);
   await execute(
-    "UPDATE users SET password_hash = :hash, session_version = session_version + 1 WHERE id = :id",
+    "UPDATE users SET password_hash = :hash, password_set = 1, session_version = session_version + 1 WHERE id = :id",
     { hash: new_hash, id: userId },
   );
   await revokeAllForUser(userId);
@@ -288,7 +303,7 @@ app.post("/change-password", authRateLimit, authMiddleware, validate("json", Cha
   const new_hash = await hashPassword(new_password);
   // Bump the session version so every previously-issued token is now rejected.
   await execute(
-    "UPDATE users SET password_hash = :hash, session_version = session_version + 1 WHERE id = :id",
+    "UPDATE users SET password_hash = :hash, password_set = 1, session_version = session_version + 1 WHERE id = :id",
     { hash: new_hash, id: userId },
   );
   audit("auth.password_change", { userId, ip: clientIp(c) });
@@ -318,10 +333,12 @@ app.post("/refresh", authRateLimit, validate("json", RefreshBodySchema), async (
 // do not change the response.
 app.post("/forgot-password", authRateLimit, validate("json", ForgotPasswordBodySchema), async (c) => {
   const { email } = c.req.valid("json");
-  const user = await queryOne<Pick<UserRow, "id" | "name">>(
-    "SELECT id, name FROM users WHERE email = :email",
-    { email },
-  );
+  // Only a VERIFIED, bound address can receive a reset link — an address someone
+  // typed but never confirmed proves nothing. Matched case-insensitively.
+  const ownerId = await findUserByVerifiedEmail(email);
+  const user = ownerId
+    ? await queryOne<Pick<UserRow, "id" | "name" | "email">>("SELECT id, name, email FROM users WHERE id = :id", { id: ownerId })
+    : null;
 
   if (user) {
     const rawToken = await issueResetToken(user.id);
@@ -331,7 +348,7 @@ app.post("/forgot-password", authRateLimit, validate("json", ForgotPasswordBodyS
     const intro = "We received a request to reset your Lumo password. Use the link below to choose a new one. It expires in 30 minutes and can be used once.";
     const footer = "If you didn't request this, you can safely ignore this email — your password won't change.";
     await sendEmail({
-      to: email,
+      to: user.email ?? email,
       subject: "Reset your Lumo password",
       text: `Hi ${user.name},\n\n${intro}\n\n${link}\n\n${footer}`,
       html: actionEmailHtml({ name: user.name, intro, link, cta: "Reset password", footer }),
@@ -360,7 +377,7 @@ app.post("/reset-password", authRateLimit, validate("json", ResetPasswordBodySch
 
   const new_hash = await hashPassword(new_password);
   await execute(
-    "UPDATE users SET password_hash = :hash, session_version = session_version + 1 WHERE id = :id",
+    "UPDATE users SET password_hash = :hash, password_set = 1, session_version = session_version + 1 WHERE id = :id",
     { hash: new_hash, id: userId },
   );
   await revokeAllForUser(userId);
@@ -404,10 +421,11 @@ app.get("/verify-email", authRateLimit, async (c) => {
   const token = c.req.query("token") ?? "";
   let ok = false;
   const result = token ? await consumeVerificationToken(token) : ({ ok: false, reason: "unknown" } as const);
-  if (result.ok) {
-    await execute("UPDATE users SET email_verified = 1 WHERE id = :id", { id: result.userId });
+  if (result.ok && (await confirmLegacyEmail(result.userId))) {
     audit("auth.verify_email.ok", { userId: result.userId, ip: clientIp(c) });
     ok = true;
+  } else if (result.ok) {
+    audit("auth.verify_email.fail", { ip: clientIp(c), reason: "taken", via: "link" });
   } else {
     // Log WHY (unknown/expired/used) so a live "invalid link" is diagnosable.
     audit("auth.verify_email.fail", { ip: clientIp(c), reason: result.reason, via: "link" });
@@ -434,7 +452,10 @@ app.post("/verify-email", authRateLimit, validate("json", VerifyEmailBodySchema)
     audit("auth.verify_email.fail", { ip: clientIp(c), reason: result.reason, via: "post" });
     return httpError(c, 400, "INVALID_VERIFICATION_TOKEN", "This verification link is invalid or has expired. Request a new one.");
   }
-  await execute("UPDATE users SET email_verified = 1 WHERE id = :id", { id: result.userId });
+  if (!(await confirmLegacyEmail(result.userId))) {
+    audit("auth.verify_email.fail", { ip: clientIp(c), reason: "taken", via: "post" });
+    return httpError(c, 400, "INVALID_VERIFICATION_TOKEN", "This verification link is invalid or has expired. Request a new one.");
+  }
   audit("auth.verify_email.ok", { userId: result.userId, ip: clientIp(c) });
   return c.json({ ok: true });
 });
