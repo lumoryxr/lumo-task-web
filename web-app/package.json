@@ -71,6 +71,7 @@
     "directories": {
       "output": "dist-electron"
     },
+    "afterPack": "build/afterPack.cjs",
     "files": [
       "dist/**/*",
       "electron/**/*"
