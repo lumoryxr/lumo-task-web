@@ -2276,60 +2276,70 @@ test("TC98 – Supporting Lumo is in Settings → About & Support, not on the Ac
 // TC99  Calendar week view: the header row and the hour grid share one set of columns
 // ─────────────────────────────────────────────────────────────────────────────
 
-test("TC99 – Calendar week: day headers, all-day tasks and today's highlight line up with the hour grid at every width", async ({ page }) => {
-  await skipOnboardingAndSignIn(page);
-  await mockAPIWithData(page);
-  const today = dayFromToday(0);
-  const base = {
-    ...MOCK_TASKS[0], desc: null, week_focus: false, next_step: null, reason: null, ai_suggest: null, completed: false,
-  };
-  const tasks = [
-    { ...base, id: "cal1", title: { en: "Due today, all day" }, due: today, scheduled_start: null },
-    { ...base, id: "cal2", title: { en: "Timed block" }, due: today, scheduled_start: `${today}T09:00:00` },
-  ];
-  await page.route("**/v1/**", (route) => {
-    const req = route.request();
-    if (req.method() === "GET" && new URL(req.url()).pathname.endsWith("/v1/tasks")) {
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: tasks, nextCursor: null }) });
+// Playwright's headless Chromium hides scrollbars by default; this test needs the
+// classic, space-taking scrollbar that Windows (and macOS with a mouse) shows.
+test.describe("calendar week layout with classic scrollbars", () => {
+  test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
+
+  test("TC99 – Calendar week: day headers, all-day tasks and today's highlight line up with the hour grid at every width", async ({ page }) => {
+    await skipOnboardingAndSignIn(page);
+    await mockAPIWithData(page);
+    const today = dayFromToday(0);
+    const base = {
+      ...MOCK_TASKS[0], desc: null, week_focus: false, next_step: null, reason: null, ai_suggest: null, completed: false,
+    };
+    const tasks = [
+      { ...base, id: "cal1", title: { en: "Due today, all day" }, due: today, scheduled_start: null },
+      { ...base, id: "cal2", title: { en: "Timed block" }, due: today, scheduled_start: `${today}T09:00:00` },
+    ];
+    await page.route("**/v1/**", (route) => {
+      const req = route.request();
+      if (req.method() === "GET" && new URL(req.url()).pathname.endsWith("/v1/tasks")) {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: tasks, nextCursor: null }) });
+      }
+      return route.fallback();
+    });
+
+    const heads = page.getByTestId("cal-day-head");
+    const cols = page.getByTestId("cal-day-col");
+    const grid = page.getByTestId("cal-grid-scroll");
+
+    async function expectColumnsAligned(label: string) {
+      for (let i = 0; i < 7; i++) {
+        const h = (await heads.nth(i).boundingBox())!;
+        const c = (await cols.nth(i).boundingBox())!;
+        expect.soft(Math.abs(h.x - c.x), `${label}: day ${i} left edge (header ${h.x}, grid ${c.x})`).toBeLessThanOrEqual(1);
+        expect.soft(Math.abs(h.width - c.width), `${label}: day ${i} width (header ${h.width}, grid ${c.width})`).toBeLessThanOrEqual(1);
+      }
     }
-    return route.fallback();
+
+    // Wide like a desktop window, a laptop, and narrow enough that the week scrolls sideways.
+    for (const width of [1886, 1280, 960]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/#/matrix");
+      await page.getByRole("button", { name: "Calendar", exact: true }).click();
+      await expect(heads).toHaveCount(7);
+      await expect(cols).toHaveCount(7);
+      await expect(page.getByTestId("cal-day-head").filter({ hasText: "Due today, all day" })).toBeVisible();
+
+      // The hour grid is taller than the window, so it shows a real scrollbar here.
+      const gutter = await grid.evaluate((el) => el.offsetWidth - el.clientWidth);
+      expect(gutter, `${width}px: the hour grid should show a space-taking scrollbar`).toBeGreaterThan(0);
+
+      await expectColumnsAligned(`${width}px`);
+
+      // Today's column is tinted the same in the header and in the hour grid.
+      const headBg = await page.locator('[data-testid="cal-day-head"][data-today]').evaluate((el) => getComputedStyle(el).backgroundColor);
+      const colBg = await page.locator('[data-testid="cal-day-col"][data-today]').evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect.soft(headBg, `${width}px: today's header tint`).toBe(colBg);
+      expect(headBg).not.toBe("rgba(0, 0, 0, 0)");
+
+      // When the week is wider than the window, scrolling it sideways moves the header too.
+      const overflow = await grid.evaluate((el) => el.scrollWidth - el.clientWidth);
+      if (overflow > 0) {
+        await grid.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+        await expectColumnsAligned(`${width}px scrolled sideways`);
+      }
+    }
   });
-
-  const heads = page.getByTestId("cal-day-head");
-  const cols = page.getByTestId("cal-day-col");
-  const grid = page.getByTestId("cal-grid-scroll");
-
-  async function expectColumnsAligned(label: string) {
-    for (let i = 0; i < 7; i++) {
-      const h = (await heads.nth(i).boundingBox())!;
-      const c = (await cols.nth(i).boundingBox())!;
-      expect(Math.abs(h.x - c.x), `${label}: day ${i} left edge (header ${h.x}, grid ${c.x})`).toBeLessThanOrEqual(1);
-      expect(Math.abs(h.width - c.width), `${label}: day ${i} width (header ${h.width}, grid ${c.width})`).toBeLessThanOrEqual(1);
-    }
-  }
-
-  // Wide like a desktop window, a laptop, and narrow enough that the week scrolls sideways.
-  for (const width of [1886, 1280, 960]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto("/#/matrix");
-    await page.getByRole("button", { name: "Calendar", exact: true }).click();
-    await expect(heads).toHaveCount(7);
-    await expect(cols).toHaveCount(7);
-    await expect(page.getByTestId("cal-day-head").filter({ hasText: "Due today, all day" })).toBeVisible();
-
-    await expectColumnsAligned(`${width}px`);
-
-    // Today's column is tinted the same in the header and in the hour grid.
-    const headBg = await page.locator('[data-testid="cal-day-head"][data-today]').evaluate((el) => getComputedStyle(el).backgroundColor);
-    const colBg = await page.locator('[data-testid="cal-day-col"][data-today]').evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(headBg, `${width}px: today's header tint`).toBe(colBg);
-    expect(headBg).not.toBe("rgba(0, 0, 0, 0)");
-
-    // When the week is wider than the window, scrolling it sideways moves the header too.
-    const overflow = await grid.evaluate((el) => el.scrollWidth - el.clientWidth);
-    if (overflow > 0) {
-      await grid.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
-      await expectColumnsAligned(`${width}px scrolled sideways`);
-    }
-  }
 });
