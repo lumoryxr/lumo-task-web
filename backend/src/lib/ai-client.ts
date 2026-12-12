@@ -36,6 +36,43 @@ export interface ToolCall {
   args: Record<string, unknown>;
 }
 
+/** Thrown when a model call runs past its timeout (connect, headers or body). */
+export class LLMTimeoutError extends Error {
+  readonly timeoutMs: number;
+  constructor(timeoutMs: number) {
+    super(`LLM call timed out after ${timeoutMs} ms`);
+    this.timeoutMs = timeoutMs;
+    this.name = "LLMTimeoutError";
+  }
+}
+
+export interface LLMCallOptions {
+  /** Abort the call after this long. Defaults to 60 s. */
+  timeoutMs?: number;
+}
+
+const DEFAULT_LLM_TIMEOUT_MS = 60_000;
+
+/**
+ * Run `fn` with an AbortSignal that fires after `timeoutMs`. The timer covers
+ * the whole call — connecting, waiting for headers AND reading the body — so a
+ * provider that sends headers and then stalls can't outlive the deadline.
+ * An abort surfaces as LLMTimeoutError so callers can tell "too slow" apart
+ * from "provider error".
+ */
+async function withTimeout<T>(timeoutMs: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    return await fn(abort.signal);
+  } catch (err) {
+    if (abort.signal.aborted) throw new LLMTimeoutError(timeoutMs);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export type LLMResult =
   | { finish: "text"; text: string }
   | { finish: "tool_calls"; calls: ToolCall[]; assistantTurn: unknown };
@@ -74,11 +111,13 @@ export async function callLLMWithTools(
   config: LLMConfig,
   messages: unknown[],
   tools: ToolDefinition[],
+  opts: LLMCallOptions = {},
 ): Promise<LLMResult> {
+  const timeoutMs = Math.max(1, Math.floor(opts.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS));
   if (config.provider === "claude") {
-    return callAnthropicWithTools(config, messages, tools);
+    return callAnthropicWithTools(config, messages, tools, timeoutMs);
   }
-  return callOpenAICompatWithTools(config, messages, tools);
+  return callOpenAICompatWithTools(config, messages, tools, timeoutMs);
 }
 
 /** Append tool results to the message list in the correct provider format. */
@@ -121,6 +160,7 @@ async function callOpenAICompatWithTools(
   config: LLMConfig,
   messages: unknown[],
   tools: ToolDefinition[],
+  timeoutMs: number,
 ): Promise<LLMResult> {
   const url = resolveUrl(config);
   const model = resolveModel(config);
@@ -140,32 +180,29 @@ async function callOpenAICompatWithTools(
     body.tool_choice = "auto";
   }
 
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 60_000);
   console.log(`[LLM] POST ${url} model=${model}`);
-  let res: Response;
-  try {
+  const startedAt = Date.now();
+  const data = await withTimeout(timeoutMs, async (signal) => {
     // SSRF-safe: validates the URL and every redirect hop before connecting, so
     // a user base URL (or a redirect off it) cannot reach internal/metadata
     // hosts and exfiltrate the forwarded Authorization header. Desktop mode
     // permits localhost (self-hosted LLMs).
-    res = await safeFetch(url, {
+    const res = await safeFetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": `Bearer ${config.apiKey}` },
       body: JSON.stringify(body),
-      signal: abort.signal,
+      signal,
     }, allowPrivate);
-  } finally {
-    clearTimeout(timer);
-  }
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText);
-    console.error(`[LLM] ${res.status} from ${url}: ${text}`);
-    throw new Error(`LLM API error ${res.status} (${url}): ${text}`);
-  }
+    if (!res.ok) {
+      const text = await res.text().catch(() => res.statusText);
+      console.error(`[LLM] ${res.status} from ${url}: ${text}`);
+      throw new Error(`LLM API error ${res.status} (${url}): ${text}`);
+    }
+    return await res.json() as any;
+  });
+  console.log(`[LLM] done model=${model} ms=${Date.now() - startedAt}`);
 
-  const data = await res.json() as any;
   const choice = data?.choices?.[0];
   const message = choice?.message;
 
@@ -189,6 +226,7 @@ async function callAnthropicWithTools(
   config: LLMConfig,
   messages: unknown[],
   tools: ToolDefinition[],
+  timeoutMs: number,
 ): Promise<LLMResult> {
   const model = config.model?.trim() || "claude-3-5-haiku-20241022";
 
@@ -210,13 +248,10 @@ async function callAnthropicWithTools(
     }));
   }
 
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), 60_000);
-  let res: Response;
-  try {
+  const data = await withTimeout(timeoutMs, async (signal) => {
     // Fixed host, but route through safeFetch so a redirect off it still can't
     // reach internal/metadata destinations (the x-api-key would be forwarded).
-    res = await safeFetch("https://api.anthropic.com/v1/messages", {
+    const res = await safeFetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -224,18 +259,15 @@ async function callAnthropicWithTools(
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify(body),
-      signal: abort.signal,
+      signal,
     }, false);
-  } finally {
-    clearTimeout(timer);
-  }
 
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText);
-    throw new Error(`Anthropic API error ${res.status}: ${text}`);
-  }
-
-  const data = await res.json() as any;
+    if (!res.ok) {
+      const text = await res.text().catch(() => res.statusText);
+      throw new Error(`Anthropic API error ${res.status}: ${text}`);
+    }
+    return await res.json() as any;
+  });
 
   if (data.stop_reason === "tool_use") {
     const toolUseBlocks = (data.content ?? []).filter((b: any) => b.type === "tool_use");

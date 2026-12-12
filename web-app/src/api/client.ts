@@ -136,6 +136,30 @@ async function tryRefresh(): Promise<boolean> {
 //    not a blip, so retrying just delays the inevitable failure.
 
 const REQUEST_TIMEOUT_MS = 15_000; // per-attempt cap
+
+/**
+ * AI chat needs far longer than an ordinary API call: a turn can be several
+ * sequential model rounds (decide → run a tool → answer), and a sleeping free
+ * Render instance adds a cold start before any of that. The backend caps the
+ * whole turn at ~40 s and then answers with a "that took too long" reply, so
+ * this only has to outlast that plus a cold start. Chat is a POST, so it is
+ * never retried — a long wait cannot duplicate an action.
+ */
+export const AI_CHAT_TIMEOUT_MS = 90_000;
+
+/**
+ * A request that got no response before its timeout. Kept as an Error whose
+ * message starts with "请求超时" (what callers and logs already look for) but
+ * typed, so the AI chat can show a friendly message instead of a raw URL.
+ */
+export class RequestTimeoutError extends Error {
+  readonly timeoutMs: number;
+  constructor(url: string, timeoutMs: number) {
+    super(`请求超时 (${url})`);
+    this.name = "RequestTimeoutError";
+    this.timeoutMs = timeoutMs;
+  }
+}
 const MAX_RETRIES = 2; // total attempts = 1 + MAX_RETRIES
 const RETRY_BASE_DELAY_MS = 300; // exponential backoff base (300ms, 600ms)
 const RETRYABLE_STATUS = new Set([408, 429, 502, 503, 504]);
@@ -179,8 +203,9 @@ async function req<T>(
   method: string,
   path: string,
   body?: unknown,
-  opts?: { idempotencyKey?: string }
+  opts?: { idempotencyKey?: string; timeoutMs?: number }
 ): Promise<T> {
+  const timeoutMs = opts?.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const base = await getBase();
   let token = getToken();
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -195,7 +220,7 @@ async function req<T>(
 
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     let res: Response;
     try {
@@ -214,7 +239,7 @@ async function req<T>(
         continue;
       }
       if (isTimeout) {
-        throw new Error(`请求超时 (${base}${path})`);
+        throw new RequestTimeoutError(`${base}${path}`, timeoutMs);
       }
       const detail = networkErr instanceof Error ? networkErr.message : String(networkErr);
       throw new Error(`无法连接到服务器 (${base})：${detail}`);
@@ -840,7 +865,7 @@ export const api = {
       userName?: string;
     };
   }): Promise<{ reply: string; mood: "idle" | "happy" | "excited"; fallback: boolean; toolsUsed?: string[] }> {
-    return req("POST", "/ai/chat", body);
+    return req("POST", "/ai/chat", body, { timeoutMs: AI_CHAT_TIMEOUT_MS });
   },
 
   async storageInfo(): Promise<{ dbPath: string; dbDir: string; dbSize: number; dbName: string }> {

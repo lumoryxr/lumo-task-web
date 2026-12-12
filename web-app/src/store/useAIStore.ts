@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { api } from "@/api/client";
+import { api, RequestTimeoutError } from "@/api/client";
 import { usePetStore } from "@/store/usePetStore";
 import { useTasksStore } from "@/store/useTasksStore";
 import type { AppSettings, ProviderConfig, PetChatMessage } from "@/types/task";
@@ -143,7 +143,11 @@ export const useAIStore = create<AIStore>()(
             useTasksStore.getState().load();
           }
         } catch (err: unknown) {
-          const detail = err instanceof Error ? err.message : String(err);
+          // A timeout is "the AI was too slow", not a broken app: say that in
+          // plain words instead of showing the raw request URL.
+          const detail = err instanceof RequestTimeoutError
+            ? t("ai.chat.timeout")
+            : err instanceof Error ? err.message : String(err);
           set((s) => ({
             messages: [
               ...s.messages,
