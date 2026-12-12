@@ -280,6 +280,20 @@ jobs:
             exit 1
           fi
 
+  # ── 6f. Release notes script (scripts/release-notes.mjs) ───────────────────
+  # Used by release-desktop.yml to write the "✨ 本版更新" section. Plain Node,
+  # no dependencies.
+  release-notes-script:
+    name: Release notes script tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Run release-notes tests
+        run: node --test scripts/release-notes.test.mjs
+
   # ── 7. Backend — Integration Tests (real HTTP + real SQLite) ────────────────
   backend-integration:
     name: Integration Tests (backend)
@@ -490,7 +504,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [typecheck, lint, build, backend-typecheck, backend-build, backend-test, backend-security, backend-standards, contracts-test, backend-integration, frontend-test, ui-test, security, render-deploy-check]
+    needs: [typecheck, lint, build, backend-typecheck, backend-build, backend-test, backend-security, backend-standards, contracts-test, release-notes-script, backend-integration, frontend-test, ui-test, security, render-deploy-check]
     runs-on: ubuntu-latest
     steps:
       - name: All checks passed
