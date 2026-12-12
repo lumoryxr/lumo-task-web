@@ -85,13 +85,28 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "");
       }
     </script>
 
-    <!-- Windows download: read the latest GitHub release and point the button
-         at the .exe asset directly. Falls back to the releases/latest page
-         (the button's default href) if the API is unreachable. -->
+    <!-- Desktop downloads: read the latest GitHub release and point the
+         Windows button at the .exe asset and the Mac button at the .dmg asset
+         directly. Each falls back to the releases/latest page (the button's
+         default href) if the API is unreachable or the asset is missing. -->
     <script is:inline>
       (function () {
-        var btns = document.querySelectorAll("[data-win-download]");
-        if (!btns.length) return;
+        var winBtns = document.querySelectorAll("[data-win-download]");
+        var macBtns = document.querySelectorAll("[data-mac-download]");
+        if (!winBtns.length && !macBtns.length) return;
+        function findAsset(assets, re) {
+          for (var i = 0; i < assets.length; i++) {
+            if (re.test(assets[i].name) && assets[i].browser_download_url) return assets[i];
+          }
+          return null;
+        }
+        function point(btns, asset) {
+          if (!asset) return;
+          btns.forEach(function (btn) {
+            btn.href = asset.browser_download_url;
+            btn.removeAttribute("target");
+          });
+        }
         fetch("https://api.github.com/repos/lumoryxr/lumo-task-web/releases/latest", {
           headers: { Accept: "application/vnd.github+json" },
         })
@@ -99,18 +114,14 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "");
           .then(function (rel) {
             if (!rel) return;
             var assets = rel.assets || [];
-            var exe = null;
-            for (var i = 0; i < assets.length; i++) {
-              if (/\.exe$/i.test(assets[i].name)) { exe = assets[i]; break; }
+            point(winBtns, findAsset(assets, /\.exe$/i));
+            point(macBtns, findAsset(assets, /\.dmg$/i));
+            if (rel.tag_name) {
+              winBtns.forEach(function (btn) {
+                var ver = btn.querySelector("[data-win-ver]");
+                if (ver) ver.textContent = rel.tag_name;
+              });
             }
-            btns.forEach(function (btn) {
-              if (exe && exe.browser_download_url) {
-                btn.href = exe.browser_download_url;
-                btn.removeAttribute("target");
-              }
-              var ver = btn.querySelector("[data-win-ver]");
-              if (ver && rel.tag_name) ver.textContent = rel.tag_name;
-            });
           })
           .catch(function () {});
       })();
