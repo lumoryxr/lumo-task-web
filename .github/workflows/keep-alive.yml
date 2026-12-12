@@ -1,27 +1,31 @@
 name: Keep Render backend awake
 
-# Render's free web service sleeps after ~15 minutes without traffic, and the
-# first request after that waits ~1 minute while it wakes (cold start + Turso
-# migrations). Pinging it every 10 minutes keeps it awake, so the login page
-# and the "Sign in with GitHub" button load straight away.
+# BACKUP ONLY. The backend now keeps itself awake: on Render it calls its own
+# public /health every 10 minutes (backend/src/lib/keepAwake.ts). While someone
+# has the website open, the web app also calls /health on load and every 10
+# minutes (web-app/src/hooks/useBackendHeartbeat.ts). GitHub's scheduled runs
+# proved far too late for this: in this repository the daily scheduled jobs
+# start 9–17 hours after their cron time, and this workflow had not run once in
+# its first 8 hours. Render's free web service sleeps after ~15 minutes without
+# traffic, so a ping that arrives hours late does nothing.
+#
+# What this workflow is still good for:
+# - "Run workflow" by hand (Actions tab) to wake the backend on demand, e.g.
+#   if it was suspended or the self-ping was turned off (LUMO_KEEP_AWAKE=0).
+# - The schedule stays as a harmless backup. It avoids minute :00, which
+#   GitHub names as its busiest time and where queued runs may be dropped.
 #
 # Target: the URL Render itself reports for the latest successful deploy of the
-# "lumo-task-backend" service (GitHub → Deployments), so it follows the real
-# service even if Render renames it. Set the repository variable
-# RENDER_BACKEND_URL (Settings → Secrets and variables → Actions → Variables)
-# to ping a different backend origin instead, e.g. https://my-backend.onrender.com
+# "lumo-task-backend" service (GitHub → Deployments). Set the repository
+# variable RENDER_BACKEND_URL (Settings → Secrets and variables → Actions →
+# Variables) to ping a different backend origin instead.
 #
-# Notes:
-# - GitHub may start scheduled runs late (sometimes 10–20 min), so the
-#   backend can still fall asleep now and then.
-# - Schedules only run from the default branch, and GitHub pauses them on a
-#   public repo after 60 days with no repository activity.
-# - Render's free instance hours are per workspace: one service awake 24/7
-#   uses most of the monthly allowance.
+# Schedules only run from the default branch, and GitHub pauses them on a
+# public repo after 60 days with no repository activity.
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "7,17,27,37,47,57 * * * *"
   workflow_dispatch:
 
 permissions:

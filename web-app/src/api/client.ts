@@ -500,6 +500,23 @@ export const api = {
   },
 
   /**
+   * Health check heartbeat: GET the backend's `/health` (served at the server
+   * root, beside `/v1`). Unauthenticated and uncached. Resolves `true` on a 2xx
+   * answer and `false` otherwise; never throws, because a missed beat must not
+   * surface as an error to the user. Used by `useBackendHeartbeat`.
+   */
+  async pingBackend(): Promise<boolean> {
+    try {
+      const base = await getBase();
+      const root = base.replace(/\/v1\/?$/, "");
+      const res = await fetch(`${root}/health`, { method: "GET", cache: "no-store" });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
+
+  /**
    * Absolute URL of the backend's GitHub authorize entrypoint. The login page
    * navigates the whole window here (not fetch) so the browser follows the 302
    * to GitHub — an XHR could not complete the cross-origin auth redirect.
