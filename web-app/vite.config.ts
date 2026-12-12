@@ -56,7 +56,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.{test,spec}.{ts,tsx}", "build-info.test.ts"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}", "build-info.test.ts", "build/*.test.ts"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
