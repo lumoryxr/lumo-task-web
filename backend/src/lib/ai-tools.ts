@@ -440,13 +440,30 @@ export async function executeTool(
 
     case "get_focus_stats": {
       const today = new Date().toISOString().slice(0, 10);
+      const weekStart = new Date(); weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+      // GET /completed (no date) is keyset-paginated newest first and returns
+      // { items, nextCursor }; read pages only until we pass the start of the week.
+      const listRecentCompleted = async (): Promise<any[]> => {
+        const out: any[] = [];
+        let cursor: string | null = null;
+        for (let page = 0; page < 50; page++) {
+          const path = cursor ? `/completed?limit=200&cursor=${encodeURIComponent(cursor)}` : "/completed?limit=200";
+          const res = (await api("GET", path)) as { items: any[]; nextCursor: string | null } | any[];
+          const items = Array.isArray(res) ? res : res.items ?? [];
+          out.push(...items);
+          const oldest = items[items.length - 1];
+          const next = Array.isArray(res) ? null : res.nextCursor;
+          if (next == null || !oldest || new Date(oldest.completedAt) < weekStart) return out;
+          cursor = next;
+        }
+        return out;
+      };
       const [allEntries, allTasks] = await Promise.all([
-        api("GET", "/completed") as Promise<any[]>,
+        listRecentCompleted(),
         listAllTasks(),
       ]);
-      const todayEntries = (allEntries as any[]).filter((e) => (e.completedAt ?? "").startsWith(today));
-      const weekStart = new Date(); weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-      const weekEntries = (allEntries as any[]).filter((e) => new Date(e.completedAt) >= weekStart);
+      const todayEntries = allEntries.filter((e) => (e.completedAt ?? "").startsWith(today));
+      const weekEntries = allEntries.filter((e) => new Date(e.completedAt) >= weekStart);
       const focusMinWeek = weekEntries.reduce((s: number, e: any) => s + (e.duration ?? 0), 0);
       return JSON.stringify({
         today_completed: todayEntries.length,

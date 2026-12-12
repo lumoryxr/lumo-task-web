@@ -258,6 +258,7 @@ describe("POST /v1/ai/chat — quick chips use the fast path", () => {
   test("'today's stats' and '今日进度' answer with counts", async () => {
     const en = await chat("today's stats");
     assert.equal(en.status, 200);
+    assert.match(en.body.reply, /Today: 0 done/);
     assert.match(en.body.reply, /Active tasks: 2/);
     const zh = await chat("今日进度", "zh");
     assert.equal(zh.status, 200);
