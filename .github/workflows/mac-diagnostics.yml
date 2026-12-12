@@ -1,0 +1,62 @@
+# TEMPORARY diagnostics (branch diag/mac-launch only): launch the released
+# macOS app on a real Mac runner and record what it does.
+name: Mac launch diagnostics
+on:
+  push:
+    branches: ['diag/mac-launch']
+permissions:
+  contents: read
+jobs:
+  released-dmg:
+    name: Launch released v3.1.9 dmg
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Download and install v3.1.9
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sw_vers; uname -m
+          gh release download v3.1.9 -p '*.dmg' -D /tmp/dmg -R "$GITHUB_REPOSITORY"
+          MNT="$(mktemp -d)"
+          hdiutil attach /tmp/dmg/*.dmg -nobrowse -readonly -mountpoint "$MNT"
+          ditto "$MNT/Lumo Task.app" "/Applications/Lumo Task.app"
+          hdiutil detach "$MNT"
+          codesign -dv --verbose=2 "/Applications/Lumo Task.app" 2>&1 | head -20
+          ls -la "/Applications/Lumo Task.app/Contents/Resources" "/Applications/Lumo Task.app/Contents/Resources/backend" || true
+          find "/Applications/Lumo Task.app/Contents/Resources/backend/node_modules" -name '*.node' -exec file {} \; || true
+      - name: Run A — launch binary directly, probe for 100s
+        run: |
+          "/Applications/Lumo Task.app/Contents/MacOS/Lumo Task" --remote-debugging-port=9222 --enable-logging=stderr > /tmp/run-a-stdout.log 2>&1 &
+          echo $! > /tmp/run-a.pid
+          node scripts/diag/mac-probe.mjs 9222 /tmp/probe-a 100 || true
+          echo "--- processes"; ps aux | grep -i "lumo" | grep -v grep || true
+          kill "$(cat /tmp/run-a.pid)" || true; sleep 3; pkill -f "Lumo Task" || true
+      - name: Run B — second launch via LaunchServices (open), probe for 60s
+        run: |
+          open -a "/Applications/Lumo Task.app" --args --remote-debugging-port=9223
+          node scripts/diag/mac-probe.mjs 9223 /tmp/probe-b 60 || true
+          ps aux | grep -i "lumo" | grep -v grep || true
+          osascript -e 'quit app "Lumo Task"' || true; sleep 3; pkill -f "Lumo Task" || true
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p /tmp/diag
+          cp -R /tmp/probe-a /tmp/probe-b /tmp/diag/ 2>/dev/null || true
+          cp /tmp/run-a-stdout.log /tmp/diag/ 2>/dev/null || true
+          cp -R "$HOME/Library/Application Support/Lumo Task/logs" /tmp/diag/app-logs 2>/dev/null || true
+          ls -la "$HOME/Library/Application Support/Lumo Task" || true
+          cp -R "$HOME/Library/Logs/DiagnosticReports" /tmp/diag/crash 2>/dev/null || true
+          log show --last 10m --predicate 'process CONTAINS "Lumo" OR eventMessage CONTAINS "Lumo"' --style compact > /tmp/diag/unified.log 2>&1 || true
+          echo "===== app log"; cat "$HOME/Library/Application Support/Lumo Task/logs/"*.log || true
+          echo "===== run A stdout (tail)"; tail -n 200 /tmp/run-a-stdout.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-diag-released
+          path: /tmp/diag
+          retention-days: 7
