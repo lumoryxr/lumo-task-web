@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { LoginPage } from "../LoginPage";
+import { LoginPage, GITHUB_CONFIG_RETRY_DELAYS_MS } from "../LoginPage";
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
 
@@ -244,6 +244,42 @@ describe("LoginPage", () => {
       await waitFor(() => expect(mockGetGithubConfig).toHaveBeenCalled());
       expect(screen.queryByRole("button", { name: "auth.github" })).not.toBeInTheDocument();
       expect(screen.queryByText("auth.or")).not.toBeInTheDocument();
+    });
+
+    it("REGRESSION: a failed config fetch (sleeping backend) retries and still shows the button", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mockGetGithubConfig
+          .mockRejectedValueOnce(new Error("请求超时"))
+          .mockResolvedValueOnce({ githubEnabled: true });
+        setup();
+        await waitFor(() => expect(mockGetGithubConfig).toHaveBeenCalledTimes(1));
+        expect(screen.queryByRole("button", { name: "auth.github" })).not.toBeInTheDocument();
+        await vi.advanceTimersByTimeAsync(GITHUB_CONFIG_RETRY_DELAYS_MS[0]);
+        expect(await screen.findByRole("button", { name: "auth.github" })).toBeInTheDocument();
+        expect(mockGetGithubConfig).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("gives up (button hidden) after every retry fails", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        mockGetGithubConfig.mockRejectedValue(new Error("offline"));
+        setup();
+        for (const d of GITHUB_CONFIG_RETRY_DELAYS_MS) {
+          await vi.advanceTimersByTimeAsync(d);
+        }
+        await waitFor(() =>
+          expect(mockGetGithubConfig).toHaveBeenCalledTimes(GITHUB_CONFIG_RETRY_DELAYS_MS.length + 1),
+        );
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(mockGetGithubConfig).toHaveBeenCalledTimes(GITHUB_CONFIG_RETRY_DELAYS_MS.length + 1);
+        expect(screen.queryByRole("button", { name: "auth.github" })).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("shows the GitHub button when enabled and full-page-redirects to /start on click", async () => {

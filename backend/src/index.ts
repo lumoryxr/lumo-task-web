@@ -8,6 +8,7 @@ import { dbMode } from "./db/client.js";
 import { mountWebStatic } from "./lib/webStatic.js";
 import { log } from "./lib/logger.js";
 import { installCrashHandlers } from "./lib/crashHandler.js";
+import { githubOauth } from "./lib/githubOauth.js";
 
 // Catch process-level crashes FIRST, before anything else can throw: an
 // unhandled rejection or an uncaught exception would otherwise print a raw
@@ -81,6 +82,29 @@ if (webRoot) {
 // Log the resolved DB mode up front so a deploy log immediately shows whether
 // the instance is talking to cloud Turso, a local file, or an embedded replica.
 log("info", { msg: "database configured", mode: dbMode() });
+
+// Say at boot whether "Sign in with GitHub" is on, and if not, which variable
+// NAMES are missing (never values). Without this line a deploy where the button
+// stays hidden gives no clue why: /config just answers githubEnabled:false.
+{
+  const gh = githubOauth.configStatus();
+  if (gh.enabled && gh.missing.length === 0) {
+    log("info", { msg: "github login enabled" });
+  } else if (gh.enabled) {
+    log("warn", {
+      msg: "github login enabled without a callback URL; GitHub will use the OAuth app's default callback",
+      missing: gh.missing,
+    });
+  } else {
+    log("info", {
+      msg: "github login disabled (the login page hides the GitHub button)",
+      missing: gh.missing,
+      ...(gh.ignoredLookalikes.length > 0
+        ? { hint: `these names are set but ignored, rename them with the LUMO_ prefix: ${gh.ignoredLookalikes.join(", ")}` }
+        : {}),
+    });
+  }
+}
 runMigrations()
   .then(() => {
     log("info", { msg: "backend started", host: hostname ?? "0.0.0.0", port });

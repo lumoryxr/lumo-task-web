@@ -205,3 +205,67 @@ describe("POST /v1/auth/github/link", () => {
     assert.equal(status, 401);
   });
 });
+
+describe("githubOauth.configStatus (startup log summary)", () => {
+  const NAMES = [
+    "LUMO_GITHUB_CLIENT_ID",
+    "LUMO_GITHUB_CLIENT_SECRET",
+    "LUMO_GITHUB_CALLBACK_URL",
+    "GITHUB_CLIENT_ID",
+    "GITHUB_CLIENT_SECRET",
+    "GITHUB_CALLBACK_URL",
+  ];
+  let saved: Record<string, string | undefined> = {};
+  beforeEach(() => {
+    saved = Object.fromEntries(NAMES.map((n) => [n, process.env[n]]));
+    for (const n of NAMES) delete process.env[n];
+  });
+  after(() => {
+    for (const n of NAMES) {
+      if (saved[n] === undefined) delete process.env[n];
+      else process.env[n] = saved[n];
+    }
+    disableGithub();
+  });
+
+  test("all three set → enabled, nothing missing", () => {
+    enableGithub();
+    process.env.LUMO_GITHUB_CALLBACK_URL = "https://api.example.com/v1/auth/github/callback";
+    const s = githubOauth.configStatus();
+    assert.equal(s.enabled, true);
+    assert.deepEqual(s.missing, []);
+    assert.deepEqual(s.ignoredLookalikes, []);
+  });
+
+  test("nothing set → disabled, lists all three names", () => {
+    const s = githubOauth.configStatus();
+    assert.equal(s.enabled, false);
+    assert.deepEqual(s.missing, [
+      "LUMO_GITHUB_CLIENT_ID",
+      "LUMO_GITHUB_CLIENT_SECRET",
+      "LUMO_GITHUB_CALLBACK_URL",
+    ]);
+  });
+
+  test("blank values count as missing", () => {
+    process.env.LUMO_GITHUB_CLIENT_ID = "   ";
+    process.env.LUMO_GITHUB_CLIENT_SECRET = CLIENT_SECRET;
+    const s = githubOauth.configStatus();
+    assert.equal(s.enabled, false);
+    assert.ok(s.missing.includes("LUMO_GITHUB_CLIENT_ID"));
+  });
+
+  test("unprefixed GITHUB_* names are reported as ignored look-alikes", () => {
+    process.env.GITHUB_CLIENT_ID = CLIENT_ID;
+    process.env.GITHUB_CLIENT_SECRET = CLIENT_SECRET;
+    const s = githubOauth.configStatus();
+    assert.equal(s.enabled, false, "unprefixed names must not enable the login");
+    assert.deepEqual(s.ignoredLookalikes, ["GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET"]);
+  });
+
+  test("never returns a configured value", () => {
+    enableGithub();
+    const s = JSON.stringify(githubOauth.configStatus());
+    assert.ok(!s.includes(CLIENT_ID) && !s.includes(CLIENT_SECRET));
+  });
+});
