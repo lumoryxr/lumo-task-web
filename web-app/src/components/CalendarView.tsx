@@ -296,6 +296,8 @@ export function CalendarView() {
                 <div
                   key={day.iso}
                   {...makeAllDayDrop(day.iso)}
+                  data-testid="cal-day-head"
+                  data-today={day.isToday || undefined}
                   className="flex-1 flex flex-col border-r min-w-0"
                   style={{
                     minWidth: 80,
@@ -336,7 +338,7 @@ export function CalendarView() {
           </div>
 
           {/* Scrollable time grid */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto min-h-0" style={{ position: "relative" }}>
+          <div ref={scrollRef} data-testid="cal-grid-scroll" className="flex-1 overflow-y-auto min-h-0" style={{ position: "relative" }}>
             <div className="flex" style={{ height: GRID_H }}>
 
               {/* Time ruler */}
@@ -363,6 +365,8 @@ export function CalendarView() {
                   <div
                     key={day.iso}
                     {...makeTimeGridDrop(day.iso)}
+                    data-testid="cal-day-col"
+                    data-today={day.isToday || undefined}
                     className="flex-1 relative border-r min-w-0"
                     style={{
                       minWidth: 80,
