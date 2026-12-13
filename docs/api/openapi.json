@@ -2550,6 +2550,65 @@
           },
           "ai_cloud_limit": {
             "type": "number"
+          },
+          "ai_quota": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "system",
+                  "own",
+                  "none"
+                ]
+              },
+              "system_available": {
+                "type": "boolean"
+              },
+              "period": {
+                "type": "string"
+              },
+              "used": {
+                "type": "integer"
+              },
+              "limit": {
+                "type": "integer",
+                "nullable": true
+              },
+              "remaining": {
+                "type": "integer",
+                "nullable": true
+              },
+              "resets_at": {
+                "type": "string"
+              },
+              "verified": {
+                "type": "boolean"
+              },
+              "own_used": {
+                "type": "integer"
+              },
+              "exhausted": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "global"
+                ],
+                "nullable": true
+              }
+            },
+            "required": [
+              "source",
+              "system_available",
+              "period",
+              "used",
+              "limit",
+              "remaining",
+              "resets_at",
+              "verified",
+              "own_used",
+              "exhausted"
+            ]
           }
         },
         "required": [
@@ -2566,7 +2625,8 @@
           "ai_provider_configs",
           "ai_cloud_enabled",
           "ai_cloud_used",
-          "ai_cloud_limit"
+          "ai_cloud_limit",
+          "ai_quota"
         ]
       },
       "SettingsPatchBody": {
@@ -2612,6 +2672,7 @@
           "ai_provider": {
             "type": "string",
             "enum": [
+              "lumo",
               "openai",
               "deepseek",
               "claude",
@@ -8197,6 +8258,109 @@
         }
       }
     },
+    "/v1/ai/quota": {
+      "get": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Get the caller's shared AI quota",
+        "operationId": "getV1AiQuota",
+        "description": "Which source the caller's AI requests run on (shared model, own key, or none) and, for the shared model, this month's token usage, limit and reset time. Both the per-user limit and the site-wide monthly cap are hard caps: a request that would pass either is refused before the model is called.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Quota",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "system",
+                        "own",
+                        "none"
+                      ]
+                    },
+                    "system_available": {
+                      "type": "boolean"
+                    },
+                    "period": {
+                      "type": "string"
+                    },
+                    "used": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "remaining": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "resets_at": {
+                      "type": "string"
+                    },
+                    "verified": {
+                      "type": "boolean"
+                    },
+                    "own_used": {
+                      "type": "integer"
+                    },
+                    "exhausted": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "global"
+                      ],
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "system_available",
+                    "period",
+                    "used",
+                    "limit",
+                    "remaining",
+                    "resets_at",
+                    "verified",
+                    "own_used",
+                    "exhausted"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/ai/classify": {
       "post": {
         "tags": [
@@ -8257,6 +8421,13 @@
                     },
                     "cloudLimitReached": {
                       "type": "boolean"
+                    },
+                    "quotaExhausted": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "global"
+                      ]
                     }
                   },
                   "required": [
@@ -8404,6 +8575,13 @@
                         "conviction"
                       ],
                       "nullable": true
+                    },
+                    "quotaExhausted": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "global"
+                      ]
                     }
                   },
                   "required": [
@@ -8508,6 +8686,13 @@
                     },
                     "confidence": {
                       "type": "number"
+                    },
+                    "quotaExhausted": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "global"
+                      ]
                     }
                   },
                   "required": [
@@ -8607,6 +8792,13 @@
                     },
                     "cloudLimitReached": {
                       "type": "boolean"
+                    },
+                    "quotaExhausted": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "global"
+                      ]
                     }
                   },
                   "required": [
@@ -8806,6 +8998,13 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "quotaExhausted": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "global"
+                      ]
                     }
                   },
                   "required": [

@@ -14,8 +14,9 @@ import { httpError } from "../lib/errors.js";
 import { log } from "../lib/logger.js";
 import { createRateLimiter } from "../lib/rateLimit.js";
 import { hlcNow } from "../lib/hlc.js";
-import { decryptSecret } from "../lib/crypto.js";
-import { callLLMWithTools, appendToolResults, type ChatMessage, type LLMConfig } from "../lib/ai-client.js";
+import { appendToolResults, type ChatMessage } from "../lib/ai-client.js";
+import { callModel, getQuotaStatus, resolveAiSession, QuotaExceededError } from "../lib/aiQuota.js";
+import type { AiQuotaScope } from "@lumo/contracts";
 import { TASK_TOOLS, executeTool } from "../lib/ai-tools.js";
 import { matchReadIntent, pickPriorityTask, type ReadIntent } from "../lib/chatIntent.js";
 import { runChatLoop } from "../lib/chatLoop.js";
@@ -28,110 +29,37 @@ app.use("/*", authMiddleware);
 const chatRateLimit     = createRateLimiter<{ Variables: Variables }>(10, 60_000, (c) => c.get("userId") as string);
 const classifyRateLimit = createRateLimiter<{ Variables: Variables }>(20, 60_000, (c) => c.get("userId") as string);
 
+// GET /ai/quota — this account's AI source and public-quota usage this month
+app.get("/quota", async (c) => {
+  const userId = c.get("userId") as string;
+  try {
+    return c.json(await getQuotaStatus(userId));
+  } catch (err: any) {
+    log("error", { requestId: c.get("requestId"), route: "GET /v1/ai/quota", msg: err?.message ?? String(err) });
+    return httpError(c, 500, "INTERNAL_ERROR", "Internal server error");
+  }
+});
+
 // ── Shared helpers ────────────────────────────────────────────────────────────
 
-const CLOUD_FREE_LIMIT = 100;
-
 /**
- * Optional aggregate monthly ceiling on the SHARED Lumo Cloud key
- * (LUMO_AI_KEY), across all users. Unset/≤0 → no global cap (per-user limits
- * still apply). This is the cost guard that stops a burst of signups from
- * running unbounded against the owner's provider bill.
+ * Friendly reply when the public AI quota is used up. "user" = this account's
+ * monthly quota; "global" = the site-wide monthly cap.
  */
-function cloudGlobalCap(): number | null {
-  const raw = (process.env.LUMO_AI_CLOUD_GLOBAL_CAP ?? "").trim();
-  if (!raw) return null;
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
-}
-
-interface ProviderResult {
-  apiKey: string | null;
-  llmConfig: LLMConfig | null;
-  usingCloud: boolean;
-  limitReached: boolean;
-}
-
-async function getProviderConfig(userId: string): Promise<ProviderResult> {
-  const settings = await queryOne<any>(
-    "SELECT ai_provider, ai_configs, ai_cloud_used, ai_cloud_month FROM settings WHERE user_id = :uid",
-    { uid: userId }
-  );
-
-  const activeProvider = (settings?.ai_provider ?? "openai") as "openai" | "deepseek" | "claude" | "custom";
-  let configs: Record<string, any> = {};
-  try { configs = JSON.parse(settings?.ai_configs ?? "{}"); } catch {}
-  const providerCfg = configs[activeProvider] ?? {};
-  const apiKey = decryptSecret(providerCfg.key).trim() || null;
-
-  // User has their own key — use it directly
-  if (apiKey) {
-    return {
-      apiKey,
-      llmConfig: { provider: activeProvider, apiKey, baseUrl: providerCfg.baseUrl ?? null, model: providerCfg.model ?? null },
-      usingCloud: false,
-      limitReached: false,
-    };
+function quotaExhaustedReply(locale: string, scope: AiQuotaScope, toolsUsed: string[] = []): string {
+  const zh = locale === "zh";
+  const done = [...new Set(toolsUsed)].map((n) => n.replace(/_/g, " ")).join(zh ? "、" : ", ");
+  const prefix = done
+    ? (zh ? `已经执行了：${done}。` : `I ran ${done}. `)
+    : "";
+  if (scope === "user") {
+    return prefix + (zh
+      ? "本月的免费 AI 额度已经用完了，下个月 1 日会自动恢复。也可以在设置里填写自己的 AI Key，继续使用。"
+      : "You've used this month's free AI quota. It resets on the 1st of next month, or you can add your own AI key in Settings to keep going.");
   }
-
-  // Fall back to Lumo Cloud (server-side key)
-  const cloudKey = (process.env.LUMO_AI_KEY ?? "").trim() || null;
-  if (!cloudKey) return { apiKey: null, llmConfig: null, usingCloud: false, limitReached: false };
-
-  const user = await queryOne<any>("SELECT plan FROM users WHERE id = :uid", { uid: userId });
-  const limit = user?.plan === "pro" ? 999_999 : CLOUD_FREE_LIMIT;
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  const storedMonth = settings?.ai_cloud_month ?? "";
-  const used = storedMonth === currentMonth ? (settings?.ai_cloud_used ?? 0) : 0;
-
-  if (used >= limit) {
-    return { apiKey: null, llmConfig: null, usingCloud: true, limitReached: true };
-  }
-
-  // Aggregate cost guard on the shared cloud key, checked after the per-user gate.
-  const globalCap = cloudGlobalCap();
-  if (globalCap !== null) {
-    const g = await queryOne<any>(
-      "SELECT used FROM ai_cloud_global WHERE month = :m",
-      { m: currentMonth }
-    );
-    if ((g?.used ?? 0) >= globalCap) {
-      return { apiKey: null, llmConfig: null, usingCloud: true, limitReached: true };
-    }
-  }
-
-  return {
-    apiKey: cloudKey,
-    llmConfig: { provider: "claude", apiKey: cloudKey, baseUrl: null, model: "claude-haiku-4-5-20251001" },
-    usingCloud: true,
-    limitReached: false,
-  };
-}
-
-/**
- * Atomically record one cloud AI call: bump the per-user monthly counter (with
- * month rollover) AND the global counter, in a single transaction. The previous
- * read-modify-write let concurrent requests both read the same `used` and write
- * `used+1`, undercounting and letting a user slip past the free limit — a
- * revenue-integrity bug once quotas back a paid tier. Doing it in one atomic
- * SQL statement each removes the race.
- */
-export async function incrementCloudUsage(userId: string) {
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  await batch([
-    {
-      sql: `UPDATE settings
-              SET ai_cloud_used = CASE WHEN ai_cloud_month = :month THEN ai_cloud_used + 1 ELSE 1 END,
-                  ai_cloud_month = :month
-            WHERE user_id = :uid`,
-      args: { month: currentMonth, uid: userId },
-    },
-    {
-      sql: `INSERT INTO ai_cloud_global (month, used) VALUES (:month, 1)
-            ON CONFLICT(month) DO UPDATE SET used = used + 1`,
-      args: { month: currentMonth },
-    },
-  ]);
+  return prefix + (zh
+    ? "本月的公共 AI 额度已经全部用完了，下个月 1 日恢复。现在可以在设置里填写自己的 AI Key 继续使用。"
+    : "The shared AI quota for this month is used up. It resets on the 1st of next month; you can add your own AI key in Settings to keep going.");
 }
 
 function heuristicQuadrant(task: any, today: string): { q: string; confidence: number } {
@@ -161,7 +89,7 @@ app.post("/classify", classifyRateLimit, validate("json", ClassifyRequestSchema)
 
   if (tasks.length === 0) return c.json({ suggestions });
 
-  const { llmConfig, usingCloud, limitReached } = await getProviderConfig(userId);
+  const session = await resolveAiSession(userId);
 
   // One UPDATE statement per classified task, flushed as a single atomic batch
   // instead of N sequential round-trips (avoids the N+1 write pattern).
@@ -177,18 +105,9 @@ app.post("/classify", classifyRateLimit, validate("json", ClassifyRequestSchema)
     if (stmts.length) await batch(stmts);
   };
 
-  if (limitReached) {
-    // Quota exhausted — fall through to heuristic, surface the flag
-    const stmts = tasks.map((task: any) => {
-      const h = heuristicQuadrant(task, today);
-      suggestions.push({ task_id: task.id, quadrant: h.q, confidence: h.confidence });
-      return suggestStmt(h.q, task.id);
-    });
-    await flush(stmts);
-    return c.json({ suggestions, cloudLimitReached: true });
-  }
+  let quotaExhausted: AiQuotaScope | undefined;
 
-  if (llmConfig) {
+  if (session) {
     const taskList = tasks.map((t: any) => ({
       id: t.id,
       title: t.title_en || t.title_zh || "Untitled",
@@ -213,7 +132,7 @@ Return ONLY a JSON array, no markdown:
 [{"task_id":"...","quadrant":"Q1|Q2|Q3|Q4","confidence":0.0-1.0,"reason":"one short sentence why"}]`;
 
     try {
-      const result = await callLLMWithTools(llmConfig, [{ role: "user", content: prompt }], []);
+      const result = await callModel(session, [{ role: "user", content: prompt }], []);
       if (result.finish === "text") {
         const m = result.text.match(/\[[\s\S]*\]/);
         const parsed = JSON.parse(m ? m[0] : result.text) as any[];
@@ -239,11 +158,14 @@ Return ONLY a JSON array, no markdown:
         }
 
         await flush(stmts);
-        if (usingCloud) await incrementCloudUsage(userId);
         return c.json({ suggestions });
       }
     } catch (err: any) {
-      log("warn", { requestId: c.get("requestId"), route: "POST /v1/ai/classify", fallback: "heuristic", msg: err?.message ?? String(err) });
+      if (err instanceof QuotaExceededError) {
+        quotaExhausted = err.scope;
+      } else {
+        log("warn", { requestId: c.get("requestId"), route: "POST /v1/ai/classify", fallback: "heuristic", msg: err?.message ?? String(err) });
+      }
     }
   }
 
@@ -255,6 +177,7 @@ Return ONLY a JSON array, no markdown:
   });
   await flush(heuristicStmts);
 
+  if (quotaExhausted) return c.json({ suggestions, cloudLimitReached: true, quotaExhausted });
   return c.json({ suggestions });
   } catch (err: any) {
     log("error", { requestId: c.get("requestId"), route: "POST /v1/ai/classify", msg: err?.message ?? String(err) });
@@ -276,9 +199,10 @@ app.post("/recommend", classifyRateLimit, validate("json", RecommendRequestSchem
   if (q1Tasks.length === 0) return c.json({ task: null });
 
   const topTask = q1Tasks[0];
-  const { llmConfig, usingCloud } = await getProviderConfig(userId);
+  const session = await resolveAiSession(userId);
+  let quotaExhausted: AiQuotaScope | undefined;
 
-  if (llmConfig && q1Tasks.length >= 1) {
+  if (session && q1Tasks.length >= 1) {
     const today = new Date().toISOString().slice(0, 10);
     const taskList = q1Tasks.slice(0, 5).map((t: any) => ({
       id: t.id,
@@ -295,7 +219,7 @@ Choose the single most critical task to work on RIGHT NOW. Return ONLY valid JSO
 {"task_id":"...","conviction":0.0-1.0,"reason":"one concise sentence why this is most critical right now","next_step":"one concrete action to start immediately"}`;
 
     try {
-      const result = await callLLMWithTools(llmConfig, [{ role: "user", content: prompt }], []);
+      const result = await callModel(session, [{ role: "user", content: prompt }], []);
       if (result.finish === "text") {
         const m = result.text.match(/\{[\s\S]*\}/);
         const parsed = JSON.parse(m ? m[0] : result.text);
@@ -307,7 +231,6 @@ Choose the single most critical task to work on RIGHT NOW. Return ONLY valid JSO
         await execute("UPDATE tasks SET conviction = :c, reason_en = :r, next_step_en = :ns, updated_at = :now WHERE id = :id AND user_id = :uid",
           { c: conviction, r: reason, ns: nextStep, now: hlcNow(), id: picked.id, uid: userId });
 
-        if (usingCloud) await incrementCloudUsage(userId);
         return c.json({
           task: {
             id: picked.id,
@@ -320,7 +243,11 @@ Choose the single most critical task to work on RIGHT NOW. Return ONLY valid JSO
         });
       }
     } catch (err: any) {
-      log("warn", { requestId: c.get("requestId"), route: "POST /v1/ai/recommend", fallback: "sql-sort", msg: err?.message ?? String(err) });
+      if (err instanceof QuotaExceededError) {
+        quotaExhausted = err.scope;
+      } else {
+        log("warn", { requestId: c.get("requestId"), route: "POST /v1/ai/recommend", fallback: "sql-sort", msg: err?.message ?? String(err) });
+      }
     }
   }
 
@@ -336,6 +263,7 @@ Choose the single most critical task to work on RIGHT NOW. Return ONLY valid JSO
       quadrant: topTask.quadrant,
       conviction,
     },
+    ...(quotaExhausted ? { quotaExhausted } : {}),
   });
   } catch (err: any) {
     log("error", { requestId: c.get("requestId"), route: "POST /v1/ai/recommend", msg: err?.message ?? String(err) });
@@ -347,9 +275,9 @@ app.post("/parse", classifyRateLimit, validate("json", ParseRequestSchema), asyn
   const userId = c.get("userId") as string;
   const { text, locale } = c.req.valid("json");
 
-  const { llmConfig, usingCloud } = await getProviderConfig(userId);
+  const session = await resolveAiSession(userId);
 
-  if (!llmConfig) {
+  if (!session) {
     return c.json({ title: text.trim(), quadrant: "unclassified", due: null, duration: null, confidence: 0 });
   }
 
@@ -363,14 +291,13 @@ Quadrants: Q1=urgent+important, Q2=important not urgent, Q3=urgent not important
 Input: "${text}"`;
 
   try {
-    const result = await callLLMWithTools(llmConfig, [{ role: "user", content: prompt }], []);
+    const result = await callModel(session, [{ role: "user", content: prompt }], []);
     if (result.finish === "text") {
       try {
         const m = result.text.match(/\{[\s\S]*\}/);
         const parsed = JSON.parse(m ? m[0] : result.text);
         const dueRaw = typeof parsed.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.due) ? parsed.due : null;
         const durationRaw = typeof parsed.duration === "number" && parsed.duration >= 0 && parsed.duration <= 1440 ? Math.round(parsed.duration) : null;
-        if (usingCloud) await incrementCloudUsage(userId);
         return c.json({
           title: typeof parsed.title === "string" ? parsed.title.trim() || text.trim() : text.trim(),
           quadrant: ["Q1","Q2","Q3","Q4","unclassified"].includes(parsed.quadrant) ? parsed.quadrant : "unclassified",
@@ -384,6 +311,9 @@ Input: "${text}"`;
     }
     return c.json({ title: text.trim(), quadrant: "unclassified", due: null, duration: null, confidence: 0 });
   } catch (err: any) {
+    if (err instanceof QuotaExceededError) {
+      return c.json({ title: text.trim(), quadrant: "unclassified", due: null, duration: null, confidence: 0, quotaExhausted: err.scope });
+    }
     log("warn", { requestId: c.get("requestId"), route: "POST /v1/ai/parse", fallback: "raw-title", msg: err?.message ?? String(err) });
     return c.json({ title: text.trim(), quadrant: "unclassified", due: null, duration: null, confidence: 0 });
   }
@@ -675,13 +605,9 @@ app.post("/breakdown", classifyRateLimit, validate("json", BreakdownRequestSchem
 
     if (!task) return httpError(c, 404, "NOT_FOUND", "Task not found");
 
-    const { llmConfig, usingCloud, limitReached } = await getProviderConfig(userId);
+    const session = await resolveAiSession(userId);
 
-    if (limitReached) {
-      return c.json({ subtasks: [], cloudLimitReached: true });
-    }
-
-    if (!llmConfig) {
+    if (!session) {
       return c.json({ subtasks: [], cloudLimitReached: false });
     }
 
@@ -707,7 +633,7 @@ Return ONLY a JSON array of strings, no markdown, no explanation:
 ["subtask 1", "subtask 2", "subtask 3"]`;
 
     try {
-      const result = await callLLMWithTools(llmConfig, [{ role: "user", content: prompt }], []);
+      const result = await callModel(session, [{ role: "user", content: prompt }], []);
 
       if (result.finish !== "text") {
         return httpError(c, 502, "AI_UNAVAILABLE", "AI service returned unexpected result");
@@ -731,17 +657,11 @@ Return ONLY a JSON array of strings, no markdown, no explanation:
         .slice(0, 5)
         .map((s) => s.trim());
 
-      // Double-check quota after LLM call to guard against TOCTOU race
-      if (usingCloud) {
-        const { limitReached: recheck } = await getProviderConfig(userId);
-        if (recheck) {
-          return c.json({ subtasks: [], cloudLimitReached: true });
-        }
-        await incrementCloudUsage(userId);
-      }
-
       return c.json({ subtasks, cloudLimitReached: false });
     } catch (err: any) {
+      if (err instanceof QuotaExceededError) {
+        return c.json({ subtasks: [], cloudLimitReached: true, quotaExhausted: err.scope });
+      }
       log("warn", { requestId: c.get("requestId"), route: "POST /v1/ai/breakdown", stage: "llm", msg: err?.message ?? String(err) });
       return httpError(c, 502, "AI_UNAVAILABLE", "AI service unavailable. Please try again.");
     }
@@ -806,13 +726,10 @@ app.post("/chat", chatRateLimit, validate("json", ChatRequestSchema), async (c) 
     }
   }
 
-  const { llmConfig, usingCloud, limitReached } = await getProviderConfig(userId);
-  // Resolve active provider for appendToolResults (needs provider name)
-  const settingsRow = await queryOne<any>("SELECT ai_provider FROM settings WHERE user_id = :uid", { uid: userId });
-  const activeProvider = (settingsRow?.ai_provider ?? (llmConfig?.provider ?? "openai")) as "openai" | "deepseek" | "claude" | "custom";
+  const session = await resolveAiSession(userId);
 
-  // No LLM (no key or limit reached) — try intent parser first, fall back to canned response
-  if (!llmConfig || limitReached) {
+  // No model (no own key, no system model) — try intent parser first, fall back to canned response
+  if (!session) {
     try {
       const intent = await tryParseIntent(lastUserMsg, locale, jwt);
       if (intent) {
@@ -835,11 +752,14 @@ app.post("/chat", chatRateLimit, validate("json", ChatRequestSchema), async (c) 
     ...messages,
   ];
 
+  const toolsSeen: string[] = [];
   try {
     const outcome = await runChatLoop(initialMessages, {
-      callLLM: (msgs, { timeoutMs }) => callLLMWithTools(llmConfig, msgs, TASK_TOOLS, { timeoutMs }),
-      runTool: (call) => executeTool(call, jwt, locale),
-      appendResults: (msgs, turn, calls, results) => appendToolResults(msgs, turn, calls, results, activeProvider),
+      callLLM: (msgs, { timeoutMs }) => callModel(session, msgs, TASK_TOOLS, { timeoutMs }),
+      // Remember which tools already ran, so a quota stop mid-turn can say so.
+      runTool: (call) => { toolsSeen.push(call.name); return executeTool(call, jwt, locale); },
+      // Tool results go back in the format of the provider actually answering.
+      appendResults: (msgs, turn, calls, results) => appendToolResults(msgs, turn, calls, results, session.config.provider),
     }, { budgetMs: chatBudgetMs(), maxSteps: CHAT_MAX_STEPS });
 
     log("info", { requestId: c.get("requestId"), route: "POST /v1/ai/chat", stage: "llm", outcome: outcome.kind, tools: outcome.toolsUsed.length, ms: Date.now() - startedAt });
@@ -872,12 +792,10 @@ app.post("/chat", chatRateLimit, validate("json", ChatRequestSchema), async (c) 
         const intent = await tryParseIntent(lastUserMsg, locale, jwt);
         if (intent) {
           const combined = intent.reply + "\n\n" + outcome.text;
-          if (usingCloud) await incrementCloudUsage(userId);
           return c.json({ reply: combined, mood: "happy", fallback: false, toolsUsed: intent.toolsUsed });
         }
       } catch {}
     }
-    if (usingCloud) await incrementCloudUsage(userId);
     return c.json({
       reply: outcome.text,
       mood: inferMood(outcome.text, context?.q1Count ?? 0),
@@ -885,6 +803,25 @@ app.post("/chat", chatRateLimit, validate("json", ChatRequestSchema), async (c) 
       toolsUsed: outcome.toolsUsed,
     });
   } catch (err: any) {
+    if (err instanceof QuotaExceededError) {
+      log("info", { requestId: c.get("requestId"), route: "POST /v1/ai/chat", stage: "quota", scope: err.scope });
+      // Nothing ran yet: simple commands still work without the model.
+      if (toolsSeen.length === 0) {
+        try {
+          const intent = await tryParseIntent(lastUserMsg, locale, jwt);
+          if (intent) {
+            return c.json({ reply: intent.reply, mood: "happy", fallback: false, toolsUsed: intent.toolsUsed, quotaExhausted: err.scope });
+          }
+        } catch {}
+      }
+      return c.json({
+        reply: quotaExhaustedReply(locale, err.scope, toolsSeen),
+        mood: "idle",
+        fallback: true,
+        toolsUsed: toolsSeen,
+        quotaExhausted: err.scope,
+      });
+    }
     log("warn", { requestId: c.get("requestId"), route: "POST /v1/ai/chat", stage: "llm", msg: err?.message ?? String(err) });
     return httpError(c, 502, "AI_UNAVAILABLE", "AI service unavailable. Please try again.");
   }

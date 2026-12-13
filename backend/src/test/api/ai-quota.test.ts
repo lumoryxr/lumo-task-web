@@ -1,0 +1,371 @@
+/**
+ * Lumo public AI quota (lib/aiQuota + the AI routes that use it).
+ *
+ * The quota is a HARD cap: a system-model call reserves its worst case first,
+ * in one write transaction that checks the account's monthly limit and the
+ * site-wide cap together, so parallel requests can never push past either.
+ * These tests pin that, how limits are chosen, how usage is settled, and what
+ * the routes answer when the quota is used up.
+ */
+import { test, describe, before, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { req, setupDb, newUserWithToken } from "../helpers/index.js";
+import { query, queryOne, execute } from "../../db/client.js";
+import {
+  __setModelCallerForTests,
+  callModel,
+  currentPeriod,
+  estimateReservation,
+  getQuotaStatus,
+  periodResetsAt,
+  QuotaExceededError,
+  reserveTokens,
+  resolveAiSession,
+  resolveUserLimit,
+  settleReservation,
+  systemAiConfig,
+} from "../../lib/aiQuota.js";
+import { LLMTimeoutError, type LLMResult } from "../../lib/ai-client.js";
+
+let calls = 0;
+let nextResult: () => Promise<LLMResult> = async () => ({ finish: "text", text: "ok", usage: { input: 100, output: 50 } });
+
+before(async () => {
+  await setupDb();
+  process.env.LUMO_AI_KEY = "sk-system-test";
+  process.env.LUMO_AI_BASE_URL = "https://llm.example.com/v1";
+  process.env.LUMO_AI_MODEL = "test-model";
+  __setModelCallerForTests(async () => { calls++; return nextResult(); });
+});
+
+after(() => {
+  __setModelCallerForTests(null);
+});
+
+beforeEach(() => {
+  calls = 0;
+  nextResult = async () => ({ finish: "text", text: "ok", usage: { input: 100, output: 50 } });
+  delete process.env.LUMO_AI_GLOBAL_MONTHLY_TOKENS;
+  delete process.env.LUMO_AI_FREE_MONTHLY_TOKENS;
+  delete process.env.LUMO_AI_UNVERIFIED_MONTHLY_TOKENS;
+});
+
+let periodSeq = 0;
+/** A month nobody else uses, so site-wide totals start at zero. */
+const freshPeriod = () => `2${String(100 + periodSeq++).padStart(3, "0")}-01`;
+
+async function systemUsed(userId: string, period = currentPeriod()): Promise<number> {
+  const r = await queryOne<{ system_tokens: number }>(
+    "SELECT system_tokens FROM ai_usage_monthly WHERE user_id = :uid AND period = :p",
+    { uid: userId, p: period },
+  );
+  return Number(r?.system_tokens ?? 0);
+}
+
+describe("system model config", () => {
+  test("built from env; never exposes the key elsewhere", () => {
+    const cfg = systemAiConfig();
+    assert.ok(cfg);
+    assert.equal(cfg!.provider, "custom");
+    assert.equal(cfg!.baseUrl, "https://llm.example.com/v1");
+    assert.equal(cfg!.model, "test-model");
+  });
+
+  test("periods reset on the 1st of the next UTC month", () => {
+    assert.equal(periodResetsAt("2026-12"), "2027-01-01T00:00:00.000Z");
+    assert.equal(periodResetsAt("2026-03"), "2026-04-01T00:00:00.000Z");
+  });
+});
+
+describe("resolveUserLimit", () => {
+  test("verified accounts get the free limit; unverified get the smaller one", async () => {
+    const { userId } = await newUserWithToken("qverified");
+    assert.deepEqual(await resolveUserLimit(userId), { limit: 500_000, verified: true });
+
+    await execute("DELETE FROM user_identities WHERE user_id = :uid", { uid: userId });
+    assert.deepEqual(await resolveUserLimit(userId), { limit: 50_000, verified: false });
+  });
+
+  test("limits follow the env vars", async () => {
+    const { userId } = await newUserWithToken("qenv");
+    process.env.LUMO_AI_FREE_MONTHLY_TOKENS = "1234";
+    assert.equal((await resolveUserLimit(userId)).limit, 1234);
+  });
+
+  test("an override replaces the base, grants add for one month, pro is unlimited", async () => {
+    const { userId } = await newUserWithToken("qoverride");
+    const p = currentPeriod();
+    await execute(
+      "INSERT INTO ai_quota_overrides (user_id, monthly_tokens, updated_at) VALUES (:uid, 2000, :now)",
+      { uid: userId, now: new Date().toISOString() },
+    );
+    assert.equal((await resolveUserLimit(userId)).limit, 2000);
+
+    await execute(
+      "INSERT INTO ai_quota_grants (id, user_id, period, tokens, created_at) VALUES ('g1_' || :uid, :uid, :p, 300, :now)",
+      { uid: userId, p, now: new Date().toISOString() },
+    );
+    assert.equal((await resolveUserLimit(userId)).limit, 2300);
+    assert.equal((await resolveUserLimit(userId, "1999-01")).limit, 2000, "a grant counts only in its month");
+
+    await execute("UPDATE ai_quota_overrides SET monthly_tokens = NULL WHERE user_id = :uid", { uid: userId });
+    assert.equal((await resolveUserLimit(userId)).limit, null);
+
+    await execute("DELETE FROM ai_quota_overrides WHERE user_id = :uid", { uid: userId });
+    await execute("UPDATE users SET plan = 'pro' WHERE id = :uid", { uid: userId });
+    assert.equal((await resolveUserLimit(userId)).limit, null);
+  });
+});
+
+describe("reserve / settle — hard caps", () => {
+  test("settling records what the call used, never more than was reserved", async () => {
+    const { userId } = await newUserWithToken("qsettle");
+    const p = freshPeriod();
+    const a = await reserveTokens(userId, 1000, 10_000, p);
+    await settleReservation(a, 400);
+    assert.equal(await systemUsed(userId, p), 400);
+    const b = await reserveTokens(userId, 1000, 10_000, p);
+    await settleReservation(b, 5000);
+    assert.equal(await systemUsed(userId, p), 1400, "capped at the reservation");
+    const held = await query("SELECT id FROM ai_reservations WHERE user_id = :uid", { uid: userId });
+    assert.equal(held.length, 0, "reservations are released");
+  });
+
+  test("parallel requests cannot push an account past its limit", async () => {
+    const { userId } = await newUserWithToken("qparallel");
+    const p = freshPeriod();
+    const results = await Promise.allSettled(
+      Array.from({ length: 12 }, () => reserveTokens(userId, 4000, 10_000, p)),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled");
+    const refused = results.filter((r) => r.status === "rejected");
+    assert.equal(ok.length, 2, "only two 4000-token holds fit in 10000");
+    for (const r of refused) {
+      assert.ok((r as PromiseRejectedResult).reason instanceof QuotaExceededError);
+      assert.equal(((r as PromiseRejectedResult).reason as QuotaExceededError).scope, "user");
+    }
+    // Even if both calls use their whole reservation, the account stays within its limit.
+    for (const r of ok) await settleReservation((r as PromiseFulfilledResult<any>).value, 4000);
+    assert.equal(await systemUsed(userId, p), 8000);
+    await assert.rejects(reserveTokens(userId, 4000, 10_000, p), QuotaExceededError);
+  });
+
+  test("the site-wide cap holds across accounts", async () => {
+    process.env.LUMO_AI_GLOBAL_MONTHLY_TOKENS = "9000";
+    const p = freshPeriod();
+    const users = await Promise.all([1, 2, 3, 4].map((i) => newUserWithToken(`qglobal${i}`)));
+    const results = await Promise.allSettled(
+      users.map((u) => reserveTokens(u.userId, 4000, 1_000_000, p)),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled");
+    assert.equal(ok.length, 2);
+    const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    assert.equal((refused.reason as QuotaExceededError).scope, "global");
+  });
+
+  test("abandoned reservations stop counting after 10 minutes", async () => {
+    const { userId } = await newUserWithToken("qexpire");
+    const p = freshPeriod();
+    await execute(
+      "INSERT INTO ai_reservations (id, user_id, period, tokens, created_ms) VALUES (:id, :uid, :p, 9000, :ms)",
+      { id: `stale_${userId}`, uid: userId, p, ms: Date.now() - 11 * 60_000 },
+    );
+    const r = await reserveTokens(userId, 9000, 10_000, p);
+    assert.equal(r.tokens, 9000);
+  });
+
+  test("the estimate covers the input plus the maximum output", () => {
+    const est = estimateReservation([{ role: "user", content: "x".repeat(3000) }]);
+    assert.ok(est >= 1000 + 1024, `estimate ${est} too small`);
+  });
+});
+
+describe("callModel", () => {
+  test("system model: usage is charged from the provider's report", async () => {
+    const { userId } = await newUserWithToken("qcall");
+    const session = await resolveAiSession(userId);
+    assert.equal(session?.source, "system");
+    await callModel(session!, [{ role: "user", content: "hi" }]);
+    assert.equal(calls, 1);
+    assert.equal(await systemUsed(userId), 150);
+  });
+
+  test("a used-up quota never reaches the model", async () => {
+    const { userId } = await newUserWithToken("qnocall");
+    await execute(
+      "INSERT INTO ai_quota_overrides (user_id, monthly_tokens, updated_at) VALUES (:uid, 100, :now)",
+      { uid: userId, now: new Date().toISOString() },
+    );
+    const session = await resolveAiSession(userId);
+    await assert.rejects(callModel(session!, [{ role: "user", content: "hi" }]), QuotaExceededError);
+    assert.equal(calls, 0);
+  });
+
+  test("a timeout keeps the whole reservation; other failures release it", async () => {
+    const { userId } = await newUserWithToken("qfail");
+    const session = await resolveAiSession(userId);
+    const msgs = [{ role: "user", content: "hi" }];
+    nextResult = async () => { throw new Error("LLM API error 500"); };
+    await assert.rejects(callModel(session!, msgs));
+    assert.equal(await systemUsed(userId), 0);
+
+    nextResult = async () => { throw new LLMTimeoutError(1000); };
+    await assert.rejects(callModel(session!, msgs), LLMTimeoutError);
+    assert.equal(await systemUsed(userId), estimateReservation(msgs));
+  });
+
+  test("own key: used without touching the public quota", async () => {
+    const { token, userId } = await newUserWithToken("qown");
+    const s = await req("PATCH", "/v1/settings", {
+      token,
+      body: { ai_provider: "openai", ai_configs_update: { provider: "openai", key: "sk-own" } },
+    });
+    assert.equal(s.status, 200);
+    const session = await resolveAiSession(userId);
+    assert.equal(session?.source, "own");
+    await callModel(session!, [{ role: "user", content: "hi" }]);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(await systemUsed(userId), 0);
+    const q = await getQuotaStatus(userId);
+    assert.equal(q.source, "own");
+    assert.equal(q.own_used, 150);
+  });
+
+  test("choosing Lumo uses the system model even with a key saved", async () => {
+    const { token, userId } = await newUserWithToken("qlumo");
+    await req("PATCH", "/v1/settings", {
+      token,
+      body: { ai_configs_update: { provider: "openai", key: "sk-own" } },
+    });
+    const s = await req("PATCH", "/v1/settings", { token, body: { ai_provider: "lumo" } });
+    assert.equal(s.status, 200);
+    assert.equal((await resolveAiSession(userId))?.source, "system");
+  });
+});
+
+describe("routes", () => {
+  test("GET /v1/ai/quota reports source, limit and usage", async () => {
+    const { token, userId } = await newUserWithToken("qroute");
+    await callModel((await resolveAiSession(userId))!, [{ role: "user", content: "hi" }]);
+    const { status, body } = await req("GET", "/v1/ai/quota", { token });
+    assert.equal(status, 200);
+    assert.equal(body.source, "system");
+    assert.equal(body.system_available, true);
+    assert.equal(body.used, 150);
+    assert.equal(body.limit, 500_000);
+    assert.equal(body.remaining, 500_000 - 150);
+    assert.equal(body.verified, true);
+    assert.equal(body.exhausted, null);
+    assert.equal(JSON.stringify(body).includes("sk-system-test"), false);
+  });
+
+  test("GET /v1/settings carries ai_quota and never the system key", async () => {
+    const { token } = await newUserWithToken("qsettings");
+    const { status, body } = await req("GET", "/v1/settings", { token });
+    assert.equal(status, 200);
+    assert.equal(body.ai_cloud_enabled, true);
+    assert.equal(body.ai_quota.limit, 500_000);
+    assert.equal(JSON.stringify(body).includes("sk-system-test"), false);
+  });
+
+  async function exhaustedUser(prefix: string) {
+    const u = await newUserWithToken(prefix);
+    await execute(
+      "INSERT INTO ai_quota_overrides (user_id, monthly_tokens, updated_at) VALUES (:uid, 0, :now)",
+      { uid: u.userId, now: new Date().toISOString() },
+    );
+    return u;
+  }
+
+  test("used up: parse answers without the model and says why", async () => {
+    const { token } = await exhaustedUser("qparse");
+    const { status, body } = await req("POST", "/v1/ai/parse", { token, body: { text: "write report" } });
+    assert.equal(status, 200);
+    assert.equal(body.quotaExhausted, "user");
+    assert.equal(body.title, "write report");
+    assert.equal(calls, 0);
+  });
+
+  test("used up: breakdown and classify flag it", async () => {
+    const { token } = await exhaustedUser("qbreak");
+    const { body: task } = await req("POST", "/v1/tasks", { token, body: { title: { en: "Big job" }, quadrant: "unclassified" } });
+    const b = await req("POST", "/v1/ai/breakdown", { token, body: { taskId: task.id } });
+    assert.equal(b.status, 200);
+    assert.deepEqual(b.body.subtasks, []);
+    assert.equal(b.body.cloudLimitReached, true);
+    assert.equal(b.body.quotaExhausted, "user");
+
+    const cl = await req("POST", "/v1/ai/classify", { token, body: {} });
+    assert.equal(cl.status, 200);
+    assert.equal(cl.body.quotaExhausted, "user");
+    assert.equal(cl.body.suggestions.length, 1, "the heuristic still classifies");
+    assert.equal(calls, 0);
+  });
+
+  test("used up: chat replies with a clear message instead of an error", async () => {
+    const { token } = await exhaustedUser("qchat");
+    const { status, body } = await req("POST", "/v1/ai/chat", {
+      token,
+      body: { messages: [{ role: "user", content: "tell me a joke" }], context: { locale: "zh" } },
+    });
+    assert.equal(status, 200);
+    assert.equal(body.quotaExhausted, "user");
+    assert.equal(body.fallback, true);
+    assert.match(body.reply, /额度/);
+    assert.equal(calls, 0);
+  });
+
+  test("site-wide cap used up: chat says so", async () => {
+    process.env.LUMO_AI_GLOBAL_MONTHLY_TOKENS = "1";
+    const { token } = await newUserWithToken("qchatglobal");
+    const { status, body } = await req("POST", "/v1/ai/chat", {
+      token,
+      body: { messages: [{ role: "user", content: "tell me a joke" }], context: { locale: "en" } },
+    });
+    assert.equal(status, 200);
+    assert.equal(body.quotaExhausted, "global");
+    assert.match(body.reply, /shared AI quota/);
+  });
+
+  test("chat on the system model is metered", async () => {
+    const { token, userId } = await newUserWithToken("qchatok");
+    nextResult = async () => ({ finish: "text", text: "Here's one.", usage: { input: 900, output: 30 } });
+    const { status, body } = await req("POST", "/v1/ai/chat", {
+      token,
+      body: { messages: [{ role: "user", content: "tell me a joke" }], context: { locale: "en" } },
+    });
+    assert.equal(status, 200);
+    assert.equal(body.reply, "Here's one.");
+    assert.equal(body.quotaExhausted, undefined);
+    assert.equal(await systemUsed(userId), 930);
+  });
+});
+
+describe("settings key handling", () => {
+  test("an empty key deletes the stored key", async () => {
+    const { token } = await newUserWithToken("qclear");
+    await req("PATCH", "/v1/settings", { token, body: { ai_configs_update: { provider: "deepseek", key: "sk-1" } } });
+    let s = await req("GET", "/v1/settings", { token });
+    assert.equal(s.body.ai_provider_configs.deepseek.hasKey, true);
+    s = await req("PATCH", "/v1/settings", { token, body: { ai_configs_update: { provider: "deepseek", key: "" } } });
+    assert.equal(s.body.ai_provider_configs.deepseek.hasKey, false);
+  });
+
+  test("moving the base URL without a new key removes the key", async () => {
+    const { token } = await newUserWithToken("qmove");
+    await req("PATCH", "/v1/settings", {
+      token,
+      body: { ai_configs_update: { provider: "custom", key: "sk-1", baseUrl: "https://1.1.1.1/v1" } },
+    });
+    let s = await req("PATCH", "/v1/settings", {
+      token,
+      body: { ai_configs_update: { provider: "custom", baseUrl: "https://1.1.1.1/v1/", model: "m2" } },
+    });
+    assert.equal(s.body.ai_provider_configs.custom.hasKey, true, "same address keeps the key");
+    s = await req("PATCH", "/v1/settings", {
+      token,
+      body: { ai_configs_update: { provider: "custom", baseUrl: "https://8.8.8.8/v1" } },
+    });
+    assert.equal(s.body.ai_provider_configs.custom.hasKey, false);
+  });
+});

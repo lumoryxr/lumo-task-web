@@ -85,13 +85,25 @@ services:
         sync: false            # verified sender, e.g. "Lumo <no-reply@yourdomain.com>"
       - key: LUMO_RESEND_API_KEY
         sync: false            # https://resend.com API key (when provider=resend)
-      # ── Lumo Cloud AI (optional — the shared "100 free calls/mo" key). ──────
-      # Unset → cloud AI is off (users bring their own key). When set, ALSO set a
-      # global monthly cap so a burst of signups can't run your provider bill up.
+      # ── Lumo public AI (optional — the model every account may use for free). ─
+      # Unset LUMO_AI_KEY → off (users bring their own key). Each account gets a
+      # monthly token quota on this model, and the whole site a monthly cap; both
+      # are hard limits checked before every model call. The key never reaches
+      # the browser, the desktop app, the database or the logs.
       - key: LUMO_AI_KEY
-        sync: false            # shared server-side AI key (Anthropic)
-      - key: LUMO_AI_CLOUD_GLOBAL_CAP
-        value: "500"           # aggregate calls/month across all users; only applies once LUMO_AI_KEY is set
+        sync: false            # the system model's API key
+      - key: LUMO_AI_BASE_URL
+        sync: false            # OpenAI-compatible base URL, e.g. https://your-relay/v1 (unset → Anthropic)
+      - key: LUMO_AI_MODEL
+        sync: false            # model name on that endpoint, e.g. qwen3-vl-8b
+      - key: LUMO_AI_PROVIDER
+        sync: false            # optional: openai | claude (default: openai when LUMO_AI_BASE_URL is set)
+      - key: LUMO_AI_FREE_MONTHLY_TOKENS
+        sync: false            # per account with a bound email or GitHub, tokens/month (default 500000)
+      - key: LUMO_AI_UNVERIFIED_MONTHLY_TOKENS
+        sync: false            # per account with nothing bound, tokens/month (default 50000)
+      - key: LUMO_AI_GLOBAL_MONTHLY_TOKENS
+        sync: false            # whole site, tokens/month (default 20000000)
       # ── GitHub OAuth (optional — the "Sign in with GitHub" button). ─────────
       # All three unset → the button is hidden (getGithubConfig reports disabled);
       # the app stays fully usable via username/password. Set all three to enable.

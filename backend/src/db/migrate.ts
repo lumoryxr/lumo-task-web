@@ -935,6 +935,82 @@ export async function runMigrations() {
   `);
 
   await migrateAccountIdentities();
+  await migrateAiQuota();
+}
+
+/**
+ * Lumo public AI quota (公共 AI 额度). Idempotent.
+ *
+ *   • `ai_usage_monthly` — tokens one account used this UTC month: on the
+ *     shared system model (counts against its quota) and on its own key
+ *     (shown, never limited).
+ *   • `ai_usage_global` — tokens the whole site used on the system model this
+ *     month; capped by LUMO_AI_GLOBAL_MONTHLY_TOKENS.
+ *   • `ai_reservations` — tokens held for model calls in flight. A call reserves
+ *     its worst case before it runs, in one statement that also checks both
+ *     caps, so parallel requests can never push past a limit. Settling turns
+ *     the hold into real usage; holds older than 10 minutes are ignored.
+ *   • `ai_quota_overrides` / `ai_quota_grants` — what an admin changed for one
+ *     account: a replacement monthly limit (NULL = unlimited) or extra tokens
+ *     for one month.
+ *
+ * Replaces the per-call counters `settings.ai_cloud_used` / `ai_cloud_global`,
+ * which stay in place (unread) for older readers.
+ */
+async function migrateAiQuota(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_usage_monthly (
+      user_id       TEXT NOT NULL,
+      period        TEXT NOT NULL,
+      system_tokens INTEGER NOT NULL DEFAULT 0,
+      own_tokens    INTEGER NOT NULL DEFAULT 0,
+      requests      INTEGER NOT NULL DEFAULT 0,
+      updated_at    TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, period)
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_ai_usage_period ON ai_usage_monthly(period, system_tokens)");
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_usage_global (
+      period   TEXT PRIMARY KEY,
+      tokens   INTEGER NOT NULL DEFAULT 0,
+      requests INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_reservations (
+      id         TEXT PRIMARY KEY,
+      user_id    TEXT NOT NULL,
+      period     TEXT NOT NULL,
+      tokens     INTEGER NOT NULL,
+      created_ms INTEGER NOT NULL
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_ai_res_user ON ai_reservations(user_id, period, created_ms)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_ai_res_period ON ai_reservations(period, created_ms)");
+  // Holds are minutes long at most; anything this old was abandoned by a crash.
+  await execRaw("DELETE FROM ai_reservations WHERE created_ms < CAST(strftime('%s','now') AS INTEGER) * 1000 - 86400000");
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_quota_overrides (
+      user_id        TEXT PRIMARY KEY,
+      monthly_tokens INTEGER,
+      note           TEXT,
+      updated_by     TEXT,
+      updated_at     TEXT NOT NULL
+    )
+  `);
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_quota_grants (
+      id         TEXT PRIMARY KEY,
+      user_id    TEXT NOT NULL,
+      period     TEXT NOT NULL,
+      tokens     INTEGER NOT NULL,
+      note       TEXT,
+      created_by TEXT,
+      created_at TEXT NOT NULL
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_ai_grants_user_period ON ai_quota_grants(user_id, period)");
 }
 
 /**
