@@ -100,3 +100,19 @@ describe("AI settings — own key", () => {
     expect(useAIStore.getState().providerConfigs.deepseek.hasKey).toBe(false);
   });
 });
+
+describe("AI settings — admin", () => {
+  it("shows everyone's usage only to an admin", async () => {
+    vi.spyOn(api, "adminAiUsage").mockResolvedValue({
+      period: "2026-12", resets_at: "2027-01-01T00:00:00.000Z", system_available: true,
+      defaults: { verified: 500_000, unverified: 50_000, global: 20_000_000 },
+      global: { used: 0, requests: 0, limit: 20_000_000 }, users: [],
+    });
+    setup({});
+    expect(screen.queryByText("Everyone's Lumo AI usage (admin)")).toBeNull();
+    expect(api.adminAiUsage).not.toHaveBeenCalled();
+    cleanup();
+    setup({ quota: { ...baseQuota, is_admin: true } });
+    expect(await screen.findByText("Everyone's Lumo AI usage (admin)")).toBeTruthy();
+  });
+});

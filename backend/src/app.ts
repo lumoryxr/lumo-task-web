@@ -11,6 +11,7 @@ import completedRoutes from "./routes/completed.js";
 import focusRoutes from "./routes/focus.js";
 import settingsRoutes from "./routes/settings.js";
 import aiRoutes from "./routes/ai.js";
+import adminAiRoutes from "./routes/adminAi.js";
 import storageRoutes from "./routes/storage.js";
 import syncRoutes from "./routes/sync.js";
 import docsRoutes from "./routes/docs.js";
@@ -123,6 +124,7 @@ v1.route("/countdowns", countdownsRoutes);
 v1.route("/projects", projectsRoutes);
 v1.route("/feedback", feedbackRoutes);
 v1.route("/admin/feedback", adminFeedbackRoutes);
+v1.route("/admin", adminAiRoutes);
 
 app.route("/v1", v1);
 app.route("/docs", docsRoutes);

@@ -18,6 +18,7 @@ import { FeedbackPanel } from "@/components/FeedbackPanel";
 import { VersionInfo } from "@/components/settings/VersionInfo";
 import { getBuildInfo } from "@/lib/buildInfo";
 import { DONATE_URL } from "@/config/app";
+import { AdminAiUsageSection } from "@/components/AdminAiUsageSection";
 import { formatNumber } from "@/lib/numberFormat";
 import { IconArrowRight } from "@/components/icons";
 import type { SyncStatusResponse } from "@lumo/contracts";
@@ -669,6 +670,8 @@ export function AIConfigPanel({ t, locale }: { t: (k: string) => string; locale:
         onConfirm={handleDeleteKey}
         onCancel={() => setConfirmDelete(false)}
       />
+
+      {quota?.is_admin && <AdminAiUsageSection t={t} locale={locale} />}
     </div>
   );
 }

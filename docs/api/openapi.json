@@ -2595,6 +2595,9 @@
                   "global"
                 ],
                 "nullable": true
+              },
+              "is_admin": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -8320,6 +8323,9 @@
                         "global"
                       ],
                       "nullable": true
+                    },
+                    "is_admin": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -8340,6 +8346,752 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/ai-usage": {
+      "get": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Everyone's shared AI usage this month (admin)",
+        "operationId": "getV1AdminAiUsage",
+        "description": "Site-wide shared-model usage against the monthly cap, the default limits, and the accounts that used the shared model, have their own limit, or got extra tokens in the period.",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "period": {
+                      "type": "string"
+                    },
+                    "resets_at": {
+                      "type": "string"
+                    },
+                    "system_available": {
+                      "type": "boolean"
+                    },
+                    "defaults": {
+                      "type": "object",
+                      "properties": {
+                        "verified": {
+                          "type": "integer"
+                        },
+                        "unverified": {
+                          "type": "integer"
+                        },
+                        "global": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "verified",
+                        "unverified",
+                        "global"
+                      ]
+                    },
+                    "global": {
+                      "type": "object",
+                      "properties": {
+                        "used": {
+                          "type": "integer"
+                        },
+                        "requests": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "used",
+                        "requests",
+                        "limit"
+                      ]
+                    },
+                    "users": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "user_id": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "email": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "plan": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "verified": {
+                            "type": "boolean"
+                          },
+                          "used": {
+                            "type": "integer"
+                          },
+                          "own_used": {
+                            "type": "integer"
+                          },
+                          "requests": {
+                            "type": "integer"
+                          },
+                          "limit": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "override": {
+                            "type": "object",
+                            "properties": {
+                              "monthly_tokens": {
+                                "type": "integer",
+                                "nullable": true
+                              },
+                              "note": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "updated_at": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "monthly_tokens",
+                              "note",
+                              "updated_at"
+                            ],
+                            "nullable": true
+                          },
+                          "granted": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "user_id",
+                          "username",
+                          "email",
+                          "plan",
+                          "verified",
+                          "used",
+                          "own_used",
+                          "requests",
+                          "limit",
+                          "override",
+                          "granted"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "period",
+                    "resets_at",
+                    "system_available",
+                    "defaults",
+                    "global",
+                    "users"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — see `error.fields` for the offending inputs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not on the admin allow-list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/ai-quota/{userId}": {
+      "put": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Set an account's monthly AI limit (admin)",
+        "operationId": "putV1AdminAiQuotaUserId",
+        "description": "Replaces the account's default monthly limit; `monthly_tokens: null` makes it unlimited.",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "monthly_tokens": {
+                    "type": "integer",
+                    "nullable": true
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "monthly_tokens"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account's usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "user_id": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "email": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "plan": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "verified": {
+                          "type": "boolean"
+                        },
+                        "used": {
+                          "type": "integer"
+                        },
+                        "own_used": {
+                          "type": "integer"
+                        },
+                        "requests": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "override": {
+                          "type": "object",
+                          "properties": {
+                            "monthly_tokens": {
+                              "type": "integer",
+                              "nullable": true
+                            },
+                            "note": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "updated_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "monthly_tokens",
+                            "note",
+                            "updated_at"
+                          ],
+                          "nullable": true
+                        },
+                        "granted": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "user_id",
+                        "username",
+                        "email",
+                        "plan",
+                        "verified",
+                        "used",
+                        "own_used",
+                        "requests",
+                        "limit",
+                        "override",
+                        "granted"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "user"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — see `error.fields` for the offending inputs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not on the admin allow-list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Put an account back on the default AI limit (admin)",
+        "operationId": "deleteV1AdminAiQuotaUserId",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account's usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "user_id": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "email": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "plan": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "verified": {
+                          "type": "boolean"
+                        },
+                        "used": {
+                          "type": "integer"
+                        },
+                        "own_used": {
+                          "type": "integer"
+                        },
+                        "requests": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "override": {
+                          "type": "object",
+                          "properties": {
+                            "monthly_tokens": {
+                              "type": "integer",
+                              "nullable": true
+                            },
+                            "note": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "updated_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "monthly_tokens",
+                            "note",
+                            "updated_at"
+                          ],
+                          "nullable": true
+                        },
+                        "granted": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "user_id",
+                        "username",
+                        "email",
+                        "plan",
+                        "verified",
+                        "used",
+                        "own_used",
+                        "requests",
+                        "limit",
+                        "override",
+                        "granted"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "user"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not on the admin allow-list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/ai-quota/{userId}/grants": {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Give an account extra AI tokens this month (admin)",
+        "operationId": "postV1AdminAiQuotaUserIdGrants",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "type": "integer"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tokens"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The account's usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "user_id": {
+                          "type": "string"
+                        },
+                        "username": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "email": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "plan": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "verified": {
+                          "type": "boolean"
+                        },
+                        "used": {
+                          "type": "integer"
+                        },
+                        "own_used": {
+                          "type": "integer"
+                        },
+                        "requests": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "override": {
+                          "type": "object",
+                          "properties": {
+                            "monthly_tokens": {
+                              "type": "integer",
+                              "nullable": true
+                            },
+                            "note": {
+                              "type": "string",
+                              "nullable": true
+                            },
+                            "updated_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "monthly_tokens",
+                            "note",
+                            "updated_at"
+                          ],
+                          "nullable": true
+                        },
+                        "granted": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "user_id",
+                        "username",
+                        "email",
+                        "plan",
+                        "verified",
+                        "used",
+                        "own_used",
+                        "requests",
+                        "limit",
+                        "override",
+                        "granted"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "user"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed — see `error.fields` for the offending inputs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not on the admin allow-list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
             "content": {
               "application/json": {
                 "schema": {

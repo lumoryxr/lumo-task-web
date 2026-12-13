@@ -91,6 +91,11 @@ import {
   ChatRequestSchema,
   ChatResponseSchema,
   AiQuotaSchema,
+  AdminAiUsageQuerySchema,
+  AdminAiUsageResponseSchema,
+  AdminAiQuotaPutBodySchema,
+  AdminAiQuotaGrantBodySchema,
+  AdminAiUserUsageResponseSchema,
 } from "./ai.js";
 import {
   SyncPullRequestSchema,
@@ -972,6 +977,60 @@ const aiRoutes: RouteDef[] = [
       "the model is called.",
     auth: "bearer",
     responses: [ok("Quota", AiQuotaSchema)],
+  },
+  {
+    method: "get",
+    path: "/v1/admin/ai-usage",
+    tag: "AI",
+    summary: "Everyone's shared AI usage this month (admin)",
+    description:
+      "Site-wide shared-model usage against the monthly cap, the default limits, and the accounts " +
+      "that used the shared model, have their own limit, or got extra tokens in the period.",
+    auth: "admin",
+    query: AdminAiUsageQuerySchema,
+    responses: [
+      ok("Usage", AdminAiUsageResponseSchema),
+      { status: 403, description: "Caller is not on the admin allow-list" },
+    ],
+  },
+  {
+    method: "put",
+    path: "/v1/admin/ai-quota/:userId",
+    tag: "AI",
+    summary: "Set an account's monthly AI limit (admin)",
+    description: "Replaces the account's default monthly limit; `monthly_tokens: null` makes it unlimited.",
+    auth: "admin",
+    request: AdminAiQuotaPutBodySchema,
+    responses: [
+      ok("The account's usage", AdminAiUserUsageResponseSchema),
+      { status: 403, description: "Caller is not on the admin allow-list" },
+      notFound("No such account"),
+    ],
+  },
+  {
+    method: "delete",
+    path: "/v1/admin/ai-quota/:userId",
+    tag: "AI",
+    summary: "Put an account back on the default AI limit (admin)",
+    auth: "admin",
+    responses: [
+      ok("The account's usage", AdminAiUserUsageResponseSchema),
+      { status: 403, description: "Caller is not on the admin allow-list" },
+      notFound("No such account"),
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/admin/ai-quota/:userId/grants",
+    tag: "AI",
+    summary: "Give an account extra AI tokens this month (admin)",
+    auth: "admin",
+    request: AdminAiQuotaGrantBodySchema,
+    responses: [
+      created("The account's usage", AdminAiUserUsageResponseSchema),
+      { status: 403, description: "Caller is not on the admin allow-list" },
+      notFound("No such account"),
+    ],
   },
   {
     method: "post",

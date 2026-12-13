@@ -11,7 +11,14 @@
  */
 
 import type { AppSettings, BreakdownResponse, CompletedEntry, CountdownEvent, Habit, HabitLog, Person, PetChatMessage, Project, Task, TaskCreateInput, TaskUpdateInput, TaskCompleteResponse, User } from "@/types/task";
-import type { SyncStatusResponse, SyncCycleResponse, DataExportWire, AiQuota } from "@lumo/contracts";
+import type {
+  SyncStatusResponse,
+  SyncCycleResponse,
+  DataExportWire,
+  AiQuota,
+  AdminAiUsageResponse,
+  AdminAiUserUsage,
+} from "@lumo/contracts";
 import type {
   FeedbackListResponse,
   FeedbackWire,
@@ -914,6 +921,38 @@ export const api = {
   /** GET /ai/quota → which AI source this account uses and its public-AI quota this month. */
   async aiQuota(): Promise<AiQuota> {
     return req<AiQuota>("GET", "/ai/quota");
+  },
+
+  /** Admin: everyone's shared-AI usage this month (or `q` to find an account). */
+  async adminAiUsage(q?: string): Promise<AdminAiUsageResponse> {
+    const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+    return req<AdminAiUsageResponse>("GET", `/admin/ai-usage${qs}`);
+  },
+
+  /** Admin: set an account's monthly limit (`null` = unlimited). */
+  async adminSetAiLimit(userId: string, monthlyTokens: number | null): Promise<AdminAiUserUsage> {
+    const r = await req<{ user: AdminAiUserUsage }>(
+      "PUT",
+      `/admin/ai-quota/${encodeURIComponent(userId)}`,
+      { monthly_tokens: monthlyTokens },
+    );
+    return r.user;
+  },
+
+  /** Admin: put an account back on the default limit. */
+  async adminResetAiLimit(userId: string): Promise<AdminAiUserUsage> {
+    const r = await req<{ user: AdminAiUserUsage }>("DELETE", `/admin/ai-quota/${encodeURIComponent(userId)}`);
+    return r.user;
+  },
+
+  /** Admin: extra tokens for this month only. */
+  async adminGrantAiTokens(userId: string, tokens: number): Promise<AdminAiUserUsage> {
+    const r = await req<{ user: AdminAiUserUsage }>(
+      "POST",
+      `/admin/ai-quota/${encodeURIComponent(userId)}/grants`,
+      { tokens },
+    );
+    return r.user;
   },
 
   async storageInfo(): Promise<{ dbPath: string; dbDir: string; dbSize: number; dbName: string }> {

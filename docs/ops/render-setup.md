@@ -152,10 +152,14 @@ AI 对话会直接告诉用户"本月额度已用完"，不会报错。
 改了数字保存后，Render 会重启服务，新额度立即生效。Pro 账号不限额。旧的
 `LUMO_AI_CLOUD_GLOBAL_CAP`（按次数）已不再使用，可以删掉。
 
-## 四、反馈管理员（可选）
+## 四、管理员（可选）
 
-`LUMO_ADMIN_EMAILS` 填你的邮箱（多个用逗号分隔）。该邮箱绑定到账号后，
-「设置 → 关于与支持」里会出现用户反馈的管理入口。
+`LUMO_ADMIN_EMAILS` 填你的邮箱（多个用逗号分隔）。该邮箱绑定到账号后：
+
+- 「设置 → 关于与支持」里会出现用户反馈的管理入口；
+- 「设置 → AI」底部会出现「所有人的 Lumo AI 用量」：全站本月用量、每个账号的用量，
+  可以给单个账号设每月额度（或不限）、恢复默认，或者只给本月追加 tokens。
+  每次改动都会记下是哪个管理员改的。
 
 ## 速查
 
@@ -164,4 +168,4 @@ AI 对话会直接告诉用户"本月额度已用完"，不会报错。
 | GitHub 登录 | `LUMO_GITHUB_CLIENT_ID` / `_SECRET` / `_CALLBACK_URL` | 一个 GitHub OAuth App |
 | 邮件 | `LUMO_EMAIL_PROVIDER` / `LUMO_EMAIL_FROM` / `LUMO_RESEND_API_KEY`（三项同时） | 一个自有域名 + Resend 账号 |
 | 公共 AI | `LUMO_AI_KEY` + `LUMO_AI_BASE_URL` + `LUMO_AI_MODEL`（额度三项可选） | 一个模型 API Key |
-| 反馈管理 | `LUMO_ADMIN_EMAILS` | 你的邮箱，并在账号里绑定它 |
+| 反馈和 AI 用量管理 | `LUMO_ADMIN_EMAILS` | 你的邮箱，并在账号里绑定它 |
