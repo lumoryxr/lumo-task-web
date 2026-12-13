@@ -29,7 +29,14 @@ import {
   type LLMResult,
   type ToolDefinition,
 } from "./ai-client.js";
-import type { AiQuota, AiQuotaScope, AiSource } from "@lumo/contracts";
+import type {
+  AdminAiUsageResponse,
+  AdminAiUserUsage,
+  AiQuota,
+  AiQuotaScope,
+  AiSource,
+} from "@lumo/contracts";
+import { isAdminUser } from "./admin.js";
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
@@ -135,16 +142,36 @@ export async function resolveUserLimit(
     ),
     isVerified(userId),
   ]);
-  if (user?.plan === "pro") return { limit: null, verified };
+  return {
+    limit: computeLimit({
+      plan: user?.plan ?? null,
+      override: override ? (override.monthly_tokens == null ? null : Number(override.monthly_tokens)) : undefined,
+      granted: Number(grants?.total ?? 0),
+      verified,
+    }),
+    verified,
+  };
+}
+
+/**
+ * The limit rule in one place: pro → unlimited; an override (undefined = none,
+ * null = unlimited) replaces the default; grants add on top of a finite base.
+ */
+function computeLimit(a: {
+  plan: string | null;
+  override: number | null | undefined;
+  granted: number;
+  verified: boolean;
+}): number | null {
+  if (a.plan === "pro") return null;
   let base: number | null;
-  if (override) {
-    base = override.monthly_tokens == null ? null : Number(override.monthly_tokens);
-  } else {
+  if (a.override !== undefined) base = a.override;
+  else {
     const s = quotaSettings();
-    base = verified ? s.verified : s.unverified;
+    base = a.verified ? s.verified : s.unverified;
   }
-  if (base == null) return { limit: null, verified };
-  return { limit: Math.max(0, base + Number(grants?.total ?? 0)), verified };
+  if (base == null) return null;
+  return Math.max(0, base + a.granted);
 }
 
 // ── Reservations ─────────────────────────────────────────────────────────────
@@ -400,6 +427,7 @@ export async function getQuotaStatus(userId: string): Promise<AiQuota> {
     ),
     usageSnapshot(userId, period, now - RESERVATION_TTL_MS),
   ]);
+  const isAdmin = await isAdminUser(userId);
 
   const systemAvailable = systemAiConfig() !== null;
   let source: AiSource = systemAvailable ? "system" : "none";
@@ -432,13 +460,162 @@ export async function getQuotaStatus(userId: string): Promise<AiQuota> {
     verified,
     own_used: Number(usage?.own_tokens ?? 0),
     exhausted,
+    ...(isAdmin ? { is_admin: true } : {}),
   };
 }
 
-/** For tests and the admin view: every account's usage in a period. */
-export async function listUsage(period: string = currentPeriod()) {
-  return query<{ user_id: string; system_tokens: number; own_tokens: number; requests: number }>(
-    "SELECT user_id, system_tokens, own_tokens, requests FROM ai_usage_monthly WHERE period = :p ORDER BY system_tokens DESC",
-    { p: period },
+// ── Admin view ───────────────────────────────────────────────────────────────
+
+interface AdminUsageRow {
+  user_id: string;
+  username: string | null;
+  email: string | null;
+  plan: string | null;
+  used: number;
+  own_used: number;
+  requests: number;
+  has_override: number;
+  override_tokens: number | null;
+  override_note: string | null;
+  override_updated_at: string | null;
+  granted: number;
+  verified: number;
+}
+
+const ADMIN_USAGE_SELECT = `
+  SELECT u.id AS user_id, u.username, u.email, u.plan,
+         COALESCE(m.system_tokens, 0) AS used,
+         COALESCE(m.own_tokens, 0)    AS own_used,
+         COALESCE(m.requests, 0)      AS requests,
+         CASE WHEN o.user_id IS NULL THEN 0 ELSE 1 END AS has_override,
+         o.monthly_tokens AS override_tokens,
+         o.note           AS override_note,
+         o.updated_at     AS override_updated_at,
+         (SELECT COALESCE(SUM(g.tokens), 0) FROM ai_quota_grants g
+           WHERE g.user_id = u.id AND g.period = :p) AS granted,
+         EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id) AS verified
+    FROM users u
+    LEFT JOIN ai_usage_monthly m ON m.user_id = u.id AND m.period = :p
+    LEFT JOIN ai_quota_overrides o ON o.user_id = u.id`;
+
+function toAdminUsage(r: AdminUsageRow): AdminAiUserUsage {
+  const hasOverride = Number(r.has_override) === 1;
+  const overrideTokens = r.override_tokens == null ? null : Number(r.override_tokens);
+  const verified = Number(r.verified) === 1;
+  const granted = Number(r.granted ?? 0);
+  return {
+    user_id: r.user_id,
+    username: r.username ?? null,
+    email: r.email ?? null,
+    plan: r.plan ?? null,
+    verified,
+    used: Number(r.used ?? 0),
+    own_used: Number(r.own_used ?? 0),
+    requests: Number(r.requests ?? 0),
+    limit: computeLimit({
+      plan: r.plan ?? null,
+      override: hasOverride ? overrideTokens : undefined,
+      granted,
+      verified,
+    }),
+    override: hasOverride
+      ? { monthly_tokens: overrideTokens, note: r.override_note ?? null, updated_at: r.override_updated_at ?? "" }
+      : null,
+    granted,
+  };
+}
+
+/** One account's usage and limit for a period, or null if there is no such account. */
+export async function adminUserUsage(
+  userId: string,
+  period: string = currentPeriod(),
+): Promise<AdminAiUserUsage | null> {
+  const row = await queryOne<AdminUsageRow>(`${ADMIN_USAGE_SELECT} WHERE u.id = :uid`, { p: period, uid: userId });
+  return row ? toAdminUsage(row) : null;
+}
+
+const ADMIN_LIST_LIMIT = 200;
+
+/**
+ * Site-wide usage for a period plus the accounts worth looking at: those that
+ * used the shared model, have their own limit or got a grant — or, with `q`,
+ * those whose username or email contains it.
+ */
+export async function adminUsageReport(
+  period: string = currentPeriod(),
+  q?: string,
+): Promise<AdminAiUsageResponse> {
+  let where: string;
+  const params: Record<string, string> = { p: period };
+  if (q) {
+    params.q = `%${q.toLowerCase().replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    where = `WHERE LOWER(COALESCE(u.username, '')) LIKE :q ESCAPE '\\'
+                OR LOWER(COALESCE(u.email, '')) LIKE :q ESCAPE '\\'`;
+  } else {
+    where = `WHERE m.user_id IS NOT NULL OR o.user_id IS NOT NULL
+                OR EXISTS (SELECT 1 FROM ai_quota_grants g2 WHERE g2.user_id = u.id AND g2.period = :p)`;
+  }
+  const [rows, global] = await Promise.all([
+    query<AdminUsageRow>(
+      `${ADMIN_USAGE_SELECT} ${where} ORDER BY used DESC, u.username LIMIT ${ADMIN_LIST_LIMIT}`,
+      params,
+    ),
+    queryOne<{ tokens: number; requests: number }>(
+      "SELECT tokens, requests FROM ai_usage_global WHERE period = :p",
+      { p: period },
+    ),
+  ]);
+  const s = quotaSettings();
+  return {
+    period,
+    resets_at: periodResetsAt(period),
+    system_available: systemAiConfig() !== null,
+    defaults: { verified: s.verified, unverified: s.unverified, global: s.global },
+    global: {
+      used: Number(global?.tokens ?? 0),
+      requests: Number(global?.requests ?? 0),
+      limit: s.global,
+    },
+    users: rows.map(toAdminUsage),
+  };
+}
+
+/** Replace an account's default monthly limit (`null` = unlimited). */
+export async function setQuotaOverride(
+  userId: string,
+  monthlyTokens: number | null,
+  note: string | null,
+  adminId: string,
+): Promise<void> {
+  await execute(
+    `INSERT INTO ai_quota_overrides (user_id, monthly_tokens, note, updated_by, updated_at)
+     VALUES (:uid, :tokens, :note, :admin, :now)
+     ON CONFLICT(user_id) DO UPDATE SET
+       monthly_tokens = excluded.monthly_tokens, note = excluded.note,
+       updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+    { uid: userId, tokens: monthlyTokens, note, admin: adminId, now: new Date().toISOString() },
   );
+  log("info", { route: "admin.ai-quota", msg: "override set", userId, monthlyTokens, adminId });
+}
+
+/** Put an account back on the default limit. */
+export async function clearQuotaOverride(userId: string, adminId: string): Promise<void> {
+  await execute("DELETE FROM ai_quota_overrides WHERE user_id = :uid", { uid: userId });
+  log("info", { route: "admin.ai-quota", msg: "override cleared", userId, adminId });
+}
+
+/** Extra tokens for one account for the current month only. */
+export async function addQuotaGrant(
+  userId: string,
+  tokens: number,
+  note: string | null,
+  adminId: string,
+  period: string = currentPeriod(),
+): Promise<void> {
+  await execute(
+    `INSERT INTO ai_quota_grants (id, user_id, period, tokens, note, created_by, created_at)
+     VALUES (:id, :uid, :p, :tokens, :note, :admin, :now)`,
+    { id: randomUUID(), uid: userId, p: period, tokens, note, admin: adminId, now: new Date().toISOString() },
+  );
+  log("info", { route: "admin.ai-quota", msg: "grant added", userId, tokens, period, adminId });
 }

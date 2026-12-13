@@ -49,6 +49,8 @@ export const AiQuotaSchema = z.object({
   own_used: z.number().int().nonnegative(),
   /** Set when shared-model requests are currently refused because a cap is used up. */
   exhausted: AiQuotaScopeSchema.nullable(),
+  /** True when the caller may see and change everyone's AI usage (`LUMO_ADMIN_EMAILS`). */
+  is_admin: z.boolean().optional(),
 });
 
 // ── POST /v1/ai/breakdown ─────────────────────────────────────────────────────
@@ -204,3 +206,84 @@ export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 export type ChatContext = z.infer<typeof ChatContextSchema>;
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 export type ChatResponse = z.infer<typeof ChatResponseSchema>;
+
+
+// ── Admin: AI usage and per-account quota (`/v1/admin/ai-usage`, `/v1/admin/ai-quota`) ──
+//
+// Only for accounts on the `LUMO_ADMIN_EMAILS` allow-list. An override replaces the
+// account's default monthly limit (null = unlimited); a grant adds tokens for the
+// current month only. Both record who made them.
+
+const PERIOD_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export const AdminAiUsageQuerySchema = z.object({
+  /** Month to report, `YYYY-MM` (UTC). Defaults to the current month. */
+  period: z.string().regex(PERIOD_RE).optional(),
+  /** Find accounts by username or email (substring, case-insensitive), with or without usage. */
+  q: z.string().trim().min(1).max(100).optional(),
+});
+
+export const AdminAiQuotaOverrideSchema = z.object({
+  /** Monthly limit that replaces the default; `null` = unlimited. */
+  monthly_tokens: z.number().int().nonnegative().nullable(),
+  note: z.string().nullable(),
+  updated_at: z.string(),
+});
+
+export const AdminAiUserUsageSchema = z.object({
+  user_id: z.string(),
+  username: z.string().nullable(),
+  email: z.string().nullable(),
+  plan: z.string().nullable(),
+  verified: z.boolean(),
+  /** Shared-model tokens used in the period. */
+  used: z.number().int().nonnegative(),
+  /** Tokens through the account's own key in the period. */
+  own_used: z.number().int().nonnegative(),
+  requests: z.number().int().nonnegative(),
+  /** The account's limit for the period, grants included; `null` = unlimited. */
+  limit: z.number().int().nonnegative().nullable(),
+  override: AdminAiQuotaOverrideSchema.nullable(),
+  /** Extra tokens granted for the period. */
+  granted: z.number().int().nonnegative(),
+});
+
+export const AdminAiUsageResponseSchema = z.object({
+  period: z.string(),
+  resets_at: z.string(),
+  /** Whether the deployment has a shared model configured. */
+  system_available: z.boolean(),
+  defaults: z.object({
+    verified: z.number().int().nonnegative(),
+    unverified: z.number().int().nonnegative(),
+    global: z.number().int().nonnegative(),
+  }),
+  global: z.object({
+    used: z.number().int().nonnegative(),
+    requests: z.number().int().nonnegative(),
+    limit: z.number().int().nonnegative(),
+  }),
+  /** Accounts with usage, an override or a grant in the period (or matching `q`), most used first. At most 200. */
+  users: z.array(AdminAiUserUsageSchema),
+});
+
+/** PUT /v1/admin/ai-quota/:userId — set the account's own monthly limit. */
+export const AdminAiQuotaPutBodySchema = z.object({
+  /** Tokens per month; `null` = unlimited. */
+  monthly_tokens: z.number().int().nonnegative().max(1_000_000_000_000).nullable(),
+  note: z.string().trim().max(200).optional(),
+});
+
+/** POST /v1/admin/ai-quota/:userId/grants — add tokens for the current month only. */
+export const AdminAiQuotaGrantBodySchema = z.object({
+  tokens: z.number().int().positive().max(1_000_000_000_000),
+  note: z.string().trim().max(200).optional(),
+});
+
+export const AdminAiUserUsageResponseSchema = z.object({ user: AdminAiUserUsageSchema });
+
+export type AdminAiUsageQuery = z.infer<typeof AdminAiUsageQuerySchema>;
+export type AdminAiUserUsage = z.infer<typeof AdminAiUserUsageSchema>;
+export type AdminAiUsageResponse = z.infer<typeof AdminAiUsageResponseSchema>;
+export type AdminAiQuotaPutBody = z.infer<typeof AdminAiQuotaPutBodySchema>;
+export type AdminAiQuotaGrantBody = z.infer<typeof AdminAiQuotaGrantBodySchema>;
