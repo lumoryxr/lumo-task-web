@@ -9,6 +9,7 @@ import type { Variables } from "../env.js";
 import type { SettingsRow } from "../db/rows.js";
 import { encryptSecret } from "../lib/crypto.js";
 import { assertSafeOutboundUrl, SsrfError } from "../lib/ssrf.js";
+import { getQuotaStatus, systemAiConfig } from "../lib/aiQuota.js";
 
 const app = new Hono<{ Variables: Variables }>();
 app.use("/*", authMiddleware);
@@ -31,9 +32,19 @@ function parseAiConfigs(raw: string | null): Record<Provider, { key: string; mod
   return defaults;
 }
 
-const CLOUD_FREE_LIMIT = 100;
+const DEFAULT_BASE_URLS: Record<Provider, string> = {
+  openai: "https://api.openai.com/v1",
+  deepseek: "https://api.deepseek.com",
+  claude: "",
+  custom: "",
+};
 
-function rowToSettings(row: SettingsRow) {
+/** The address a key would actually be sent to: an empty base URL means the provider's default. */
+function effectiveBaseUrl(provider: Provider, baseUrl: string | null | undefined): string {
+  return ((baseUrl ?? "").trim() || DEFAULT_BASE_URLS[provider]).replace(/\/+$/, "").toLowerCase();
+}
+
+async function rowToSettings(row: SettingsRow, userId: string) {
   const configs = parseAiConfigs(row.ai_configs);
   const providerConfigs: Record<string, { hasKey: boolean; model: string; baseUrl: string }> = {};
   for (const p of PROVIDERS) {
@@ -44,9 +55,7 @@ function rowToSettings(row: SettingsRow) {
     };
   }
 
-  const cloudEnabled = Boolean((process.env.LUMO_AI_KEY ?? "").trim());
-  const currentMonth = new Date().toISOString().slice(0, 7);
-  const cloudUsed = (row.ai_cloud_month ?? "") === currentMonth ? (row.ai_cloud_used ?? 0) : 0;
+  const quota = await getQuotaStatus(userId);
 
   return {
     locale: row.locale,
@@ -60,9 +69,11 @@ function rowToSettings(row: SettingsRow) {
     onboarding_complete: Boolean(row.onboarding_complete),
     ai_provider: (row.ai_provider ?? "openai") as string,
     ai_provider_configs: providerConfigs,
-    ai_cloud_enabled: cloudEnabled,
-    ai_cloud_used: cloudUsed,
-    ai_cloud_limit: CLOUD_FREE_LIMIT,
+    ai_cloud_enabled: systemAiConfig() !== null,
+    // Kept for older clients; tokens now, and 0 when the account is unlimited.
+    ai_cloud_used: quota.used,
+    ai_cloud_limit: quota.limit ?? 0,
+    ai_quota: quota,
   };
 }
 
@@ -71,7 +82,7 @@ app.get("/", async (c) => {
   const userId = c.get("userId") as string;
   const row = await queryOne<SettingsRow>("SELECT * FROM settings WHERE user_id = :uid", { uid: userId });
   if (!row) return httpError(c, 404, "NOT_FOUND", "Not found");
-  return c.json(rowToSettings(row));
+  return c.json(await rowToSettings(row, userId));
 });
 
 // PATCH /settings
@@ -116,7 +127,20 @@ app.patch("/", validate("json", SettingsPatchBodySchema), async (c) => {
         throw e;
       }
     }
-    if (key != null && key.trim()) configs[provider].key = encryptSecret(key.trim());
+    const newKey = typeof key === "string" ? key.trim() : "";
+    if (newKey) {
+      configs[provider].key = encryptSecret(newKey);
+    } else if (key !== undefined) {
+      // An empty or null key deletes the stored one.
+      configs[provider].key = "";
+    } else if (
+      baseUrl !== undefined &&
+      effectiveBaseUrl(provider, baseUrl) !== effectiveBaseUrl(provider, configs[provider].baseUrl)
+    ) {
+      // A stored key is never sent to an address it wasn't entered for: moving
+      // the base URL without re-entering the key removes the key.
+      configs[provider].key = "";
+    }
     if (model !== undefined) configs[provider].model = model?.trim() ?? "";
     if (baseUrl !== undefined) configs[provider].baseUrl = baseUrl?.trim() ?? "";
     updates.push("ai_configs = :ai_configs");
@@ -128,7 +152,7 @@ app.patch("/", validate("json", SettingsPatchBodySchema), async (c) => {
   }
 
   const row = await queryOne<SettingsRow>("SELECT * FROM settings WHERE user_id = :uid", { uid: userId });
-  return c.json(rowToSettings(row!));
+  return c.json(await rowToSettings(row!, userId));
 });
 
 export default app;

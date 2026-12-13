@@ -73,9 +73,43 @@ async function withTimeout<T>(timeoutMs: number, fn: (signal: AbortSignal) => Pr
   }
 }
 
+/** Tokens the provider reported for one call, when it reported them. */
+export interface LLMUsage {
+  input: number;
+  output: number;
+}
+
+/** Most output tokens any single call may produce (sent as `max_tokens`). */
+export const MAX_OUTPUT_TOKENS = 1024;
+
 export type LLMResult =
-  | { finish: "text"; text: string }
-  | { finish: "tool_calls"; calls: ToolCall[]; assistantTurn: unknown };
+  | { finish: "text"; text: string; usage?: LLMUsage }
+  | { finish: "tool_calls"; calls: ToolCall[]; assistantTurn: unknown; usage?: LLMUsage };
+
+function toCount(v: unknown): number | null {
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
+/** OpenAI-compatible `usage` block → LLMUsage (undefined when missing). */
+export function parseOpenAIUsage(u: any): LLMUsage | undefined {
+  const input = toCount(u?.prompt_tokens);
+  const output = toCount(u?.completion_tokens);
+  if (input == null && output == null) {
+    const total = toCount(u?.total_tokens);
+    return total == null ? undefined : { input: total, output: 0 };
+  }
+  return { input: input ?? 0, output: output ?? 0 };
+}
+
+/** Anthropic `usage` block → LLMUsage (undefined when missing). */
+export function parseAnthropicUsage(u: any): LLMUsage | undefined {
+  const input = toCount(u?.input_tokens);
+  const output = toCount(u?.output_tokens);
+  if (input == null && output == null) return undefined;
+  const cached = (toCount(u?.cache_creation_input_tokens) ?? 0) + (toCount(u?.cache_read_input_tokens) ?? 0);
+  return { input: (input ?? 0) + cached, output: output ?? 0 };
+}
 
 const PROVIDER_DEFAULTS: Record<string, { url: string; model: string }> = {
   openai:   { url: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
@@ -169,7 +203,7 @@ async function callOpenAICompatWithTools(
   const body: Record<string, unknown> = {
     model,
     messages,
-    max_tokens: 1024,
+    max_tokens: MAX_OUTPUT_TOKENS,
     temperature: 0.7,
   };
   if (tools.length > 0) {
@@ -205,6 +239,7 @@ async function callOpenAICompatWithTools(
 
   const choice = data?.choices?.[0];
   const message = choice?.message;
+  const usage = parseOpenAIUsage(data?.usage);
 
   if (choice?.finish_reason === "tool_calls" && message?.tool_calls?.length) {
     const calls: ToolCall[] = message.tool_calls.map((tc: any) => ({
@@ -212,12 +247,12 @@ async function callOpenAICompatWithTools(
       name: tc.function.name,
       args: (() => { try { return JSON.parse(tc.function.arguments ?? "{}"); } catch { return {}; } })(),
     }));
-    return { finish: "tool_calls", calls, assistantTurn: message };
+    return { finish: "tool_calls", calls, assistantTurn: message, usage };
   }
 
   const content = message?.content;
   if (typeof content !== "string") throw new Error("Unexpected LLM response shape");
-  return { finish: "text", text: content.trim() };
+  return { finish: "text", text: content.trim(), usage };
 }
 
 // ── Anthropic ─────────────────────────────────────────────────────────────────
@@ -236,7 +271,7 @@ async function callAnthropicWithTools(
 
   const body: Record<string, unknown> = {
     model,
-    max_tokens: 1024,
+    max_tokens: MAX_OUTPUT_TOKENS,
     messages: convoMessages,
   };
   if (systemMsg) body.system = systemMsg.content;
@@ -269,6 +304,7 @@ async function callAnthropicWithTools(
     return await res.json() as any;
   });
 
+  const usage = parseAnthropicUsage(data?.usage);
   if (data.stop_reason === "tool_use") {
     const toolUseBlocks = (data.content ?? []).filter((b: any) => b.type === "tool_use");
     const calls: ToolCall[] = toolUseBlocks.map((b: any) => ({
@@ -276,11 +312,11 @@ async function callAnthropicWithTools(
       name: b.name,
       args: b.input ?? {},
     }));
-    return { finish: "tool_calls", calls, assistantTurn: { role: "assistant", content: data.content } };
+    return { finish: "tool_calls", calls, assistantTurn: { role: "assistant", content: data.content }, usage };
   }
 
   const textBlock = (data.content ?? []).find((b: any) => b.type === "text");
   const text = textBlock?.text;
   if (typeof text !== "string") throw new Error("Unexpected Anthropic response shape");
-  return { finish: "text", text: text.trim() };
+  return { finish: "text", text: text.trim(), usage };
 }

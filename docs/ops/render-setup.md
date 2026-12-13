@@ -16,8 +16,8 @@
   **拒绝启动**（`src/lib/email-policy.ts` 的启动守卫）。所以 provider 也不能给默认值。
 
 因此 `render.yaml` 里这些键都是 `sync: false`：Blueprint 创建时会列出来让你填，
-不填就是功能关闭，应用照常可用。唯一给了默认值的是 `LUMO_AI_CLOUD_GLOBAL_CAP`
-（只有设置了 `LUMO_AI_KEY` 才生效）。
+不填就是功能关闭，应用照常可用。AI 额度的三个数不填时用代码里的默认值
+（见下文「三、公共 AI 额度」）。
 
 下文用 `<后端域名>` / `<前端域名>` 指代 Render 分配的实际地址（服务页面顶部可见）。
 
@@ -37,7 +37,11 @@ LUMO_EMAIL_PROVIDER=
 LUMO_EMAIL_FROM=
 LUMO_RESEND_API_KEY=
 LUMO_AI_KEY=
-LUMO_AI_CLOUD_GLOBAL_CAP=500
+LUMO_AI_BASE_URL=
+LUMO_AI_MODEL=
+LUMO_AI_FREE_MONTHLY_TOKENS=500000
+LUMO_AI_UNVERIFIED_MONTHLY_TOKENS=50000
+LUMO_AI_GLOBAL_MONTHLY_TOKENS=20000000
 LUMO_ADMIN_EMAILS=
 ```
 
@@ -122,19 +126,31 @@ LUMO_ADMIN_EMAILS=
 4. 验证：在登录页点「忘记密码」或在设置里绑定邮箱，应收到邮件；Logs 里能看到
    `"transport":"resend"`。
 
-## 三、云端 AI 免费额度（可选）
+## 三、公共 AI 额度（可选）
 
-设置后用户不填自己的 Key 也能用 AI（每人每月 100 次），费用记在你的 Anthropic 账号上。
+设置后，每个用户不填自己的 Key 也能用 AI（设置里的「Lumo 公共 AI」），费用记在你的
+模型账号上。用户填了自己的 Key 就用自己的，不占公共额度。
 
-1. 在 <https://console.anthropic.com> → **API Keys** 创建一个 Key；建议在 Billing 里
-   设置月度消费上限。
-2. 在 **lumo-task-backend** 的 Environment 填：
+额度按 token 计，每月（UTC 自然月）1 日恢复，而且是**硬上限**：每次调用模型前先按
+最坏情况（输入估算 + 最多 1024 个输出 token）预扣，同时检查本人额度和全站总额度，
+同时发出的多个请求也不会用超；调用结束后按模型实际报告的用量结算。额度用完时，
+AI 对话会直接告诉用户"本月额度已用完"，不会报错。
 
-   | 变量 | 值 | 机密 |
-   |---|---|---|
-   | `LUMO_AI_KEY` | Anthropic API Key | 是 |
-   | `LUMO_AI_CLOUD_GLOBAL_CAP` | 所有用户每月总调用上限，默认 `500` | 否 |
-   | `LUMO_AI_CHAT_BUDGET_MS` | 可选。一次 AI 对话所有模型轮次的总时限（毫秒），默认 `40000`；超时就回一句"太慢了"而不是报错。要比 App 的 90 秒等待短 | 否 |
+在 **lumo-task-backend** 的 Environment 填：
+
+| 变量 | 值 | 机密 |
+|---|---|---|
+| `LUMO_AI_KEY` | 公共模型的 API Key（Key 只在后端，不会发到网页、桌面端、数据库或日志） | 是 |
+| `LUMO_AI_BASE_URL` | OpenAI 兼容接口地址，例如 `https://你的中转/v1`；不填则用 Anthropic | 否 |
+| `LUMO_AI_MODEL` | 该接口上的模型名，例如 `qwen3-vl-8b` | 否 |
+| `LUMO_AI_PROVIDER` | 可选，`openai` 或 `claude`；填了 `LUMO_AI_BASE_URL` 时默认 `openai` | 否 |
+| `LUMO_AI_FREE_MONTHLY_TOKENS` | 绑定了邮箱或 GitHub 的账号每月额度，默认 `500000` | 否 |
+| `LUMO_AI_UNVERIFIED_MONTHLY_TOKENS` | 什么都没绑定的账号每月额度，默认 `50000` | 否 |
+| `LUMO_AI_GLOBAL_MONTHLY_TOKENS` | 全站每月总额度，默认 `20000000`；按预算 ÷ 每 token 价格来定 | 否 |
+| `LUMO_AI_CHAT_BUDGET_MS` | 可选。一次 AI 对话所有模型轮次的总时限（毫秒），默认 `40000`；超时就回一句"太慢了"而不是报错。要比 App 的 90 秒等待短 | 否 |
+
+改了数字保存后，Render 会重启服务，新额度立即生效。Pro 账号不限额。旧的
+`LUMO_AI_CLOUD_GLOBAL_CAP`（按次数）已不再使用，可以删掉。
 
 ## 四、反馈管理员（可选）
 
@@ -147,5 +163,5 @@ LUMO_ADMIN_EMAILS=
 |---|---|---|
 | GitHub 登录 | `LUMO_GITHUB_CLIENT_ID` / `_SECRET` / `_CALLBACK_URL` | 一个 GitHub OAuth App |
 | 邮件 | `LUMO_EMAIL_PROVIDER` / `LUMO_EMAIL_FROM` / `LUMO_RESEND_API_KEY`（三项同时） | 一个自有域名 + Resend 账号 |
-| 云端 AI | `LUMO_AI_KEY`（+ `LUMO_AI_CLOUD_GLOBAL_CAP`） | Anthropic API Key |
+| 公共 AI | `LUMO_AI_KEY` + `LUMO_AI_BASE_URL` + `LUMO_AI_MODEL`（额度三项可选） | 一个模型 API Key |
 | 反馈管理 | `LUMO_ADMIN_EMAILS` | 你的邮箱，并在账号里绑定它 |

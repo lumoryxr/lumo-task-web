@@ -90,6 +90,7 @@ import {
   ParseResponseSchema,
   ChatRequestSchema,
   ChatResponseSchema,
+  AiQuotaSchema,
 } from "./ai.js";
 import {
   SyncPullRequestSchema,
@@ -959,6 +960,19 @@ const settingsRoutes: RouteDef[] = [
 ];
 
 const aiRoutes: RouteDef[] = [
+  {
+    method: "get",
+    path: "/v1/ai/quota",
+    tag: "AI",
+    summary: "Get the caller's shared AI quota",
+    description:
+      "Which source the caller's AI requests run on (shared model, own key, or none) and, for the " +
+      "shared model, this month's token usage, limit and reset time. Both the per-user limit and " +
+      "the site-wide monthly cap are hard caps: a request that would pass either is refused before " +
+      "the model is called.",
+    auth: "bearer",
+    responses: [ok("Quota", AiQuotaSchema)],
+  },
   {
     method: "post",
     path: "/v1/ai/classify",

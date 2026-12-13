@@ -14,6 +14,43 @@ import { LocalizedStringSchema } from "./primitives.js";
  * credential — provider keys live only in settings and never cross this wire.
  */
 
+// ── Shared AI quota (GET /v1/ai/quota, settings.ai_quota) ─────────────────────
+
+/**
+ * Which model a user's AI requests run on:
+ *   • `system` — the deployment's shared model (LUMO_AI_KEY), metered against the
+ *     user's monthly token quota and a site-wide monthly cap (both hard caps);
+ *   • `own`    — the user's own provider key; never touches the shared quota;
+ *   • `none`   — no shared model is configured and the user has no key, so AI
+ *     features fall back to the built-in heuristics.
+ */
+export const AiSourceSchema = z.enum(["system", "own", "none"]);
+
+/** Which cap stopped a shared-model request: the user's own, or the site-wide one. */
+export const AiQuotaScopeSchema = z.enum(["user", "global"]);
+
+export const AiQuotaSchema = z.object({
+  source: AiSourceSchema,
+  /** Whether the deployment has a shared model configured at all. */
+  system_available: z.boolean(),
+  /** Calendar month the numbers below cover, `YYYY-MM` (UTC). */
+  period: z.string(),
+  /** Shared-model tokens (input + output) used this month. */
+  used: z.number().int().nonnegative(),
+  /** Monthly shared-model token limit; `null` = unlimited. Includes this month's extra grants. */
+  limit: z.number().int().nonnegative().nullable(),
+  /** Tokens still available this month (limit − used − in-flight); `null` when unlimited. */
+  remaining: z.number().int().nonnegative().nullable(),
+  /** When `used` resets: the first instant of next month, ISO 8601 UTC. */
+  resets_at: z.string(),
+  /** Whether the account has a verified email or a linked GitHub (verified accounts get the full default quota). */
+  verified: z.boolean(),
+  /** Tokens spent through the user's own key this month (informational, not limited). */
+  own_used: z.number().int().nonnegative(),
+  /** Set when shared-model requests are currently refused because a cap is used up. */
+  exhausted: AiQuotaScopeSchema.nullable(),
+});
+
 // ── POST /v1/ai/breakdown ─────────────────────────────────────────────────────
 
 export const BreakdownRequestSchema = z.object({
@@ -24,6 +61,8 @@ export const BreakdownRequestSchema = z.object({
 export const BreakdownResponseSchema = z.object({
   subtasks: z.array(z.string()),
   cloudLimitReached: z.boolean(),
+  /** Present when the shared AI quota stopped this request (user or site-wide cap). */
+  quotaExhausted: AiQuotaScopeSchema.optional(),
 });
 
 // ── POST /v1/ai/classify ──────────────────────────────────────────────────────
@@ -43,6 +82,8 @@ export const ClassifyResponseSchema = z.object({
   suggestions: z.array(ClassifySuggestionSchema),
   /** Present only when the shared cloud key hit its monthly free-tier ceiling. */
   cloudLimitReached: z.boolean().optional(),
+  /** Present when the shared AI quota stopped this request (user or site-wide cap). */
+  quotaExhausted: AiQuotaScopeSchema.optional(),
 });
 
 // ── POST /v1/ai/recommend ─────────────────────────────────────────────────────
@@ -63,6 +104,8 @@ export const RecommendedTaskSchema = z.object({
 export const RecommendResponseSchema = z.object({
   /** `null` when the caller has no eligible (Q1, incomplete) task. */
   task: RecommendedTaskSchema.nullable(),
+  /** Present when the shared AI quota stopped the model call (the SQL sort answered). */
+  quotaExhausted: AiQuotaScopeSchema.optional(),
 });
 
 // ── POST /v1/ai/parse ─────────────────────────────────────────────────────────
@@ -83,6 +126,8 @@ export const ParseResponseSchema = z.object({
   due: z.string().nullable(),
   duration: z.number().nullable(),
   confidence: z.number(),
+  /** Present when the shared AI quota stopped the model call (the raw text is echoed). */
+  quotaExhausted: AiQuotaScopeSchema.optional(),
 });
 
 // ── POST /v1/ai/chat ──────────────────────────────────────────────────────────
@@ -138,10 +183,15 @@ export const ChatResponseSchema = z.object({
   fallback: z.boolean(),
   /** Names of the AI tools invoked while producing this reply. */
   toolsUsed: z.array(z.string()),
+  /** Present when the shared AI quota stopped the model call; `reply` then explains it. */
+  quotaExhausted: AiQuotaScopeSchema.optional(),
 });
 
 // ── Inferred types ────────────────────────────────────────────────────────────
 
+export type AiSource = z.infer<typeof AiSourceSchema>;
+export type AiQuotaScope = z.infer<typeof AiQuotaScopeSchema>;
+export type AiQuota = z.infer<typeof AiQuotaSchema>;
 export type BreakdownRequest = z.infer<typeof BreakdownRequestSchema>;
 export type BreakdownResponse = z.infer<typeof BreakdownResponseSchema>;
 export type ClassifySuggestion = z.infer<typeof ClassifySuggestionSchema>;

@@ -40,6 +40,10 @@ export const USER_SCOPED_TABLES = [
   "verification_codes",
   "oauth_states",
   "github_link_handoffs",
+  "ai_usage_monthly",
+  "ai_reservations",
+  "ai_quota_overrides",
+  "ai_quota_grants",
 ] as const;
 
 app.get("/", authMiddleware, async (c) => {
