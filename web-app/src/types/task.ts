@@ -30,6 +30,8 @@ import type {
   TaskProgressNote,
   TaskRiskLevel,
   TaskValueCurrency,
+  AiProvider,
+  AiQuota,
 } from "@lumo/contracts";
 
 export { RISK_LEVELS, TASK_VALUE_CURRENCIES, MAX_TASK_VALUE } from "@lumo/contracts";
@@ -130,14 +132,17 @@ export interface AppSettings {
   long_break_interval: number;
   auto_start_breaks: boolean;
   onboarding_complete: boolean;
-  ai_provider: "openai" | "deepseek" | "claude" | "custom";
+  /** "lumo" = the site's public AI; otherwise the provider whose own key is used. */
+  ai_provider: AiProvider;
   ai_provider_configs: Record<string, ProviderConfig>;
-  /** Whether the server has a built-in Lumo Cloud AI key configured. */
+  /** Whether the server has the public Lumo AI model configured. */
   ai_cloud_enabled: boolean;
-  /** How many Lumo Cloud AI calls the user has used this month. */
+  /** @deprecated use ai_quota.used */
   ai_cloud_used: number;
-  /** Monthly quota for free users (100). */
+  /** @deprecated use ai_quota.limit */
   ai_cloud_limit: number;
+  /** Which AI source requests use, and this month's public-AI quota. */
+  ai_quota?: AiQuota;
 }
 
 export interface PetChatMessage {

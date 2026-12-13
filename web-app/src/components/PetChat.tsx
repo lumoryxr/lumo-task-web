@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useT, useLocaleString } from "@/i18n/useT";
 import { useAppStore } from "@/store/useAppStore";
 import { useAIStore } from "@/store/useAIStore";
+import { selectHasAI } from "@/lib/aiAvailability";
 import { useTasksStore } from "@/store/useTasksStore";
 import { useAuthStore } from "@/store/useAuthStore";
 import type { PetSpecies } from "@/components/PetSvg";
@@ -134,7 +135,8 @@ export function PetChat({ petPos, species = "dog", petName = "" }: Props) {
   }
 
   const chips = locale === "zh" ? QUICK_CHIPS_ZH : QUICK_CHIPS_EN;
-  const hasConfig = providerConfigs[activeProvider]?.hasKey ?? false;
+  const quota = useAIStore((s) => s.quota);
+  const hasConfig = selectHasAI({ quota, activeProvider, providerConfigs });
   const emoji = getSpeciesEmoji(species);
   const displayName = petName || (locale === "zh" ? t(`pet.species.${species}.zh`) : t(`pet.species.${species}.en`));
 

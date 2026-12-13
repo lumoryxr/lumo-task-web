@@ -11,7 +11,7 @@
  */
 
 import type { AppSettings, BreakdownResponse, CompletedEntry, CountdownEvent, Habit, HabitLog, Person, PetChatMessage, Project, Task, TaskCreateInput, TaskUpdateInput, TaskCompleteResponse, User } from "@/types/task";
-import type { SyncStatusResponse, SyncCycleResponse, DataExportWire } from "@lumo/contracts";
+import type { SyncStatusResponse, SyncCycleResponse, DataExportWire, AiQuota } from "@lumo/contracts";
 import type {
   FeedbackListResponse,
   FeedbackWire,
@@ -886,7 +886,7 @@ export const api = {
     accent?: string;
     ai_enabled?: boolean;
     onboarding_complete?: boolean;
-    ai_provider?: "openai" | "deepseek" | "claude" | "custom";
+    ai_provider?: "lumo" | "openai" | "deepseek" | "claude" | "custom";
     ai_configs_update?: {
       provider: "openai" | "deepseek" | "claude" | "custom";
       key?: string | null;
@@ -907,8 +907,13 @@ export const api = {
       locale?: string;
       userName?: string;
     };
-  }): Promise<{ reply: string; mood: "idle" | "happy" | "excited"; fallback: boolean; toolsUsed?: string[] }> {
+  }): Promise<{ reply: string; mood: "idle" | "happy" | "excited"; fallback: boolean; toolsUsed?: string[]; quotaExhausted?: "user" | "global" }> {
     return req("POST", "/ai/chat", body, { timeoutMs: AI_CHAT_TIMEOUT_MS });
+  },
+
+  /** GET /ai/quota → which AI source this account uses and its public-AI quota this month. */
+  async aiQuota(): Promise<AiQuota> {
+    return req<AiQuota>("GET", "/ai/quota");
   },
 
   async storageInfo(): Promise<{ dbPath: string; dbDir: string; dbSize: number; dbName: string }> {
