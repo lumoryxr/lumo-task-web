@@ -275,7 +275,7 @@ app.get("/callback", oauthRateLimit, async (c) => {
       );
       // Records the identity and sets the users.github_user_id mirror.
       await bindGithub(userId, ghUser.id, ghUser.login);
-      await execute("INSERT INTO settings (user_id) VALUES (:user_id)", { user_id: userId });
+      await execute("INSERT INTO settings (user_id, ai_provider) VALUES (:user_id, 'lumo')", { user_id: userId });
       // Issue the one-time recovery code (same as normal registration).
       await issueRecoveryCode(userId);
       audit("auth.github.register", { userId, username, ip: clientIp(c) });

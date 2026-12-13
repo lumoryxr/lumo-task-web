@@ -259,6 +259,14 @@ describe("routes", () => {
     assert.equal(JSON.stringify(body).includes("sk-system-test"), false);
   });
 
+  test("a new account starts on Lumo AI", async () => {
+    const { token } = await newUserWithToken("qdefault");
+    const { status, body } = await req("GET", "/v1/settings", { token });
+    assert.equal(status, 200);
+    assert.equal(body.ai_provider, "lumo");
+    assert.equal(body.ai_quota.source, "system");
+  });
+
   test("GET /v1/settings carries ai_quota and never the system key", async () => {
     const { token } = await newUserWithToken("qsettings");
     const { status, body } = await req("GET", "/v1/settings", { token });

@@ -74,7 +74,7 @@ app.post("/register", authRateLimit, validate("json", RegisterBodySchema), async
     VALUES (:id, NULL, :username, :username_lower, :password_hash, :name, :initials, 0, 'free', 0, :now)
   `, { id, username, username_lower: usernameLower, password_hash, name, initials, now });
 
-  await execute("INSERT INTO settings (user_id) VALUES (:user_id)", { user_id: id });
+  await execute("INSERT INTO settings (user_id, ai_provider) VALUES (:user_id, 'lumo')", { user_id: id });
 
   const token = await signToken(id, 0);
   const refreshToken = await issueRefreshToken(id, 0);

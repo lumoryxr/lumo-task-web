@@ -18,6 +18,7 @@ import { FeedbackPanel } from "@/components/FeedbackPanel";
 import { VersionInfo } from "@/components/settings/VersionInfo";
 import { getBuildInfo } from "@/lib/buildInfo";
 import { DONATE_URL } from "@/config/app";
+import { formatNumber } from "@/lib/numberFormat";
 import { IconArrowRight } from "@/components/icons";
 import type { SyncStatusResponse } from "@lumo/contracts";
 
@@ -326,28 +327,104 @@ const PROVIDER_DEFAULTS: Record<string, { model: string; baseUrl: string }> = {
   custom:   { model: "",                          baseUrl: "" },
 };
 
-function AIConfigPanel({ t, locale }: { t: (k: string) => string; locale: string }) {
-  const { activeProvider, providerConfigs, saveConfig, cloudEnabled, cloudUsed, cloudLimit } = useAIStore();
-  const anyKeyConfigured = Object.values(providerConfigs).some((c) => c.hasKey);
+const INTL_TAG: Record<string, string> = { zh: "zh-CN", en: "en-US" };
 
-  const [viewProvider, setViewProvider] = useState<"openai" | "deepseek" | "claude" | "custom">(activeProvider);
+function quotaDate(iso: string, locale: string): string {
+  // resets_at is the first instant of next month in UTC; show that calendar day.
+  const d = new Date(iso);
+  return new Intl.DateTimeFormat(INTL_TAG[locale] ?? "en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(d);
+}
+
+/** The public Lumo AI's quota for this month: bar, numbers and what to do next. */
+function LumoQuotaInfo({ t, locale }: { t: (k: string) => string; locale: string }) {
+  const { quota } = useAIStore();
+  const isDesktop = typeof window !== "undefined" && !!window.electronAPI?.isElectron;
+
+  if (!quota || !quota.system_available) {
+    return (
+      <div className="text-[12px] text-text-muted">
+        {isDesktop ? t("ai.quota.unavailable.desktop") : t("ai.quota.unavailable")}
+      </div>
+    );
+  }
+
+  const fmt = (n: number) => formatNumber(n, locale, 0);
+  const resets = quotaDate(quota.resets_at, locale);
+  const exhausted = quota.exhausted;
+
+  if (quota.limit == null) {
+    return (
+      <div className="text-[12px] text-text-muted">
+        {t("ai.quota.unlimited").replace("{used}", fmt(quota.used))}
+      </div>
+    );
+  }
+
+  const pct = quota.limit > 0 ? Math.min(100, (quota.used / quota.limit) * 100) : 100;
+  const urgent = exhausted != null;
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-[12px] font-medium text-text-primary">{t("ai.quota.title")}</span>
+        <span className="text-[11px] tabular-nums" style={{ color: urgent ? "var(--status-urgent)" : "var(--text-muted)" }}>
+          {t("ai.quota.usage").replace("{used}", fmt(quota.used)).replace("{limit}", fmt(quota.limit))}
+        </span>
+      </div>
+      <div
+        className="h-1.5 rounded-full overflow-hidden"
+        style={{ background: "var(--bg-subtle)" }}
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={quota.limit}
+        aria-valuenow={Math.min(quota.used, quota.limit)}
+        aria-label={t("ai.quota.title")}
+      >
+        <div
+          className="h-full rounded-full transition-all"
+          style={{ width: `${pct}%`, background: urgent ? "var(--status-urgent)" : "var(--accent-primary)" }}
+        />
+      </div>
+      <div className="mt-1.5 text-[11px] text-text-muted">
+        {exhausted === "user"
+          ? t("ai.quota.exhausted.user").replace("{date}", resets)
+          : exhausted === "global"
+            ? t("ai.quota.exhausted.global").replace("{date}", resets)
+            : `${t("ai.quota.hint")} ${t("ai.quota.resets").replace("{date}", resets)}`}
+      </div>
+      {!quota.verified && (
+        <div className="mt-1 text-[11px] text-text-muted">{t("ai.quota.unverified")}</div>
+      )}
+    </div>
+  );
+}
+
+type AIView = "lumo" | "openai" | "deepseek" | "claude" | "custom";
+
+export function AIConfigPanel({ t, locale }: { t: (k: string) => string; locale: string }) {
+  const { activeProvider, providerConfigs, saveConfig, selectLumo, deleteKey, quota } = useAIStore();
+
+  const [viewProvider, setViewProvider] = useState<AIView>(activeProvider);
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel]   = useState(providerConfigs[activeProvider]?.model ?? "");
-  const [baseUrl, setBaseUrl] = useState(providerConfigs[activeProvider]?.baseUrl ?? "");
+  const [model, setModel]   = useState(activeProvider === "lumo" ? "" : providerConfigs[activeProvider]?.model ?? "");
+  const [baseUrl, setBaseUrl] = useState(activeProvider === "lumo" ? "" : providerConfigs[activeProvider]?.baseUrl ?? "");
   const [showKey, setShowKey] = useState(false);
   const [testStatus, setTestStatus] = useState<"idle" | "ok" | "fail" | "loading">("idle");
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const currentCfg = providerConfigs[viewProvider];
+  const isLumo = viewProvider === "lumo";
+  const currentCfg = isLumo ? undefined : providerConfigs[viewProvider];
   const hasKey = currentCfg?.hasKey || apiKey.trim().length > 0;
   const isClaude = viewProvider === "claude";
+  const lumoAvailable = quota?.system_available ?? false;
 
-  function switchProvider(p: typeof viewProvider) {
+  function switchProvider(p: AIView) {
     setViewProvider(p);
     setApiKey("");
     setShowKey(false);
     setTestStatus("idle");
+    if (p === "lumo") return;
     setModel(providerConfigs[p]?.model ?? PROVIDER_DEFAULTS[p]?.model ?? "");
     setBaseUrl(providerConfigs[p]?.baseUrl ?? PROVIDER_DEFAULTS[p]?.baseUrl ?? "");
   }
@@ -356,35 +433,59 @@ function AIConfigPanel({ t, locale }: { t: (k: string) => string; locale: string
     if (saving) return;
     setSaving(true);
     try {
-      await saveConfig({
-        provider: viewProvider,
-        ...(apiKey.trim() ? { newKey: apiKey.trim() } : {}),
-        model: model.trim() || null,
-        baseUrl: baseUrl.trim() || null,
-        setActive: true,
-      });
+      if (viewProvider === "lumo") {
+        await selectLumo();
+      } else {
+        await saveConfig({
+          provider: viewProvider,
+          ...(apiKey.trim() ? { newKey: apiKey.trim() } : {}),
+          model: model.trim() || null,
+          baseUrl: baseUrl.trim() || null,
+          setActive: true,
+        });
+      }
       setApiKey("");
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     } catch {
-      // toast already fired inside saveConfig
+      // toast already fired inside the store
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleDeleteKey() {
+    if (viewProvider === "lumo") return;
+    setConfirmDelete(false);
+    try {
+      await deleteKey(viewProvider);
+      setApiKey("");
+      toast.success(t("settings.ai.key.deleted"));
+    } catch {
+      // toast already fired inside deleteKey
     }
   }
 
   async function handleTest() {
     setTestStatus("loading");
     try {
-      const { testConnection } = useAIStore.getState();
-      const ok = await testConnection({
-        provider: viewProvider,
-        key: apiKey.trim() || undefined,
-        model: model.trim() || null,
-        baseUrl: baseUrl.trim() || null,
-        locale,
-        userName: "Test",
-      });
+      const store = useAIStore.getState();
+      let ok: boolean;
+      if (viewProvider === "lumo") {
+        await store.selectLumo();
+        const res = await api.petChat({ messages: [{ role: "user", content: "ping" }], context: { locale, userName: "Test" } });
+        ok = !res.fallback;
+        void store.refreshQuota();
+      } else {
+        ok = await store.testConnection({
+          provider: viewProvider,
+          key: apiKey.trim() || undefined,
+          model: model.trim() || null,
+          baseUrl: baseUrl.trim() || null,
+          locale,
+          userName: "Test",
+        });
+      }
       if (ok) {
         setTestStatus("ok");
       } else {
@@ -397,50 +498,27 @@ function AIConfigPanel({ t, locale }: { t: (k: string) => string; locale: string
     }
   }
 
-  const placeholderModel = PROVIDER_DEFAULTS[viewProvider]?.model ?? "";
-  const placeholderUrl   = PROVIDER_DEFAULTS[viewProvider]?.baseUrl ?? "";
+  const placeholderModel = isLumo ? "" : PROVIDER_DEFAULTS[viewProvider]?.model ?? "";
+  const placeholderUrl   = isLumo ? "" : PROVIDER_DEFAULTS[viewProvider]?.baseUrl ?? "";
+  const viewIsActive = activeProvider === viewProvider;
 
   return (
     <div>
       <h2 className="text-[15px] font-semibold text-text-primary mb-5">{t("ai.config.title")}</h2>
       <div className="surface-card overflow-hidden">
 
-        {cloudEnabled && !anyKeyConfigured && (
-          <div className="px-5 py-3.5 border-b border-border-faint">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-[12px] font-medium text-text-primary">{t("ai.cloud.label")}</span>
-              <span className="text-[11px] tabular-nums" style={{
-                color: cloudUsed >= cloudLimit ? "var(--status-urgent)" : "var(--text-muted)",
-              }}>
-                {cloudUsed} / {cloudLimit}
-              </span>
-            </div>
-            <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "var(--bg-subtle)" }}>
-              <div
-                className="h-full rounded-full transition-all"
-                style={{
-                  width: `${Math.min(100, (cloudUsed / cloudLimit) * 100)}%`,
-                  background: cloudUsed >= cloudLimit ? "var(--status-urgent)" : "var(--accent-primary)",
-                }}
-              />
-            </div>
-            <div className="mt-1.5 text-[11px] text-text-muted">
-              {cloudUsed >= cloudLimit ? t("ai.cloud.limit_reached") : t("ai.cloud.hint")}
-            </div>
-          </div>
-        )}
-
-        <div className="settings-row items-center px-5 py-4 border-t border-border-faint first:border-t-0">
+        <div className="settings-row items-center px-5 py-4">
           <div className="text-[13px] font-medium text-text-primary">{t("ai.config.provider")}</div>
           <div className="flex gap-1.5 flex-wrap">
-            {(["openai", "deepseek", "claude", "custom"] as const).map((p) => {
-              const cfg = providerConfigs[p];
+            {(["lumo", "openai", "deepseek", "claude", "custom"] as const).map((p) => {
               const active = viewProvider === p;
-              const configured = cfg?.hasKey ?? false;
+              const inUse = activeProvider === p;
+              const label = p === "lumo" ? t("ai.provider.lumo") : PROVIDER_LABELS[p];
               return (
                 <button
                   key={p}
                   onClick={() => switchProvider(p)}
+                  aria-pressed={active}
                   className="relative flex items-center gap-1.5 px-3 h-[28px] text-[12px] rounded-md border transition-colors"
                   style={{
                     background: active ? "var(--accent-fog)" : "var(--bg-surface)",
@@ -449,73 +527,99 @@ function AIConfigPanel({ t, locale }: { t: (k: string) => string; locale: string
                     fontWeight: active ? 600 : 400,
                   }}
                 >
-                  {configured && (
-                    <span className="inline-block w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: "var(--accent-primary)" }} />
+                  {inUse && (
+                    <span
+                      className="inline-block w-1.5 h-1.5 rounded-full flex-shrink-0"
+                      style={{ background: "var(--accent-primary)" }}
+                      aria-label={t("ai.quota.inUse")}
+                    />
                   )}
-                  {PROVIDER_LABELS[p]}
+                  {label}
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="settings-row items-center px-5 py-4 border-t border-border-faint">
-          <div className="text-[13px] font-medium text-text-primary">{t("ai.config.apiKey")}</div>
-          <div className="flex items-center gap-2">
-            <input
-              type={showKey ? "text" : "password"}
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={currentCfg?.hasKey
-                ? t("settings.ai.key.replacePlaceholder")
-                : (isClaude ? "sk-ant-..." : "sk-...")}
-              className="input flex-1"
-              style={{ height: 34, fontSize: 13 }}
-            />
-            {apiKey && (
-              <button
-                onClick={() => setShowKey(!showKey)}
-                className="text-[11px] text-text-muted hover:text-text-primary transition-colors px-1.5"
-              >
-                {showKey ? t("settings.ai.key.hide") : t("settings.ai.key.show")}
-              </button>
+        {isLumo ? (
+          <div className="px-5 py-4 border-t border-border-faint">
+            <LumoQuotaInfo t={t} locale={locale} />
+          </div>
+        ) : (
+          <>
+            {viewIsActive && quota?.source === "own" && (
+              <div className="px-5 py-3 border-t border-border-faint text-[11px] text-text-muted">
+                {t("ai.quota.ownUsed").replace("{used}", formatNumber(quota.own_used, locale, 0))}
+              </div>
             )}
-          </div>
-        </div>
 
-        <div className="settings-row items-center px-5 py-4 border-t border-border-faint">
-          <div className="text-[13px] font-medium text-text-primary">{t("ai.config.model")}</div>
-          <input
-            type="text"
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder={placeholderModel}
-            className="input"
-            style={{ height: 34, fontSize: 13 }}
-          />
-        </div>
-
-        {!isClaude && (
-          <div className="settings-row items-center px-5 py-4 border-t border-border-faint">
-            <div>
-              <div className="text-[13px] font-medium text-text-primary">{t("ai.config.baseUrl")}</div>
-              <div className="text-[11px] text-text-muted mt-0.5">{t("settings.ai.baseUrl.helper")}</div>
+            <div className="settings-row items-center px-5 py-4 border-t border-border-faint">
+              <div className="text-[13px] font-medium text-text-primary">{t("ai.config.apiKey")}</div>
+              <div className="flex items-center gap-2">
+                <input
+                  type={showKey ? "text" : "password"}
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={currentCfg?.hasKey
+                    ? t("settings.ai.key.replacePlaceholder")
+                    : (isClaude ? "sk-ant-..." : "sk-...")}
+                  className="input flex-1"
+                  style={{ height: 34, fontSize: 13 }}
+                />
+                {apiKey && (
+                  <button
+                    onClick={() => setShowKey(!showKey)}
+                    className="text-[11px] text-text-muted hover:text-text-primary transition-colors px-1.5"
+                  >
+                    {showKey ? t("settings.ai.key.hide") : t("settings.ai.key.show")}
+                  </button>
+                )}
+                {currentCfg?.hasKey && !apiKey && (
+                  <button
+                    onClick={() => setConfirmDelete(true)}
+                    className="text-[11px] text-text-muted hover:text-text-primary transition-colors px-1.5"
+                  >
+                    {t("settings.ai.key.delete")}
+                  </button>
+                )}
+              </div>
             </div>
-            <input
-              type="text"
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder={placeholderUrl || "https://..."}
-              className="input"
-              style={{ height: 34, fontSize: 13 }}
-            />
-          </div>
+
+            <div className="settings-row items-center px-5 py-4 border-t border-border-faint">
+              <div className="text-[13px] font-medium text-text-primary">{t("ai.config.model")}</div>
+              <input
+                type="text"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder={placeholderModel}
+                className="input"
+                style={{ height: 34, fontSize: 13 }}
+              />
+            </div>
+
+            {!isClaude && (
+              <div className="settings-row items-center px-5 py-4 border-t border-border-faint">
+                <div>
+                  <div className="text-[13px] font-medium text-text-primary">{t("ai.config.baseUrl")}</div>
+                  <div className="text-[11px] text-text-muted mt-0.5">{t("settings.ai.baseUrl.helper")}</div>
+                </div>
+                <input
+                  type="text"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder={placeholderUrl || "https://..."}
+                  className="input"
+                  style={{ height: 34, fontSize: 13 }}
+                />
+              </div>
+            )}
+          </>
         )}
 
         <div className="flex items-center gap-3 px-5 py-4 border-t border-border-faint">
           <button
             onClick={handleTest}
-            disabled={!hasKey || testStatus === "loading"}
+            disabled={(isLumo ? !lumoAvailable : !hasKey) || testStatus === "loading"}
             aria-busy={testStatus === "loading"}
             className="btn btn-secondary inline-flex items-center gap-1.5"
             style={{ height: 32, fontSize: 12 }}
@@ -542,15 +646,29 @@ function AIConfigPanel({ t, locale }: { t: (k: string) => string; locale: string
           <div style={{ flex: 1 }} />
           <button
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || (isLumo && (!lumoAvailable || viewIsActive))}
             className="btn btn-primary"
             style={{ height: 32, fontSize: 12 }}
           >
-            {saved ? t("ai.config.saved") : t("ai.config.save")}
+            {saved
+              ? t("ai.config.saved")
+              : isLumo
+                ? (viewIsActive ? t("ai.quota.inUse") : t("ai.quota.use"))
+                : t("ai.config.save")}
           </button>
         </div>
 
       </div>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title={t("settings.ai.key.delete.title")}
+        message={t("settings.ai.key.delete.body")}
+        confirmLabel={t("settings.ai.key.delete")}
+        danger
+        onConfirm={handleDeleteKey}
+        onCancel={() => setConfirmDelete(false)}
+      />
     </div>
   );
 }

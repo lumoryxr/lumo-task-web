@@ -4,10 +4,14 @@ import { api, RequestTimeoutError } from "@/api/client";
 import { usePetStore } from "@/store/usePetStore";
 import { useTasksStore } from "@/store/useTasksStore";
 import type { AppSettings, ProviderConfig, PetChatMessage } from "@/types/task";
+import type { AiQuota } from "@lumo/contracts";
 import { toast } from "@/store/useToastStore";
 import { t } from "@/i18n/useT";
 
+/** A provider the user can save their own key for. */
 export type AIProvider = "openai" | "deepseek" | "claude" | "custom";
+/** Where AI requests go: the site's public model ("lumo") or one of the user's own keys. */
+export type AISource = "lumo" | AIProvider;
 
 interface ActivityContext {
   page?: string;
@@ -19,17 +23,23 @@ interface ActivityContext {
 }
 
 interface AIStore {
-  activeProvider: AIProvider;
+  activeProvider: AISource;
   providerConfigs: Record<string, ProviderConfig>;
   configLoaded: boolean;
   messages: PetChatMessage[];
   loading: boolean;
   chatOpen: boolean;
   cloudEnabled: boolean;
-  cloudUsed: number;
-  cloudLimit: number;
+  /** This month's public-AI quota and which source requests use (null until loaded). */
+  quota: AiQuota | null;
 
   loadConfig: () => Promise<void>;
+  /** Re-read the quota after AI use. Never throws. */
+  refreshQuota: () => Promise<void>;
+  /** Make the public Lumo AI the active source. */
+  selectLumo: () => Promise<void>;
+  /** Delete the saved key for one provider. */
+  deleteKey: (provider: AIProvider) => Promise<void>;
   /** Save config for one provider. Pass newKey only when the user entered a new key. */
   saveConfig: (opts: {
     provider: AIProvider;
@@ -64,22 +74,20 @@ export const useAIStore = create<AIStore>()(
       loading: false,
       chatOpen: false,
       cloudEnabled: false,
-      cloudUsed: 0,
-      cloudLimit: 100,
+      quota: null,
 
       async loadConfig() {
         try {
           const s: AppSettings = await api.getSettings();
           set({
-            activeProvider: s.ai_provider ?? "openai",
+            activeProvider: (s.ai_provider ?? "lumo") as AISource,
             providerConfigs: {
               ...DEFAULT_PROVIDER_CONFIGS,
               ...s.ai_provider_configs,
             },
             configLoaded: true,
             cloudEnabled: s.ai_cloud_enabled ?? false,
-            cloudUsed: s.ai_cloud_used ?? 0,
-            cloudLimit: s.ai_cloud_limit ?? 100,
+            quota: s.ai_quota ?? null,
           });
         } catch (e) {
           set({ configLoaded: true });
@@ -113,8 +121,47 @@ export const useAIStore = create<AIStore>()(
           });
           // Sync authoritative state from backend
           set({
-            activeProvider: result.ai_provider ?? provider,
+            activeProvider: (result.ai_provider ?? provider) as AISource,
             providerConfigs: { ...DEFAULT_PROVIDER_CONFIGS, ...result.ai_provider_configs },
+            quota: result.ai_quota ?? get().quota,
+          });
+        } catch (e) {
+          toast.error(t("error.ai.config.save"), e instanceof Error ? e.message : String(e));
+          throw e;
+        }
+      },
+
+      async refreshQuota() {
+        try {
+          set({ quota: await api.aiQuota() });
+        } catch {
+          // Quota display is best-effort; the next settings load catches up.
+        }
+      },
+
+      async selectLumo() {
+        const prev = get().activeProvider;
+        set({ activeProvider: "lumo" });
+        try {
+          const result = await api.patchSettings({ ai_provider: "lumo" });
+          set({
+            activeProvider: (result.ai_provider ?? "lumo") as AISource,
+            quota: result.ai_quota ?? get().quota,
+          });
+        } catch (e) {
+          set({ activeProvider: prev });
+          toast.error(t("error.ai.config.save"), e instanceof Error ? e.message : String(e));
+          throw e;
+        }
+      },
+
+      async deleteKey(provider) {
+        try {
+          const result = await api.patchSettings({ ai_configs_update: { provider, key: "" } });
+          set({
+            activeProvider: (result.ai_provider ?? get().activeProvider) as AISource,
+            providerConfigs: { ...DEFAULT_PROVIDER_CONFIGS, ...result.ai_provider_configs },
+            quota: result.ai_quota ?? get().quota,
           });
         } catch (e) {
           toast.error(t("error.ai.config.save"), e instanceof Error ? e.message : String(e));
@@ -142,6 +189,8 @@ export const useAIStore = create<AIStore>()(
           if (res.toolsUsed?.length) {
             useTasksStore.getState().load();
           }
+          // Keep the usage bar in Settings current.
+          void get().refreshQuota();
         } catch (err: unknown) {
           // A timeout is "the AI was too slow", not a broken app: say that in
           // plain words instead of showing the raw request URL.

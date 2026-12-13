@@ -8,6 +8,7 @@ import { useAppStore } from "@/store/useAppStore";
 import { useTasksStore } from "@/store/useTasksStore";
 import { usePetStore } from "@/store/usePetStore";
 import { useAIStore } from "@/store/useAIStore";
+import { selectHasAI } from "@/lib/aiAvailability";
 import { PetSvg } from "@/components/PetSvg";
 import type { PetSpecies } from "@/components/PetSvg";
 import { toISODate } from "@/lib/format";
@@ -380,9 +381,9 @@ export function MorningPlanningModal({ onClose }: MorningPlanningModalProps) {
   const locale = useAppStore((s) => s.locale);
   const tasks = useTasksStore((s) => s.tasks);
   const update = useTasksStore((s) => s.update);
-  const { activeProvider, providerConfigs } = useAIStore();
+  const { activeProvider, providerConfigs, quota } = useAIStore();
   const petSpecies = usePetStore((s) => s.species);
-  const hasAI = providerConfigs[activeProvider]?.hasKey ?? false;
+  const hasAI = selectHasAI({ quota, activeProvider, providerConfigs });
 
   // Previous today tasks (unfinished)
   const prevToday = useMemo(
