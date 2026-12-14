@@ -25,6 +25,7 @@ import { bodySizeLimit } from "./lib/bodyLimit.js";
 import { metricsMiddleware, registerMetricsRoute } from "./lib/metrics.js";
 import { STATUS_PAGE_HTML } from "./lib/statusPage.js";
 import { checkReadiness } from "./lib/readiness.js";
+import { noteClientIp } from "./lib/clientIp.js";
 
 const allowedOrigins = (process.env.LUMO_ALLOWED_ORIGINS ?? "")
   .split(",")
@@ -50,6 +51,7 @@ app.use("/*", async (c, next) => {
   c.set("traceId", tc.traceId);
   c.set("spanId", tc.spanId);
   const start = Date.now();
+  if (!QUIET_LOG) noteClientIp(c.req);
   // Run the whole downstream chain inside the correlation scope so every log
   // line it emits (route logs, audit, the error handler) auto-carries trace_id.
   await runWithCorrelation({ requestId, traceId: tc.traceId, spanId: tc.spanId }, () => next());
