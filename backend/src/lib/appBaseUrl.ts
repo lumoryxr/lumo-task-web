@@ -15,14 +15,14 @@
  * Trust model — identical to lib/clientIp. `X-Forwarded-*` is a chain where each
  * proxy APPENDS what it received, so the LEFT-most entry is attacker-controlled.
  * We therefore read the entry our own infrastructure inserted: the N-th from the
- * right, where N = trustedProxyHops(). Picking the left-most instead would let a
+ * right, where N = trustedProxyHopCount(). Picking the left-most instead would let a
  * client send `X-Forwarded-Host: attacker.com` and poison a password-reset link
  * (host-header injection → reset-token theft). Explicit config (1) always wins,
  * so a deployment that cannot trust its inbound headers must set
  * LUMO_APP_BASE_URL rather than rely on this derivation.
  */
 import type { Context } from "hono";
-import { trustedProxyHops } from "./clientIp.js";
+import { trustedProxyHopCount } from "./clientIp.js";
 
 /** Minimal shape we need from a request — keeps the helper unit-testable. */
 interface HeaderSource {
@@ -38,7 +38,7 @@ function trustedToken(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const parts = value.split(",").map((s) => s.trim()).filter(Boolean);
   if (parts.length === 0) return undefined;
-  const idx = Math.max(0, parts.length - trustedProxyHops());
+  const idx = Math.max(0, parts.length - trustedProxyHopCount());
   return parts[idx];
 }
 
