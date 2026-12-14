@@ -101,7 +101,7 @@ services:
       - key: LUMO_AI_FREE_MONTHLY_TOKENS
         sync: false            # per account with a bound email or GitHub, tokens/month (default 500000)
       - key: LUMO_AI_UNVERIFIED_MONTHLY_TOKENS
-        sync: false            # per account with nothing bound, tokens/month (default 50000)
+        sync: false            # per account with nothing bound, tokens/month (default 0: bind first)
       - key: LUMO_AI_GLOBAL_MONTHLY_TOKENS
         sync: false            # whole site, tokens/month (default 20000000)
       # ── GitHub OAuth (optional — the "Sign in with GitHub" button). ─────────

@@ -12,6 +12,7 @@ export type EmailCodeMode = "bind" | "change" | "verify";
 const INLINE_ERRORS: Record<string, string> = {
   EMAIL_TAKEN: "account.emailCode.err.taken",
   EMAIL_UNCHANGED: "account.emailCode.err.unchanged",
+  EMAIL_DISPOSABLE: "account.emailCode.err.disposable",
   CODE_SEND_LIMITED: "account.emailCode.err.limited",
   RATE_LIMITED: "account.emailCode.err.limited",
   EMAIL_UNAVAILABLE: "account.emailCode.err.unavailable",

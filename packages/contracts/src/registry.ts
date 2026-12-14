@@ -481,6 +481,7 @@ const accountRoutes: RouteDef[] = [
     responses: [
       ok("Code sent", SendEmailCodeResponseSchema),
       { status: 409, description: "EMAIL_TAKEN (another account has it) or EMAIL_UNCHANGED" },
+      { status: 422, description: "EMAIL_DISPOSABLE: a throwaway email domain" },
       { status: 429, description: "CODE_SEND_LIMITED; Retry-After says when to try again" },
       { status: 503, description: "EMAIL_UNAVAILABLE: the email could not be sent" },
     ],

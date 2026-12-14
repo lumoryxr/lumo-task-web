@@ -42,7 +42,12 @@ import { holdsFreeQuota, settlePendingClaims } from "./quotaClaims.js";
 // ── Configuration ────────────────────────────────────────────────────────────
 
 const DEFAULT_VERIFIED_TOKENS = 500_000;
-const DEFAULT_UNVERIFIED_TOKENS = 50_000;
+/**
+ * Accounts with no email or GitHub holding the free tier get no system-model
+ * tokens by default: a new username + password costs nothing to make, so any
+ * allowance here could be farmed by scripting sign-ups.
+ */
+const DEFAULT_UNVERIFIED_TOKENS = 0;
 const DEFAULT_GLOBAL_TOKENS = 20_000_000;
 /** Stands in for "no limit" inside SQL comparisons. */
 const UNLIMITED = 1_000_000_000_000_000;
@@ -103,10 +108,20 @@ export function periodResetsAt(period: string): string {
 
 export class QuotaExceededError extends Error {
   readonly scope: AiQuotaScope;
-  constructor(scope: AiQuotaScope) {
-    super(scope === "user" ? "Monthly AI quota used up" : "Site-wide AI quota used up");
+  /**
+   * True when the account has no free tier at all because it has nothing bound
+   * yet (limit 0, unverified): binding an email or GitHub is the way in.
+   */
+  readonly needsBinding: boolean;
+  constructor(scope: AiQuotaScope, opts: { needsBinding?: boolean } = {}) {
+    super(
+      opts.needsBinding
+        ? "No free AI quota until an email or GitHub is bound"
+        : scope === "user" ? "Monthly AI quota used up" : "Site-wide AI quota used up",
+    );
     this.name = "QuotaExceededError";
     this.scope = scope;
+    this.needsBinding = opts.needsBinding === true;
   }
 }
 
@@ -315,7 +330,7 @@ export const KEY_PROVIDERS = ["openai", "deepseek", "claude", "custom"] as const
 type KeyProvider = (typeof KEY_PROVIDERS)[number];
 
 export type AiSession =
-  | { source: "system"; userId: string; config: LLMConfig; limit: number | null; period: string }
+  | { source: "system"; userId: string; config: LLMConfig; limit: number | null; verified: boolean; period: string }
   | { source: "own"; userId: string; config: LLMConfig; provider: KeyProvider };
 
 /**
@@ -349,8 +364,8 @@ export async function resolveAiSession(userId: string): Promise<AiSession | null
   const config = systemAiConfig();
   if (!config) return null;
   const period = currentPeriod();
-  const { limit } = await resolveUserLimit(userId, period);
-  return { source: "system", userId, config, limit, period };
+  const { limit, verified } = await resolveUserLimit(userId, period);
+  return { source: "system", userId, config, limit, verified, period };
 }
 
 // ── Metered model call ───────────────────────────────────────────────────────
@@ -391,6 +406,9 @@ export async function callModel(
     return result;
   }
 
+  if (session.limit === 0 && !session.verified) {
+    throw new QuotaExceededError("user", { needsBinding: true });
+  }
   const reserved = estimateReservation(messages, tools);
   const res = await reserveTokens(session.userId, reserved, session.limit, session.period);
   let charged = 0;

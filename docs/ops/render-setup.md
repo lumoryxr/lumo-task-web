@@ -40,7 +40,7 @@ LUMO_AI_KEY=
 LUMO_AI_BASE_URL=
 LUMO_AI_MODEL=
 LUMO_AI_FREE_MONTHLY_TOKENS=500000
-LUMO_AI_UNVERIFIED_MONTHLY_TOKENS=50000
+LUMO_AI_UNVERIFIED_MONTHLY_TOKENS=0
 LUMO_AI_GLOBAL_MONTHLY_TOKENS=20000000
 LUMO_ADMIN_EMAILS=
 ```
@@ -145,7 +145,8 @@ AI 对话会直接告诉用户"本月额度已用完"，不会报错。
 | `LUMO_AI_MODEL` | 该接口上的模型名，例如 `qwen3-vl-8b` | 否 |
 | `LUMO_AI_PROVIDER` | 可选，`openai` 或 `claude`；填了 `LUMO_AI_BASE_URL` 时默认 `openai` | 否 |
 | `LUMO_AI_FREE_MONTHLY_TOKENS` | 绑定了邮箱或 GitHub 的账号每月额度，默认 `500000` | 否 |
-| `LUMO_AI_UNVERIFIED_MONTHLY_TOKENS` | 什么都没绑定的账号每月额度，默认 `50000` | 否 |
+| `LUMO_AI_UNVERIFIED_MONTHLY_TOKENS` | 什么都没绑定的账号每月额度，默认 `0`（先绑定才有免费额度，防批量注册刷额度） | 否 |
+| `LUMO_BLOCKED_EMAIL_DOMAINS` | 额外禁止绑定的邮箱域名，逗号分隔（内置已有一份一次性邮箱名单） | 否 |
 | `LUMO_AI_GLOBAL_MONTHLY_TOKENS` | 全站每月总额度，默认 `20000000`；按预算 ÷ 每 token 价格来定 | 否 |
 | `LUMO_AI_CHAT_BUDGET_MS` | 可选。一次 AI 对话所有模型轮次的总时限（毫秒），默认 `40000`；超时就回一句"太慢了"而不是报错。要比 App 的 90 秒等待短 | 否 |
 

@@ -80,12 +80,12 @@ describe("system model config", () => {
 });
 
 describe("resolveUserLimit", () => {
-  test("verified accounts get the free limit; unverified get the smaller one", async () => {
+  test("verified accounts get the free limit; unverified get none (bind first)", async () => {
     const { userId } = await newUserWithToken("qverified");
     assert.deepEqual(await resolveUserLimit(userId), { limit: 500_000, verified: true });
 
     await execute("DELETE FROM user_identities WHERE user_id = :uid", { uid: userId });
-    assert.deepEqual(await resolveUserLimit(userId), { limit: 50_000, verified: false });
+    assert.deepEqual(await resolveUserLimit(userId), { limit: 0, verified: false });
   });
 
   test("limits follow the env vars", async () => {
@@ -121,7 +121,7 @@ describe("resolveUserLimit", () => {
 
 describe("free tier follows the identity (额度跟着身份走)", () => {
   const FREE = { limit: 500_000, verified: true };
-  const SMALL = { limit: 50_000, verified: false };
+  const SMALL = { limit: 0, verified: false };
 
   test("an email moved to another account does not unlock the free tier again", async () => {
     const a = await newUserWithToken("qclaimA");
@@ -282,6 +282,31 @@ describe("callModel", () => {
     assert.equal(await systemUsed(userId), 150);
   });
 
+  test("an account with nothing bound is asked to bind first, before any model call", async () => {
+    const { userId } = await newUserWithToken("qnobind");
+    await execute("DELETE FROM user_identities WHERE user_id = :uid", { uid: userId });
+    const session = await resolveAiSession(userId);
+    assert.equal(session?.source, "system");
+    await assert.rejects(callModel(session!, [{ role: "user", content: "hi" }]), (err: unknown) => {
+      assert.ok(err instanceof QuotaExceededError);
+      assert.equal(err.scope, "user");
+      assert.equal(err.needsBinding, true);
+      return true;
+    });
+    assert.equal(calls, 0);
+    const held = await query("SELECT id FROM ai_reservations WHERE user_id = :uid", { uid: userId });
+    assert.equal(held.length, 0, "nothing is reserved");
+  });
+
+  test("a non-zero unverified tier set by env still lets an unbound account in", async () => {
+    const { userId } = await newUserWithToken("qnobindgrant");
+    await execute("DELETE FROM user_identities WHERE user_id = :uid", { uid: userId });
+    process.env.LUMO_AI_UNVERIFIED_MONTHLY_TOKENS = "5000";
+    const session = await resolveAiSession(userId);
+    await callModel(session!, [{ role: "user", content: "hi" }]);
+    assert.equal(calls, 1);
+  });
+
   test("a used-up quota never reaches the model", async () => {
     const { userId } = await newUserWithToken("qnocall");
     await execute(
@@ -413,6 +438,24 @@ describe("routes", () => {
     assert.equal(body.fallback, true);
     assert.match(body.reply, /额度/);
     assert.equal(calls, 0);
+  });
+
+  test("nothing bound: chat asks to bind an email or GitHub", async () => {
+    const { token, userId } = await newUserWithToken("qchatbind");
+    await execute("DELETE FROM user_identities WHERE user_id = :uid", { uid: userId });
+    const { status, body } = await req("POST", "/v1/ai/chat", {
+      token,
+      body: { messages: [{ role: "user", content: "tell me a joke" }], context: { locale: "zh" } },
+    });
+    assert.equal(status, 200);
+    assert.equal(body.quotaExhausted, "user");
+    assert.match(body.reply, /绑定一个邮箱或 GitHub/);
+    assert.equal(calls, 0);
+
+    const q = await req("GET", "/v1/ai/quota", { token });
+    assert.equal(q.status, 200);
+    assert.equal(q.body.limit, 0);
+    assert.equal(q.body.verified, false);
   });
 
   test("site-wide cap used up: chat says so", async () => {
