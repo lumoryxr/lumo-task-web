@@ -26,18 +26,21 @@ export function adminEmailAllowlist(): Set<string> {
 }
 
 /**
- * True iff the user's bound email is in the allow-list. Username-only accounts
- * (email NULL) are never admins; an empty allow-list means the deployment has no
- * admins at all (feedback is still collected, just not reviewable in-app yet).
+ * True iff the user's VERIFIED email identity is in the allow-list. The email
+ * comes from `user_identities` (only written once the address is proved with a
+ * code), never from `users.email`, which is a display mirror and can still hold
+ * a legacy address that was typed but never confirmed. Accounts without a
+ * verified email are never admins; an empty allow-list means the deployment has
+ * no admins at all (feedback is still collected, just not reviewable in-app yet).
  */
 export async function isAdminUser(userId: string): Promise<boolean> {
   const allow = adminEmailAllowlist();
   if (allow.size === 0) return false;
-  const u = await queryOne<{ email: string | null }>(
-    "SELECT email FROM users WHERE id = :id",
+  const idn = await queryOne<{ provider_uid: string }>(
+    "SELECT provider_uid FROM user_identities WHERE user_id = :id AND provider = 'email'",
     { id: userId },
   );
-  return !!u?.email && allow.has(u.email.toLowerCase());
+  return !!idn?.provider_uid && allow.has(idn.provider_uid.trim().toLowerCase());
 }
 
 /**
