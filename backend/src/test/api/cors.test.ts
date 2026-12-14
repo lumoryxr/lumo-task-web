@@ -32,6 +32,24 @@ describe("CORS origin allowlist", () => {
     assert.ok(acao === null || acao === "", `unexpected ACAO: ${acao}`);
   });
 
+  for (const evil of [
+    "http://localhost.evil.example",
+    "http://127.0.0.1.evil.example",
+    "http://localhost@evil.example",
+    "http://localhostevil.example",
+    "https://localhost.evil.example",
+  ]) {
+    test(`does NOT treat ${evil} as a local dev origin`, async () => {
+      const { headers } = await req("GET", "/health", { headers: { Origin: evil } });
+      assert.equal(headers.get("access-control-allow-origin"), null);
+    });
+  }
+
+  test("echoes an IPv6 loopback dev origin", async () => {
+    const { headers } = await req("GET", "/health", { headers: { Origin: "http://[::1]:5173" } });
+    assert.equal(headers.get("access-control-allow-origin"), "http://[::1]:5173");
+  });
+
   test("no Origin header → no ACAO added (server-to-server)", async () => {
     const { headers, status } = await req("GET", "/health");
     assert.equal(status, 200);
