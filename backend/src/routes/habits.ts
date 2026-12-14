@@ -16,6 +16,7 @@ import { hlcNow } from "../lib/hlc.js";
 import { decodeCursor, encodeCursor, type CursorPos } from "../lib/cursor.js";
 import type { Variables } from "../env.js";
 import type { HabitRow, HabitLogRow } from "../db/rows.js";
+import { claimClientId, idTaken } from "../lib/clientId.js";
 
 const app = new Hono<{ Variables: Variables }>();
 app.use("/*", authMiddleware);
@@ -173,6 +174,11 @@ app.post("/", validate("json", HabitCreateBodySchema), async (c) => {
   const userId = c.get("userId");
   const body = c.req.valid("json");
   const id = body.id ?? ("habit_" + nanoid(10));
+  // A client id may be a replay of this account's own create, or clash with
+  // someone else's record (ids are global primary keys).
+  const claim = await claimClientId<HabitRow>("habits", body.id, userId);
+  if (claim.kind === "replay") return c.json(rowToHabit(claim.row), 201);
+  if (claim.kind === "taken") return idTaken(c);
   const now = new Date().toISOString();
   // `updated_at` is the LWW/cursor key for sync → HLC.
   const syncTs = hlcNow();
