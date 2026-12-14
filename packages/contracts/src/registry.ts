@@ -322,7 +322,12 @@ const authRoutes: RouteDef[] = [
           "and the handler spends equivalent bcrypt time in both cases, so neither the " +
           "response nor its latency can enumerate accounts.",
       },
-      { status: 429, description: "Rate limited" },
+      {
+        status: 429,
+        description:
+          "Rate limited per IP, or LOGIN_LOCKED: too many failed sign-ins for this username " +
+          "(default 10 in 15 minutes, counted for unknown usernames too); Retry-After says when to try again",
+      },
     ],
   },
   {

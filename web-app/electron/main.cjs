@@ -240,6 +240,9 @@ async function startBackend() {
     LUMO_DB_PATH: dbPathNormalised,
     LUMO_JWT_SECRET: jwtSecret,
     LUMO_ENCRYPTION_KEY: encryptionKey,
+    // The backend runs on this machine, so the user's AI base URL may point at a
+    // local model server (Ollama, LM Studio). The hosted server never sets this.
+    LUMO_ALLOW_PRIVATE_OUTBOUND: "1",
     // Cloud backend origin for the in-process sync client (P1b). The backend
     // appends `/v1`. Resolved from local machine-owner config only (saved
     // custom endpoint → operator env → default) — never from an HTTP request.

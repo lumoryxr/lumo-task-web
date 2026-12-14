@@ -94,6 +94,7 @@ Current audit events:
 |----------------------------------------|---------------------------------------------|
 | `auth.register`                        | Account created                             |
 | `auth.signin.ok` / `auth.signin.fail`  | Sign-in success / failure (with reason)     |
+| `auth.signin.locked`                   | Sign-in refused: too many failures for that username (`LUMO_LOGIN_FAIL_LIMIT`) |
 | `auth.signout`                         | Sign-out                                    |
 | `auth.refresh.ok` / `auth.refresh.fail`| Refresh-token rotation success / failure    |
 | `auth.password_change` / `…​.fail`      | Password change success / wrong current pw  |
@@ -146,3 +147,19 @@ The process logs to stdout/stderr; the platform collects them:
 - Point your collector at the JSON-lines format and index `level`, `requestId`,
   `route`, `status`, `durationMs`, and `category` for dashboards and alerts.
 ```
+
+## AI provider calls
+
+The AI client logs `llm.request` and `llm.done` at `debug`, and `llm.error` at
+`warn` with the HTTP status, the URL's origin and path (never its query) and the
+provider's error body after `scrubSecrets` (`backend/src/lib/secretScrub.ts`):
+the API key that was sent, its last characters, `sk-…`/`AIza…` shapes, Bearer
+tokens and long token-like runs are replaced with `[REDACTED]`, and the body is
+cut to 300 characters. The same scrubbed text is the Error message that route
+handlers log.
+
+## Startup warnings
+
+With `NODE_ENV=production` the server logs `startup.config_warning` once per boot
+for settings that weaken it without stopping it: `LUMO_APP_BASE_URL` unset, or
+`LUMO_ALLOW_PRIVATE_OUTBOUND=1`.

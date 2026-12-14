@@ -10,6 +10,7 @@ import { log } from "./lib/logger.js";
 import { startKeepAwake } from "./lib/keepAwake.js";
 import { installCrashHandlers } from "./lib/crashHandler.js";
 import { githubOauth } from "./lib/githubOauth.js";
+import { productionConfigWarnings } from "./lib/deployWarnings.js";
 
 // Catch process-level crashes FIRST, before anything else can throw: an
 // unhandled rejection or an uncaught exception would otherwise print a raw
@@ -64,6 +65,12 @@ try {
 } catch (err) {
   console.error(`Refusing to start: ${(err as Error).message}`);
   process.exit(1);
+}
+
+// Settings that weaken a production server without stopping it: say so loudly
+// at every boot so they show up in the deploy log.
+for (const warning of productionConfigWarnings()) {
+  log("warn", { msg: "startup.config_warning", detail: warning });
 }
 
 // Mount SPA hosting before serving (after routes are registered in app.ts, so

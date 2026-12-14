@@ -23,6 +23,7 @@ import { appBaseUrl, spaRouteUrl } from "../lib/appBaseUrl.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { httpError } from "../lib/errors.js";
 import { createRateLimiter } from "../lib/rateLimit.js";
+import { clearLoginFailures, loginLockedFor, recordLoginFailure } from "../lib/loginGuard.js";
 import { getClientIp } from "../lib/clientIp.js";
 import { audit } from "../lib/audit.js";
 import type { Context } from "hono";
@@ -100,6 +101,15 @@ app.post("/signin", authRateLimit, validate("json", SigninBodySchema), async (c)
   const { username, password } = c.req.valid("json");
   const usernameLower = username.toLowerCase();
 
+  // Per-username failure limit: stops guesses spread across many IPs.
+  // Checked before the password so a locked account gives no signal either way.
+  const lockedFor = loginLockedFor(usernameLower);
+  if (lockedFor !== null) {
+    audit("auth.signin.locked", { username, ip: clientIp(c) });
+    c.header("Retry-After", String(lockedFor));
+    return httpError(c, 429, "LOGIN_LOCKED", "Too many failed sign-ins for this account. Try again later.");
+  }
+
   const user = await queryOne<UserRow>(
     "SELECT * FROM users WHERE username_lower = :ul",
     { ul: usernameLower },
@@ -107,15 +117,18 @@ app.post("/signin", authRateLimit, validate("json", SigninBodySchema), async (c)
   if (!user) {
     // Spend equivalent bcrypt time so latency can't enumerate registered users.
     await dummyVerify(password);
+    recordLoginFailure(usernameLower);
     audit("auth.signin.fail", { username, ip: clientIp(c), reason: "no_user" });
     return httpError(c, 401, "INVALID_CREDENTIALS", "Invalid credentials");
   }
 
   const ok = await verifyPassword(password, user.password_hash);
   if (!ok) {
+    recordLoginFailure(usernameLower);
     audit("auth.signin.fail", { username, ip: clientIp(c), reason: "bad_password" });
     return httpError(c, 401, "INVALID_CREDENTIALS", "Invalid credentials");
   }
+  clearLoginFailures(usernameLower);
   audit("auth.signin.ok", { userId: user.id, ip: clientIp(c) });
 
   const stats = await queryOne<{ task_count: number; pomo_count: number }>(`

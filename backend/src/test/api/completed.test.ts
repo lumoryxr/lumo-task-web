@@ -4,7 +4,8 @@
  */
 import { test, describe, before } from "node:test";
 import assert from "node:assert/strict";
-import { req, setupDb, signInDemo } from "../helpers/index.js";
+import { req, setupDb, signInDemo, newUserWithToken } from "../helpers/index.js";
+import { execute, queryOne } from "../../db/client.js";
 
 let demoToken = "";
 
@@ -98,6 +99,31 @@ describe("POST /v1/completed/:id/reopen", () => {
       token: demoToken,
     });
     assert.equal(status, 404);
+  });
+
+  test("reopen never touches another user's task, even if an entry points at it", async () => {
+    // Victim: a completed task owned by someone else.
+    const victim = await newUserWithToken("victim");
+    const { body: vt } = await req("POST", "/v1/tasks", {
+      token: victim.token,
+      body: { title: { en: "Victim task" }, quadrant: "Q1" },
+    });
+    await req("POST", `/v1/tasks/${vt.id}/complete`, { token: victim.token });
+
+    // Attacker: an own log entry whose task_id is the victim's task id
+    // (task_id is client-controlled through sync push).
+    const attacker = await newUserWithToken("attacker");
+    const entryId = `ce_forged_${Date.now()}`;
+    await execute(
+      "INSERT INTO completed_entries (id, user_id, task_id, title_en) VALUES (:id, :uid, :tid, 'x')",
+      { id: entryId, uid: attacker.userId, tid: vt.id },
+    );
+
+    const { status } = await req("POST", `/v1/completed/${entryId}/reopen`, { token: attacker.token });
+    assert.equal(status, 200, "the attacker's own entry is still removed");
+
+    const row = await queryOne<{ completed: number }>("SELECT completed FROM tasks WHERE id = :id", { id: vt.id });
+    assert.equal(row?.completed, 1, "victim's task must stay completed");
   });
 
   test("401 → no token", async () => {

@@ -2,13 +2,14 @@ import { Hono } from "hono";
 import { validate } from "../lib/validate.js";
 import { SettingsPatchBodySchema } from "@lumo/contracts";
 import { z } from "zod";
-import { queryOne, execute, dbMode } from "../db/client.js";
+import { queryOne, execute } from "../db/client.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { httpError } from "../lib/errors.js";
 import type { Variables } from "../env.js";
 import type { SettingsRow } from "../db/rows.js";
 import { encryptSecret } from "../lib/crypto.js";
 import { assertSafeOutboundUrl, SsrfError } from "../lib/ssrf.js";
+import { allowPrivateOutbound } from "../lib/deployMode.js";
 import { getQuotaStatus, systemAiConfig } from "../lib/aiQuota.js";
 
 const app = new Hono<{ Variables: Variables }>();
@@ -121,7 +122,7 @@ app.patch("/", validate("json", SettingsPatchBodySchema), async (c) => {
     // localhost (self-hosted LLMs like Ollama).
     if (baseUrl) {
       try {
-        await assertSafeOutboundUrl(baseUrl.trim(), dbMode() !== "cloud");
+        await assertSafeOutboundUrl(baseUrl.trim(), allowPrivateOutbound());
       } catch (e) {
         if (e instanceof SsrfError) return httpError(c, 400, "INVALID_BASE_URL", e.message);
         throw e;

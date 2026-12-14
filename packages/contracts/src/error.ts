@@ -63,6 +63,7 @@ export const ERROR_CODES = {
   WRITE_CONFLICT: { status: 409, about: "The record kept changing while saving; retry the request" },
   // 429 — too many requests
   CODE_SEND_LIMITED: { status: 429, about: "Too many verification codes requested; see Retry-After" },
+  LOGIN_LOCKED: { status: 429, about: "Too many failed sign-ins for this username; see Retry-After" },
   // 500 — server
   INTERNAL_ERROR: { status: 500, about: "Unspecified server fault" },
   SYNC_FAILED: { status: 500, about: "A sync operation failed server-side" },
