@@ -16,7 +16,7 @@
   **拒绝启动**（`src/lib/email-policy.ts` 的启动守卫）。所以 provider 也不能给默认值。
 
 因此 `render.yaml` 里这些键都是 `sync: false`：Blueprint 创建时会列出来让你填，
-不填就是功能关闭，应用照常可用。AI 额度的三个数不填时用代码里的默认值
+不填就是功能关闭，应用照常可用。AI 额度的各个数字不填时用代码里的默认值
 （见下文「三、公共 AI 额度」）。
 
 下文用 `<后端域名>` / `<前端域名>` 指代 Render 分配的实际地址（服务页面顶部可见）。
@@ -162,8 +162,7 @@ AI 对话会直接告诉用户"本月额度已用完"，不会报错。
 | `LUMO_AUDIT_RETENTION_DAYS` | 审计日志（`audit_events` 表，管理员可在 `GET /v1/admin/audit` 查看）保留几天，默认 `180` | 否 |
 | `LUMO_AI_REQUEST_RETENTION_DAYS` | AI 调用记录（`ai_requests` 表，只有用量和耗时、不含对话内容，管理员在 `GET /v1/admin/ops/overview` 看汇总）保留几天，默认 `90` | 否 |
 
-改了数字保存后，Render 会重启服务，新额度立即生效。Pro 账号不限额。旧的
-`LUMO_AI_CLOUD_GLOBAL_CAP`（按次数）已不再使用，可以删掉。
+改了数字保存后，Render 会重启服务，新额度立即生效。Pro 账号不限额。
 
 ## 四、管理员（可选）
 
@@ -180,5 +179,5 @@ AI 对话会直接告诉用户"本月额度已用完"，不会报错。
 |---|---|---|
 | GitHub 登录 | `LUMO_GITHUB_CLIENT_ID` / `_SECRET` / `_CALLBACK_URL` | 一个 GitHub OAuth App |
 | 邮件 | `LUMO_EMAIL_PROVIDER` / `LUMO_EMAIL_FROM` / `LUMO_RESEND_API_KEY`（三项同时） | 一个自有域名 + Resend 账号 |
-| 公共 AI | `LUMO_AI_KEY` + `LUMO_AI_BASE_URL` + `LUMO_AI_MODEL`（额度三项可选） | 一个模型 API Key |
+| 公共 AI | `LUMO_AI_KEY` + `LUMO_AI_BASE_URL` + `LUMO_AI_MODEL`（额度和每日上限都可选） | 一个模型 API Key |
 | 反馈和 AI 用量管理 | `LUMO_ADMIN_EMAILS` | 你的邮箱，并在账号里绑定它 |
