@@ -8,13 +8,14 @@
  *
  * This turns "remember to add your new table to the delete list" into an
  * executable guard: it introspects the real migrated schema and fails if any
- * `user_id` table is missing from the list.
+ * `user_id` table is missing from the list. The only way out is an explicit,
+ * commented entry in `RETAINED_AFTER_DELETION` (e.g. the security audit log).
  */
 import { test, describe, before } from "node:test";
 import assert from "node:assert/strict";
 import { runMigrations } from "../../db/migrate.js";
 import { query } from "../../db/client.js";
-import { USER_SCOPED_TABLES } from "../../routes/user.js";
+import { RETAINED_AFTER_DELETION, USER_SCOPED_TABLES } from "../../routes/user.js";
 
 describe("account-deletion covers every user-scoped table", () => {
   before(async () => {
@@ -31,7 +32,7 @@ describe("account-deletion covers every user-scoped table", () => {
     for (const { name } of tables) {
       const cols = await query<{ name: string }>(`PRAGMA table_info(${name})`);
       const hasUserId = cols.some((c) => c.name === "user_id");
-      if (hasUserId && !listed.has(name)) missing.push(name);
+      if (hasUserId && !listed.has(name) && !(name in RETAINED_AFTER_DELETION)) missing.push(name);
     }
 
     assert.deepEqual(
@@ -40,6 +41,14 @@ describe("account-deletion covers every user-scoped table", () => {
       `Tables with a user_id column but missing from USER_SCOPED_TABLES (account ` +
         `deletion would orphan their rows): ${missing.join(", ")}`,
     );
+  });
+
+  test("a retained table is never also deleted, and every retained table exists", async () => {
+    for (const name of Object.keys(RETAINED_AFTER_DELETION)) {
+      assert.ok(!(USER_SCOPED_TABLES as readonly string[]).includes(name), `"${name}" is both retained and deleted`);
+      const cols = await query<{ name: string }>(`PRAGMA table_info(${name})`);
+      assert.ok(cols.some((c) => c.name === "user_id"), `retained table "${name}" does not exist or has no user_id`);
+    }
   });
 
   test("USER_SCOPED_TABLES has no stale entries (every listed table exists and is user-scoped)", async () => {

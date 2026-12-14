@@ -22,6 +22,17 @@ const app = new Hono<{ Variables: Variables }>();
 const exportLimit = createRateLimiter<{ Variables: Variables }>(5, 60_000, (c) => c.get("userId") as string);
 const deleteLimit = createRateLimiter<{ Variables: Variables }>(5, 60_000, (c) => c.get("userId") as string);
 
+// Tables with a `user_id` column that account deletion deliberately leaves in
+// place, with the reason. Keep this short: each entry is a privacy decision.
+export const RETAINED_AFTER_DELETION: Readonly<Record<string, string>> = {
+  // Security record (who signed in, from where, what an admin changed). It must
+  // outlive the account, or deleting an account would erase the trace of an
+  // attack on it, including the `account.deleted` event itself. Holds only the
+  // random account id, the IP and redacted fields (email as a keyed hash), and
+  // is deleted after LUMO_AUDIT_RETENTION_DAYS (default 180).
+  audit_events: "security audit trail, pruned after the retention period",
+};
+
 // Every table that carries the user's data, keyed by `user_id`. This is the
 // single list that both the GDPR export and the account-deletion cascade walk,
 // so a new per-user domain only has to be added here once.

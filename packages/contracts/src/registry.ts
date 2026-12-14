@@ -72,6 +72,7 @@ import {
   DeleteAccountResponseSchema,
 } from "./user.js";
 import { SettingsPatchBodySchema, SettingsWireSchema } from "./settings.js";
+import { AdminAuditQuerySchema, AdminAuditResponseSchema } from "./audit.js";
 import {
   FocusSessionBodySchema,
   FocusSessionResponseSchema,
@@ -1027,6 +1028,23 @@ const aiRoutes: RouteDef[] = [
       "the model is called.",
     auth: "bearer",
     responses: [ok("Quota", AiQuotaSchema)],
+  },
+  {
+    method: "get",
+    path: "/v1/admin/audit",
+    tag: "Admin",
+    summary: "Audit log (admin)",
+    description:
+      "Security-relevant events (sign-in, sign-up, password and identity changes, account deletion, " +
+      "AI key changes, admin quota actions), newest first, kept for LUMO_AUDIT_RETENTION_DAYS (default 180). " +
+      "Filter by event name or prefix, account, or IP; page with `before` = the previous `nextCursor`.",
+    auth: "admin",
+    query: AdminAuditQuerySchema,
+    responses: [
+      ok("Events", AdminAuditResponseSchema),
+      { status: 400, description: "Malformed query or cursor" },
+      { status: 403, description: "Caller is not on the admin allow-list" },
+    ],
   },
   {
     method: "get",

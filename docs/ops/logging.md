@@ -88,6 +88,26 @@ Security-relevant events are logged via `audit(event, fields)`, which emits a
 normal log line tagged `category: "audit"` and `audit: "<event>"` (plus the base
 envelope). Grep/alert on `category:"audit"`.
 
+Every event except `auth.refresh.ok` (one per token refresh, too noisy) is also
+written to the **`audit_events` table** (`backend/src/lib/auditStore.ts`), so it
+outlives the platform's log retention and admins can look it up in the app:
+
+- `GET /v1/admin/audit` (admins only, `LUMO_ADMIN_EMAILS`): newest first, filter
+  by `event` (exact, or a prefix ending in `.` such as `admin.`), `userId` (who
+  did it or, for admin actions, whom it was done to) and `ip`; page with
+  `before=<nextCursor>`, `limit` 1–200 (default 50).
+- Columns: `ts`, `event`, `user_id` (who), `target_user_id` (whom, admin
+  actions), `ip`, `request_id` (matches the request's log lines), and
+  `details_json` (the other fields after key-based redaction, at most 1000
+  characters, else `{"truncated":true}`).
+- **Email addresses are never stored or logged in clear.** An `email` field is
+  replaced by `emailHash`, an HMAC keyed from `LUMO_ENCRYPTION_KEY`
+  (case-insensitive), in both the log line and the table.
+- Kept `LUMO_AUDIT_RETENTION_DAYS` days (default 180); older rows are deleted at
+  boot and once a day. `LUMO_AUDIT_DB=0` turns the table writes off.
+- A write never blocks or fails the request; a failed write logs
+  `audit.persist_failed` at warn.
+
 Current audit events:
 
 | Event                                  | When                                        |
@@ -105,8 +125,20 @@ Current audit events:
 | `account.deleted`                      | Account deleted (with the re-auth `method`) |
 | `account.delete.reauth_failed`         | Delete refused: wrong password/code/GitHub  |
 | `account.reauth_code.sent`             | Delete-confirmation code emailed            |
+| `settings.ai_key.set`                  | Own AI key saved (`provider`, `replaced`); never the key |
+| `settings.ai_key.removed`              | Own AI key removed (`reason`: `deleted` or `base_url_changed`) |
+| `settings.ai_base_url.changed`         | AI base URL changed (`to`: origin + path, or `default`) |
+| `settings.ai_provider.changed`         | AI provider switched (`from`, `to`)         |
+| `admin.ai_quota.set` / `.reset` / `.grant` | Admin changed an account's AI quota (`userId` = admin, `targetUserId`) |
+| `admin.feedback.updated`               | Admin changed a feedback item's status or reply |
 
-Pass identifiers only (`userId`, `email`, `ip`) — never secrets.
+Plus the `account.*` email/identity/GitHub events and the `auth.github.*`
+events emitted by `routes/account.ts` and `routes/oauthGithub.ts`.
+
+Pass identifiers only (`userId`, `targetUserId`, `email`, `ip`) — never secrets.
+Avoid field names containing `token`, `key`, `secret` or `password`: the
+redactor masks them (that is why the quota events say `monthlyLimit` and
+`grantAmount`).
 
 ## Configuration
 
@@ -115,6 +147,8 @@ Pass identifiers only (`userId`, `email`, `ip`) — never secrets.
 | `LUMO_LOG_LEVEL`  | `info`         | Minimum level to emit; `silent` = off|
 | `LUMO_VERSION`    | `1.0.0`        | Stamped on every line as `version`   |
 | `LUMO_LOG_FILE`   | *(unset)*      | If set, also append every emitted line to this file |
+| `LUMO_AUDIT_RETENTION_DAYS` | `180` | Days audit events are kept in `audit_events` |
+| `LUMO_AUDIT_DB`   | *(on)*         | `0` = audit events go to the log stream only |
 
 ## Local file sink (self-hosted / VPS)
 
