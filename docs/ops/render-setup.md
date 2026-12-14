@@ -147,6 +147,8 @@ AI 对话会直接告诉用户"本月额度已用完"，不会报错。
 | `LUMO_AI_FREE_MONTHLY_TOKENS` | 绑定了邮箱或 GitHub 的账号每月额度，默认 `500000` | 否 |
 | `LUMO_AI_UNVERIFIED_MONTHLY_TOKENS` | 什么都没绑定的账号每月额度，默认 `0`（先绑定才有免费额度，防批量注册刷额度） | 否 |
 | `LUMO_BLOCKED_EMAIL_DOMAINS` | 额外禁止绑定的邮箱域名，逗号分隔（内置已有一份一次性邮箱名单） | 否 |
+| `LUMO_AI_USER_DAILY_PERCENT` | 每个账号每天（UTC）最多用掉月额度的百分之几，默认 `20`（不少于 2 万或月额度） | 否 |
+| `LUMO_AI_GLOBAL_DAILY_TOKENS` | 全站每天（UTC）最多用多少 token，默认月上限的 1/15 | 否 |
 | `LUMO_AI_GLOBAL_MONTHLY_TOKENS` | 全站每月总额度，默认 `20000000`；按预算 ÷ 每 token 价格来定 | 否 |
 | `LUMO_AI_CHAT_BUDGET_MS` | 可选。一次 AI 对话所有模型轮次的总时限（毫秒），默认 `40000`；超时就回一句"太慢了"而不是报错。要比 App 的 90 秒等待短 | 否 |
 

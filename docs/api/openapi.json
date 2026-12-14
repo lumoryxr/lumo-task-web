@@ -2588,11 +2588,20 @@
               "own_used": {
                 "type": "integer"
               },
+              "day_used": {
+                "type": "integer"
+              },
+              "day_limit": {
+                "type": "integer",
+                "nullable": true
+              },
               "exhausted": {
                 "type": "string",
                 "enum": [
                   "user",
-                  "global"
+                  "global",
+                  "user_day",
+                  "global_day"
                 ],
                 "nullable": true
               },
@@ -8326,11 +8335,20 @@
                     "own_used": {
                       "type": "integer"
                     },
+                    "day_used": {
+                      "type": "integer"
+                    },
+                    "day_limit": {
+                      "type": "integer",
+                      "nullable": true
+                    },
                     "exhausted": {
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ],
                       "nullable": true
                     },
@@ -9188,7 +9206,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9342,7 +9362,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9453,7 +9475,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9559,7 +9583,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9765,7 +9791,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },

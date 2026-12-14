@@ -938,6 +938,43 @@ export async function runMigrations() {
   await migrateAccountIdentities();
   await migrateAiQuota();
   await migrateQuotaClaims();
+  await migrateAiDailyCaps();
+}
+
+/**
+ * Daily AI caps (每日上限). Idempotent.
+ *
+ *   • `ai_usage_daily` — system-model tokens one account used on one UTC day.
+ *   • `ai_usage_global_daily` — system-model tokens the whole site used that day.
+ *   • `ai_reservations.day` — the UTC day a hold counts against. Holds made
+ *     before this column existed have NULL and count only against the month.
+ *
+ * With the monthly caps alone, one account (or a flood of them) could spend a
+ * whole month's allowance in an afternoon; the daily caps spread it out.
+ */
+async function migrateAiDailyCaps(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_usage_daily (
+      user_id TEXT NOT NULL,
+      day     TEXT NOT NULL,
+      tokens  INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, day)
+    )
+  `);
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_usage_global_daily (
+      day    TEXT PRIMARY KEY,
+      tokens INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  const cols = await query<{ name: string }>("PRAGMA table_info(ai_reservations)");
+  if (!cols.some((c) => c.name === "day")) {
+    await execRaw("ALTER TABLE ai_reservations ADD COLUMN day TEXT");
+  }
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_ai_res_day ON ai_reservations(day, created_ms)");
+  // Daily rows are only read for today; keep about two months for the admin view.
+  await execRaw("DELETE FROM ai_usage_daily WHERE day < date('now', '-62 days')");
+  await execRaw("DELETE FROM ai_usage_global_daily WHERE day < date('now', '-62 days')");
 }
 
 /**

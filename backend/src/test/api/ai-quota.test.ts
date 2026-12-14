@@ -16,9 +16,11 @@ import { query, queryOne, execute } from "../../db/client.js";
 import {
   __setModelCallerForTests,
   callModel,
+  currentDay,
   currentPeriod,
   estimateReservation,
   getQuotaStatus,
+  globalDailyLimit,
   periodResetsAt,
   QuotaExceededError,
   reserveTokens,
@@ -26,6 +28,7 @@ import {
   resolveUserLimit,
   settleReservation,
   systemAiConfig,
+  userDailyLimit,
 } from "../../lib/aiQuota.js";
 import { LLMTimeoutError, type LLMResult } from "../../lib/ai-client.js";
 
@@ -50,6 +53,10 @@ beforeEach(() => {
   delete process.env.LUMO_AI_GLOBAL_MONTHLY_TOKENS;
   delete process.env.LUMO_AI_FREE_MONTHLY_TOKENS;
   delete process.env.LUMO_AI_UNVERIFIED_MONTHLY_TOKENS;
+  delete process.env.LUMO_AI_USER_DAILY_PERCENT;
+  // Every test shares today's date, so the site's daily cap is lifted unless a
+  // test is about it.
+  process.env.LUMO_AI_GLOBAL_DAILY_TOKENS = "1000000000000";
 });
 
 let periodSeq = 0;
@@ -269,6 +276,89 @@ describe("reserve / settle — hard caps", () => {
   test("the estimate covers the input plus the maximum output", () => {
     const est = estimateReservation([{ role: "user", content: "x".repeat(3000) }]);
     assert.ok(est >= 1000 + 1024, `estimate ${est} too small`);
+  });
+});
+
+describe("daily caps (每日上限)", () => {
+  async function globalTodayInUse(): Promise<number> {
+    const r = await queryOne<{ t: number | null; h: number | null }>(
+      `SELECT (SELECT tokens FROM ai_usage_global_daily WHERE day = :d) AS t,
+              (SELECT SUM(tokens) FROM ai_reservations WHERE day = :d) AS h`,
+      { d: currentDay() },
+    );
+    return Number(r?.t ?? 0) + Number(r?.h ?? 0);
+  }
+
+  test("an account's daily share is 20% of its monthly limit, never below 20,000", () => {
+    assert.equal(userDailyLimit(500_000), 100_000);
+    assert.equal(userDailyLimit(50_000), 20_000);
+    assert.equal(userDailyLimit(10_000), 10_000, "a small monthly limit is usable in one day");
+    assert.equal(userDailyLimit(0), 0);
+    assert.equal(userDailyLimit(null), null, "unlimited accounts have no daily cap");
+    process.env.LUMO_AI_USER_DAILY_PERCENT = "50";
+    assert.equal(userDailyLimit(500_000), 250_000);
+  });
+
+  test("the site's daily cap is 1/15 of its monthly cap unless set", () => {
+    delete process.env.LUMO_AI_GLOBAL_DAILY_TOKENS;
+    assert.equal(globalDailyLimit(), Math.ceil(20_000_000 / 15));
+    process.env.LUMO_AI_GLOBAL_DAILY_TOKENS = "777";
+    assert.equal(globalDailyLimit(), 777);
+  });
+
+  test("an account can't spend more than its daily share in one day", async () => {
+    const { userId } = await newUserWithToken("qday");
+    const p = freshPeriod();
+    const a = await reserveTokens(userId, 60_000, 500_000, p);
+    await assert.rejects(reserveTokens(userId, 60_000, 500_000, p), (err: unknown) => {
+      assert.ok(err instanceof QuotaExceededError);
+      assert.equal(err.scope, "user_day");
+      return true;
+    });
+    await settleReservation(a, 30_000);
+    const d = await queryOne<{ tokens: number }>(
+      "SELECT tokens FROM ai_usage_daily WHERE user_id = :uid AND day = :d",
+      { uid: userId, d: currentDay() },
+    );
+    assert.equal(Number(d?.tokens), 30_000, "settling records today's usage");
+    await reserveTokens(userId, 60_000, 500_000, p);
+    await assert.rejects(reserveTokens(userId, 20_000, 500_000, p), QuotaExceededError);
+  });
+
+  test("parallel requests cannot push an account past its daily share", async () => {
+    const { userId } = await newUserWithToken("qdaypar");
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, () => reserveTokens(userId, 30_000, 500_000, freshPeriod())),
+    );
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 3, "three 30k holds fit in 100k a day");
+  });
+
+  test("the site's daily cap holds across accounts", async () => {
+    process.env.LUMO_AI_GLOBAL_DAILY_TOKENS = String((await globalTodayInUse()) + 9000);
+    const users = await Promise.all([1, 2, 3].map((i) => newUserWithToken(`qgday${i}`)));
+    const results = await Promise.allSettled(users.map((u) => reserveTokens(u.userId, 4000, null, freshPeriod())));
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 2);
+    const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    assert.equal((refused.reason as QuotaExceededError).scope, "global_day");
+  });
+
+  test("quota status reports today's use and says when today's share is gone", async () => {
+    const { userId, token } = await newUserWithToken("qdaystatus");
+    const res = await reserveTokens(userId, 99_000, 500_000);
+    await settleReservation(res, 99_000);
+    const q = await req("GET", "/v1/ai/quota", { token });
+    assert.equal(q.status, 200);
+    assert.equal(q.body.day_used, 99_000);
+    assert.equal(q.body.day_limit, 100_000);
+    assert.equal(q.body.exhausted, "user_day");
+
+    const chat = await req("POST", "/v1/ai/chat", {
+      token,
+      body: { messages: [{ role: "user", content: "tell me a joke" }], context: { locale: "zh" } },
+    });
+    assert.equal(chat.body.quotaExhausted, "user_day");
+    assert.match(chat.body.reply, /今天的免费 AI 额度/);
+    assert.equal(calls, 0);
   });
 });
 

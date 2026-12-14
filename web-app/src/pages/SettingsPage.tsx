@@ -392,6 +392,10 @@ function LumoQuotaInfo({ t, locale }: { t: (k: string) => string; locale: string
           ? t("ai.quota.exhausted.user").replace("{date}", resets)
           : exhausted === "global"
             ? t("ai.quota.exhausted.global").replace("{date}", resets)
+          : exhausted === "user_day"
+            ? t("ai.quota.exhausted.userDay")
+          : exhausted === "global_day"
+            ? t("ai.quota.exhausted.globalDay")
             : `${t("ai.quota.hint")} ${t("ai.quota.resets").replace("{date}", resets)}`}
       </div>
       {!quota.verified && quota.limit !== 0 && (
