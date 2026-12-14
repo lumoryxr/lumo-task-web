@@ -4,6 +4,7 @@ import { HashRouter } from "react-router-dom";
 import App from "@/App";
 import { captureAttribution } from "@/utils/attribution";
 import { purgeRetiredStorage } from "@/lib/retiredStorage";
+import { registerServiceWorker } from "@/lib/registerServiceWorker";
 import "@/index.css";
 
 // Record which channel this visitor arrived from (share-card QR, a post, …)
@@ -14,6 +15,9 @@ captureAttribution();
 
 // Clear data left by removed features (e.g. the imported calendar).
 purgeRetiredStorage();
+
+// Offline support on the web (never in the desktop app).
+registerServiceWorker();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
