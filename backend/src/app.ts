@@ -13,6 +13,7 @@ import settingsRoutes from "./routes/settings.js";
 import aiRoutes from "./routes/ai.js";
 import adminAiRoutes from "./routes/adminAi.js";
 import adminAuditRoutes from "./routes/adminAudit.js";
+import adminOpsRoutes from "./routes/adminOps.js";
 import storageRoutes from "./routes/storage.js";
 import syncRoutes from "./routes/sync.js";
 import docsRoutes from "./routes/docs.js";
@@ -129,6 +130,7 @@ v1.route("/feedback", feedbackRoutes);
 v1.route("/admin/feedback", adminFeedbackRoutes);
 v1.route("/admin", adminAiRoutes);
 v1.route("/admin", adminAuditRoutes);
+v1.route("/admin", adminOpsRoutes);
 
 app.route("/v1", v1);
 app.route("/docs", docsRoutes);

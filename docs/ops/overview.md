@@ -29,6 +29,17 @@ exposed publicly by accident. When set, scrapers must present
   - `lumo_http_requests_total{method,route,status}` — request volume + error rates
   - `lumo_http_request_duration_seconds{method,route}` — latency histogram (p50/p95/p99 via `histogram_quantile`)
   - `lumo_http_requests_in_flight` — current concurrency
+  - `lumo_ai_requests_total{source,feature,outcome}` — AI model calls; `source` is
+    `system` (the site's model, counted against the public quota) or `own` (the
+    user's key), `feature` is `chat`/`classify`/`recommend`/`parse`/`breakdown`/`other`,
+    `outcome` is `ok`/`error`/`timeout`/`quota` (refused before the model)
+  - `lumo_ai_tokens_total{source,direction}` — tokens the provider reported (`input`/`output`)
+  - `lumo_ai_request_duration_seconds{source,feature}` — model call latency
+
+Without a Prometheus, the same numbers (and more) are in the admin-only
+`GET /v1/admin/ops/overview`, which reads the `ai_requests` table (one row per
+model call, no prompt text, kept `LUMO_AI_REQUEST_RETENTION_DAYS`, default 90,
+deleted with the account; `LUMO_AI_REQUEST_LOG=0` turns the rows off).
 
 `route` is the **matched route pattern** (e.g. `/v1/tasks/:id`), never the raw
 path — ids never enter labels, so cardinality stays bounded and no id leaks.

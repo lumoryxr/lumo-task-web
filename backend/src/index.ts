@@ -8,7 +8,9 @@ import { dbMode } from "./db/client.js";
 import { mountWebStatic } from "./lib/webStatic.js";
 import { log } from "./lib/logger.js";
 import { startKeepAwake } from "./lib/keepAwake.js";
-import { startAuditPruning, flushAuditWrites } from "./lib/auditStore.js";
+import { flushAuditWrites } from "./lib/auditStore.js";
+import { flushAiRequestWrites } from "./lib/aiRequestLog.js";
+import { startRetentionPruning } from "./lib/retention.js";
 import { installCrashHandlers } from "./lib/crashHandler.js";
 import { githubOauth } from "./lib/githubOauth.js";
 import { productionConfigWarnings } from "./lib/deployWarnings.js";
@@ -124,9 +126,9 @@ runMigrations()
     // everywhere else (no RENDER_EXTERNAL_URL); see lib/keepAwake.ts.
     const keepAwake = startKeepAwake();
 
-    // Drop audit events past LUMO_AUDIT_RETENTION_DAYS once a day (also at boot,
-    // in the migration).
-    const auditPruning = startAuditPruning();
+    // Drop audit events and AI request rows past their retention once a day
+    // (also at boot, in the migration).
+    const retention = startRetentionPruning();
 
     // Graceful shutdown: on a platform stop signal (e.g. Render redeploy), stop
     // accepting new connections and let in-flight requests drain before exit,
@@ -138,12 +140,13 @@ runMigrations()
       shuttingDown = true;
       log("info", { msg: "shutting down", signal });
       keepAwake?.stop();
-      auditPruning.stop();
+      retention.stop();
       const deadline = setTimeout(() => process.exit(0), 10_000);
       deadline.unref();
-      // Let queued audit rows land before exit (bounded by the deadline above).
+      // Let queued audit and AI request rows land before exit (bounded by the
+      // deadline above).
       server.close(() => {
-        flushAuditWrites().finally(() => process.exit(0));
+        Promise.all([flushAuditWrites(), flushAiRequestWrites()]).finally(() => process.exit(0));
       });
     };
     process.on("SIGTERM", () => shutdown("SIGTERM"));

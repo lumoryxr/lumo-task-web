@@ -8610,6 +8610,283 @@
         }
       }
     },
+    "/v1/admin/ops/overview": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Operations overview (admin)",
+        "operationId": "getV1AdminOpsOverview",
+        "description": "Accounts, AI calls in the last 24 hours (by outcome, source and feature, tokens, p95 latency), the site's AI quota today and this month, the heaviest AI users and security event counts. Counts only, no prompt text or email addresses.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Overview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "generatedAt": {
+                      "type": "string"
+                    },
+                    "users": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer"
+                        },
+                        "new24h": {
+                          "type": "integer"
+                        },
+                        "new7d": {
+                          "type": "integer"
+                        },
+                        "bound": {
+                          "type": "integer"
+                        },
+                        "aiActive24h": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "new24h",
+                        "new7d",
+                        "bound",
+                        "aiActive24h"
+                      ]
+                    },
+                    "ai24h": {
+                      "type": "object",
+                      "properties": {
+                        "requests": {
+                          "type": "integer"
+                        },
+                        "ok": {
+                          "type": "integer"
+                        },
+                        "errors": {
+                          "type": "integer"
+                        },
+                        "timeouts": {
+                          "type": "integer"
+                        },
+                        "quotaRefused": {
+                          "type": "integer"
+                        },
+                        "errorRate": {
+                          "type": "number"
+                        },
+                        "inputTokens": {
+                          "type": "integer"
+                        },
+                        "outputTokens": {
+                          "type": "integer"
+                        },
+                        "chargedTokens": {
+                          "type": "integer"
+                        },
+                        "p95LatencyMs": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "bySource": {
+                          "type": "object",
+                          "properties": {
+                            "system": {
+                              "type": "integer"
+                            },
+                            "own": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "system",
+                            "own"
+                          ]
+                        },
+                        "byFeature": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "feature": {
+                                "type": "string"
+                              },
+                              "requests": {
+                                "type": "integer"
+                              },
+                              "errors": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "feature",
+                              "requests",
+                              "errors"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "requests",
+                        "ok",
+                        "errors",
+                        "timeouts",
+                        "quotaRefused",
+                        "errorRate",
+                        "inputTokens",
+                        "outputTokens",
+                        "chargedTokens",
+                        "p95LatencyMs",
+                        "bySource",
+                        "byFeature"
+                      ]
+                    },
+                    "quota": {
+                      "type": "object",
+                      "properties": {
+                        "period": {
+                          "type": "string"
+                        },
+                        "monthUsed": {
+                          "type": "integer"
+                        },
+                        "monthLimit": {
+                          "type": "integer"
+                        },
+                        "day": {
+                          "type": "string"
+                        },
+                        "dayUsed": {
+                          "type": "integer"
+                        },
+                        "dayLimit": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "period",
+                        "monthUsed",
+                        "monthLimit",
+                        "day",
+                        "dayUsed",
+                        "dayLimit"
+                      ]
+                    },
+                    "topAiUsers24h": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "requests": {
+                            "type": "integer"
+                          },
+                          "tokens": {
+                            "type": "integer"
+                          },
+                          "errors": {
+                            "type": "integer"
+                          },
+                          "quotaRefused": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "username",
+                          "requests",
+                          "tokens",
+                          "errors",
+                          "quotaRefused"
+                        ]
+                      }
+                    },
+                    "security24h": {
+                      "type": "object",
+                      "properties": {
+                        "signinFailed": {
+                          "type": "integer"
+                        },
+                        "signinLocked": {
+                          "type": "integer"
+                        },
+                        "registrations": {
+                          "type": "integer"
+                        },
+                        "signupIpLimited": {
+                          "type": "integer"
+                        },
+                        "accountsDeleted": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "signinFailed",
+                        "signinLocked",
+                        "registrations",
+                        "signupIpLimited",
+                        "accountsDeleted"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "generatedAt",
+                    "users",
+                    "ai24h",
+                    "quota",
+                    "topAiUsers24h",
+                    "security24h"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not on the admin allow-list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/audit": {
       "get": {
         "tags": [

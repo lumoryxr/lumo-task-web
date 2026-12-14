@@ -140,6 +140,22 @@ Avoid field names containing `token`, `key`, `secret` or `password`: the
 redactor masks them (that is why the quota events say `monthlyLimit` and
 `grantAmount`).
 
+## AI request log
+
+Every AI model call made through `callModel` (lib/aiQuota.ts), including the
+ones a quota refused before the model was reached, is recorded by
+`lib/aiRequestLog.ts`: a row in `ai_requests` (user, `source` system/own,
+provider, model, `feature`, `outcome` ok/error/timeout/quota, input/output and
+charged tokens, latency, provider HTTP status on errors, quota scope on
+refusals, request id) and the `lumo_ai_*` Prometheus series (see
+docs/ops/overview.md). **No prompt or answer text is stored.** Rows are kept
+`LUMO_AI_REQUEST_RETENTION_DAYS` (default 90), deleted with the account, and
+summarised for admins by `GET /v1/admin/ops/overview`. `LUMO_AI_REQUEST_LOG=0`
+turns the rows off. A failed write logs `ai_request.persist_failed` at warn.
+
+Old `audit_events` and `ai_requests` rows are deleted at boot and once a day
+(`lib/retention.ts`; logs `retention.pruned` / `retention.prune_failed`).
+
 ## Configuration
 
 | Env var           | Default        | Purpose                              |
@@ -149,6 +165,8 @@ redactor masks them (that is why the quota events say `monthlyLimit` and
 | `LUMO_LOG_FILE`   | *(unset)*      | If set, also append every emitted line to this file |
 | `LUMO_AUDIT_RETENTION_DAYS` | `180` | Days audit events are kept in `audit_events` |
 | `LUMO_AUDIT_DB`   | *(on)*         | `0` = audit events go to the log stream only |
+| `LUMO_AI_REQUEST_RETENTION_DAYS` | `90` | Days AI call rows are kept in `ai_requests` |
+| `LUMO_AI_REQUEST_LOG` | *(on)*     | `0` = no `ai_requests` rows (metrics stay) |
 
 ## Local file sink (self-hosted / VPS)
 

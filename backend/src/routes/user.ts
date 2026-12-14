@@ -58,6 +58,7 @@ export const USER_SCOPED_TABLES = [
   "oauth_states",
   "github_link_handoffs",
   "ai_usage_monthly",
+  "ai_requests",
   "ai_usage_daily",
   "ai_reservations",
   "ai_quota_overrides",
