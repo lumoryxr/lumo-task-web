@@ -1,10 +1,8 @@
 import { Hono } from "hono";
-import type { AdminOpsOverview, AdminOpsTestAlertResponse } from "@lumo/contracts";
+import type { AdminOpsOverview } from "@lumo/contracts";
 import { query, queryOne } from "../db/client.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { requireAdmin } from "../lib/admin.js";
-import { sendTestAlert } from "../lib/alerts.js";
-import { httpError } from "../lib/errors.js";
 import { currentDay, currentPeriod, globalDailyLimit, quotaSettings } from "../lib/aiQuota.js";
 import type { Variables } from "../env.js";
 
@@ -156,17 +154,5 @@ export async function buildOpsOverview(now: number = Date.now()): Promise<AdminO
 }
 
 app.get("/ops/overview", authMiddleware, requireAdmin, async (c) => c.json(await buildOpsOverview()));
-
-// POST /ops/test-alert — email one test alert to the alert recipients, so an
-// admin can see that alerts arrive. At most once a minute.
-app.post("/ops/test-alert", authMiddleware, requireAdmin, async (c) => {
-  const result = await sendTestAlert(c.get("userId"));
-  if (!result.ok) {
-    c.header("Retry-After", String(result.retryAfterSec));
-    return httpError(c, 429, "TEST_ALERT_LIMITED", `A test alert was just sent. Try again in ${result.retryAfterSec} seconds.`);
-  }
-  const body: AdminOpsTestAlertResponse = { recipients: result.recipients, sent: result.sent };
-  return c.json(body);
-});
 
 export default app;

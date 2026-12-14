@@ -944,14 +944,9 @@ export async function runMigrations() {
   await migrateSignupIpDaily();
   await migrateAuditEvents();
   await migrateAiRequests();
-  await execRaw(`
-    CREATE TABLE IF NOT EXISTS alert_state (
-      key     TEXT PRIMARY KEY,
-      sent_at TEXT NOT NULL
-    )
-  `);
-  // Keys carry their month or day; drop ones no longer needed.
-  await execRaw("DELETE FROM alert_state WHERE sent_at < datetime('now', '-62 days')");
+  // The in-app hourly email alerts are gone (alerting now lives outside the
+  // app, on the /metrics series); drop the table that de-duplicated them.
+  await execRaw("DROP TABLE IF EXISTS alert_state");
 }
 
 /**

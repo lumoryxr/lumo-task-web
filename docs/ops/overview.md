@@ -35,6 +35,20 @@ exposed publicly by accident. When set, scrapers must present
     `outcome` is `ok`/`error`/`timeout`/`quota` (refused before the model)
   - `lumo_ai_tokens_total{source,direction}` — tokens the provider reported (`input`/`output`)
   - `lumo_ai_request_duration_seconds{source,feature}` — model call latency
+- **Business metrics**:
+  - `lumo_audit_events_total{event}` — every audit event since the process
+    started, by name: `auth.register` / `auth.github.register` (sign-ups),
+    `auth.signin.fail`, `auth.signin.locked`, `auth.register.ip_limited`,
+    `account.deleted`, admin actions, … (names are fixed in the code, so the
+    label stays bounded)
+  - `lumo_ai_quota_used_tokens{scope}` and `lumo_ai_quota_limit_tokens{scope}` —
+    the site's public AI tokens used by everyone together this UTC month
+    (`scope="month"`) or today (`scope="day"`), and the hard cap each counts
+    against (`0` = no cap); read from the database at scrape time
+  - `lumo_users` — accounts that exist now
+
+The app sends no alerts or alert emails of its own: all alerting is done
+outside it, on these series.
 
 Without a Prometheus, the same numbers (and more) are in the admin-only
 `GET /v1/admin/ops/overview`, which reads the `ai_requests` table (one row per
@@ -107,6 +121,46 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "RSS above ~450MB — approaching a 512MB instance limit."
+
+  - name: lumo-business
+    rules:
+      - alert: LumoAiQuotaMonth80
+        expr: |
+          lumo_ai_quota_used_tokens{scope="month"}
+            / (lumo_ai_quota_limit_tokens{scope="month"} > 0) > 0.8
+        labels: { severity: warning }
+        annotations:
+          summary: "The site's public AI tokens this month are past 80% of the cap."
+
+      - alert: LumoAiQuotaDayUsedUp
+        expr: |
+          lumo_ai_quota_used_tokens{scope="day"}
+            >= (lumo_ai_quota_limit_tokens{scope="day"} > 0)
+        labels: { severity: critical }
+        annotations:
+          summary: "Today's site-wide AI cap is used up; public AI is off until 00:00 UTC."
+
+      - alert: LumoAiErrorRate
+        # The site's own model failing or timing out on >25% of calls over 15m
+        expr: |
+          sum(rate(lumo_ai_requests_total{source="system",outcome=~"error|timeout"}[15m]))
+            / sum(rate(lumo_ai_requests_total{source="system",outcome=~"ok|error|timeout"}[15m])) > 0.25
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "Public AI calls failing; check the provider and LUMO_AI_KEY / LUMO_AI_BASE_URL."
+
+      - alert: LumoSignupSpike
+        expr: sum(increase(lumo_audit_events_total{event=~"auth.register|auth.github.register"}[1h])) > 30
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 30 sign-ups in an hour; possible scripted sign-ups."
+
+      - alert: LumoSigninFailures
+        expr: sum(increase(lumo_audit_events_total{event="auth.signin.fail"}[1h])) > 100
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 100 failed sign-ins in an hour; possible password guessing."
 ```
 
 ## Lifecycle notes
