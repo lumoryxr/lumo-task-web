@@ -160,6 +160,7 @@ AI 对话会直接告诉用户"本月额度已用完"，不会报错。
 | `LUMO_LOGIN_FAIL_LIMIT` | 同一用户名 15 分钟内允许登录失败几次，超过就锁到这 15 分钟结束，默认 `10`；`0` 关闭 | 否 |
 | `LUMO_ALLOW_PRIVATE_OUTBOUND` | 服务器上**不要设**。只给桌面版用（允许连本机模型）；生产环境设成 `1` 会在启动日志里告警 | 否 |
 | `LUMO_AUDIT_RETENTION_DAYS` | 审计日志（`audit_events` 表，管理员可在 `GET /v1/admin/audit` 查看）保留几天，默认 `180` | 否 |
+| `LUMO_AI_REQUEST_RETENTION_DAYS` | AI 调用记录（`ai_requests` 表，只有用量和耗时、不含对话内容，管理员在 `GET /v1/admin/ops/overview` 看汇总）保留几天，默认 `90` | 否 |
 
 改了数字保存后，Render 会重启服务，新额度立即生效。Pro 账号不限额。旧的
 `LUMO_AI_CLOUD_GLOBAL_CAP`（按次数）已不再使用，可以删掉。

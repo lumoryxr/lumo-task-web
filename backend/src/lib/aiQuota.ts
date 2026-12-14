@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { db, query, queryOne, execute } from "../db/client.js";
 import { decryptSecret } from "./crypto.js";
 import { log } from "./logger.js";
+import { recordAiRequest, httpStatusFromError, type AiFeature } from "./aiRequestLog.js";
 import {
   callLLMWithTools,
   LLMTimeoutError,
@@ -469,15 +470,48 @@ export function __setModelCallerForTests(fn: ModelCaller | null): void {
  * A timed-out call keeps its whole reservation, since the provider may still
  * have billed it; any other failure releases it.
  */
+export type CallModelOptions = LLMCallOptions & {
+  /** Which feature made the call, for the request log and metrics. */
+  feature?: AiFeature;
+};
+
 export async function callModel(
   session: AiSession,
   messages: unknown[],
   tools: ToolDefinition[] = [],
-  opts: LLMCallOptions = {},
+  opts: CallModelOptions = {},
 ): Promise<LLMResult> {
+  const { feature = "other", ...llmOpts } = opts;
+  const base = {
+    userId: session.userId,
+    source: session.source,
+    provider: session.config.provider,
+    model: session.config.model ?? null,
+    feature,
+  } as const;
+
   if (session.source === "own") {
-    const result = await modelCaller(session.config, messages, tools, opts);
+    const started = Date.now();
+    let result: LLMResult;
+    try {
+      result = await modelCaller(session.config, messages, tools, llmOpts);
+    } catch (err) {
+      recordAiRequest({
+        ...base,
+        outcome: err instanceof LLMTimeoutError ? "timeout" : "error",
+        latencyMs: Date.now() - started,
+        httpStatus: httpStatusFromError(err),
+      });
+      throw err;
+    }
     const used = result.usage ? result.usage.input + result.usage.output : 0;
+    recordAiRequest({
+      ...base,
+      outcome: "ok",
+      inputTokens: result.usage?.input,
+      outputTokens: result.usage?.output,
+      latencyMs: Date.now() - started,
+    });
     recordOwnUsage(session.userId, used).catch((err) =>
       log("warn", { route: "ai.quota", stage: "own-usage", msg: err?.message ?? String(err) }),
     );
@@ -485,21 +519,44 @@ export async function callModel(
   }
 
   if (session.limit === 0 && !session.verified) {
+    recordAiRequest({ ...base, outcome: "quota", quotaScope: "binding" });
     throw new QuotaExceededError("user", { needsBinding: true });
   }
   const reserved = estimateReservation(messages, tools);
-  const res = await reserveTokens(session.userId, reserved, session.limit, session.period);
-  let charged = 0;
+  let res: Reservation;
   try {
-    const result = await modelCaller(session.config, messages, tools, opts);
+    res = await reserveTokens(session.userId, reserved, session.limit, session.period);
+  } catch (err) {
+    if (err instanceof QuotaExceededError) recordAiRequest({ ...base, outcome: "quota", quotaScope: err.scope });
+    throw err;
+  }
+  let charged = 0;
+  const started = Date.now();
+  try {
+    const result = await modelCaller(session.config, messages, tools, llmOpts);
     const actual = result.usage ? result.usage.input + result.usage.output : reserved;
     if (actual > reserved) {
       log("warn", { route: "ai.quota", stage: "settle", msg: "usage above reservation", reserved, actual });
     }
     charged = Math.min(actual, reserved);
+    recordAiRequest({
+      ...base,
+      outcome: "ok",
+      inputTokens: result.usage?.input,
+      outputTokens: result.usage?.output,
+      chargedTokens: charged,
+      latencyMs: Date.now() - started,
+    });
     return result;
   } catch (err) {
     charged = err instanceof LLMTimeoutError ? reserved : 0;
+    recordAiRequest({
+      ...base,
+      outcome: err instanceof LLMTimeoutError ? "timeout" : "error",
+      chargedTokens: charged,
+      latencyMs: Date.now() - started,
+      httpStatus: httpStatusFromError(err),
+    });
     throw err;
   } finally {
     await settleReservation(res, charged).catch((err) =>

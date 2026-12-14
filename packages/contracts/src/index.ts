@@ -33,6 +33,7 @@ export * from "./storage.js";
 export * from "./sync.js";
 export * from "./user.js";
 export * from "./audit.js";
+export * from "./ops.js";
 export * from "./registry.js";
 export {
   zodToOpenApi,

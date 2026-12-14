@@ -111,19 +111,3 @@ export async function pruneAuditEvents(days = auditRetentionDays()): Promise<num
   return res.changes;
 }
 
-const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000;
-
-/** Prune once a day. The timer never keeps the process alive. */
-export function startAuditPruning(): { stop: () => void } {
-  const timer = setInterval(() => {
-    pruneAuditEvents()
-      .then((removed) => {
-        if (removed > 0) log("info", { msg: "audit.pruned", removed, retentionDays: auditRetentionDays() });
-      })
-      .catch((err: unknown) => {
-        log("warn", { msg: "audit.prune_failed", error: err instanceof Error ? err.message : String(err) });
-      });
-  }, PRUNE_EVERY_MS);
-  timer.unref();
-  return { stop: () => clearInterval(timer) };
-}

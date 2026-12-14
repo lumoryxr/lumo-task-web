@@ -73,6 +73,7 @@ import {
 } from "./user.js";
 import { SettingsPatchBodySchema, SettingsWireSchema } from "./settings.js";
 import { AdminAuditQuerySchema, AdminAuditResponseSchema } from "./audit.js";
+import { AdminOpsOverviewSchema } from "./ops.js";
 import {
   FocusSessionBodySchema,
   FocusSessionResponseSchema,
@@ -1028,6 +1029,21 @@ const aiRoutes: RouteDef[] = [
       "the model is called.",
     auth: "bearer",
     responses: [ok("Quota", AiQuotaSchema)],
+  },
+  {
+    method: "get",
+    path: "/v1/admin/ops/overview",
+    tag: "Admin",
+    summary: "Operations overview (admin)",
+    description:
+      "Accounts, AI calls in the last 24 hours (by outcome, source and feature, tokens, p95 latency), " +
+      "the site's AI quota today and this month, the heaviest AI users and security event counts. " +
+      "Counts only, no prompt text or email addresses.",
+    auth: "admin",
+    responses: [
+      ok("Overview", AdminOpsOverviewSchema),
+      { status: 403, description: "Caller is not on the admin allow-list" },
+    ],
   },
   {
     method: "get",

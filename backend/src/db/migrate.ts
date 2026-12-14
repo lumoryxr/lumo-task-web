@@ -1,5 +1,6 @@
 import { query, execute, execRaw, batch, prepareLocalDatabase } from "./client.js";
 import { settlePendingClaims } from "../lib/quotaClaims.js";
+import { pruneAiRequests } from "../lib/aiRequestLog.js";
 import { pruneAuditEvents } from "../lib/auditStore.js";
 
 // The backend NEVER seeds any account, in any environment. There is no default
@@ -942,6 +943,7 @@ export async function runMigrations() {
   await migrateAiDailyCaps();
   await migrateSignupIpDaily();
   await migrateAuditEvents();
+  await migrateAiRequests();
 }
 
 /**
@@ -968,6 +970,36 @@ async function migrateAuditEvents(): Promise<void> {
   await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_event_ts ON audit_events(event, ts)");
   await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_ip_ts ON audit_events(ip, ts)");
   await pruneAuditEvents();
+}
+
+/**
+ * One row per AI model call (lib/aiRequestLog.ts). Idempotent. Holds no prompt
+ * or answer text. Deleted with the account; pruned after
+ * LUMO_AI_REQUEST_RETENTION_DAYS (default 90) at boot and daily.
+ */
+async function migrateAiRequests(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_requests (
+      id             TEXT PRIMARY KEY,
+      ts             TEXT NOT NULL,
+      user_id        TEXT NOT NULL,
+      source         TEXT NOT NULL,
+      provider       TEXT NOT NULL,
+      model          TEXT,
+      feature        TEXT NOT NULL,
+      outcome        TEXT NOT NULL,
+      input_tokens   INTEGER NOT NULL DEFAULT 0,
+      output_tokens  INTEGER NOT NULL DEFAULT 0,
+      charged_tokens INTEGER NOT NULL DEFAULT 0,
+      latency_ms     INTEGER,
+      http_status    INTEGER,
+      quota_scope    TEXT,
+      request_id     TEXT
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_ai_requests_ts ON ai_requests(ts)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_ai_requests_user_ts ON ai_requests(user_id, ts)");
+  await pruneAiRequests();
 }
 
 /**
