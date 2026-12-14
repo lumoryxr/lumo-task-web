@@ -74,7 +74,7 @@ function protectedResourceMetadata(c: Context): OAuthProtectedResourceMetadata {
     scopes_supported: [...OAUTH_SCOPES],
     bearer_methods_supported: ["header"],
     resource_name: "Lumo",
-    resource_documentation: "https://github.com/lumoryxr/lumo-task-web/blob/main/docs/mcp/README.md",
+    resource_documentation: "https://github.com/lumoryxr/lumo-task-web/blob/main/docs/api/mcp.md",
   };
 }
 
@@ -97,7 +97,7 @@ app.get("/.well-known/oauth-authorization-server", (c) => {
     token_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
     revocation_endpoint_auth_methods_supported: ["none", "client_secret_post", "client_secret_basic"],
     authorization_response_iss_parameter_supported: true,
-    service_documentation: "https://github.com/lumoryxr/lumo-task-web/blob/main/docs/mcp/README.md",
+    service_documentation: "https://github.com/lumoryxr/lumo-task-web/blob/main/docs/api/mcp.md",
   };
   return c.json(doc);
 });

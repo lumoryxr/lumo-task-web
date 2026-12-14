@@ -6,7 +6,8 @@
  *     tokens used this UTC month / today (all accounts together);
  *   • lumo_ai_quota_limit_tokens{scope="month"|"day"} — the hard caps those
  *     count against (0 = no cap). Used ÷ limit is the share used;
- *   • lumo_users — accounts that exist now.
+ *   • lumo_users — accounts that exist now;
+ *   • lumo_mcp_connections — AI apps connected over MCP and not disconnected.
  *
  * Event counts (sign-ups, failed sign-ins, lock-outs, IP-limited sign-ups …)
  * are `lumo_audit_events_total{event}` (lib/audit.ts); AI calls, tokens and
@@ -69,6 +70,21 @@ new Gauge({
       this.set(Number(row?.n ?? 0));
     } catch (err) {
       readFailed("lumo_users", err);
+    }
+  },
+});
+
+new Gauge({
+  name: "lumo_mcp_connections",
+  help: "AI apps connected to Lumo over MCP (grants not ended). Tool calls are lumo_mcp_tool_calls_total.",
+  registers: [register],
+  async collect() {
+    this.reset();
+    try {
+      const row = await queryOne<{ n: number }>("SELECT COUNT(*) AS n FROM mcp_oauth_grants WHERE revoked_at IS NULL");
+      this.set(Number(row?.n ?? 0));
+    } catch (err) {
+      readFailed("lumo_mcp_connections", err);
     }
   },
 });
