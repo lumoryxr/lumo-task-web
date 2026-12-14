@@ -1,4 +1,5 @@
 import { query, execute, execRaw, batch, prepareLocalDatabase } from "./client.js";
+import { settlePendingClaims } from "../lib/quotaClaims.js";
 
 // The backend NEVER seeds any account, in any environment. There is no default
 // or demo user: real users register via POST /v1/auth/register, and test
@@ -936,6 +937,45 @@ export async function runMigrations() {
 
   await migrateAccountIdentities();
   await migrateAiQuota();
+  await migrateQuotaClaims();
+}
+
+/**
+ * Free-quota claims (额度跟着身份走). Idempotent.
+ *
+ *   • `ai_quota_identity_claims` — one row per email / GitHub identity that has
+ *     unlocked the free AI quota tier, keyed by a keyed hash of the identity
+ *     (never the address itself), with the account that claimed it first
+ *     (`claimed_by`, set to 'deleted' when that account is deleted). Rows are
+ *     never deleted, so an identity can't be moved to a fresh account to
+ *     unlock the free tier again.
+ *   • `user_identities.quota_eligible` — 1 when the row's identity holds the
+ *     claim for its account, 0 when another account got there first, NULL when
+ *     not decided yet.
+ *
+ * Existing identities are decided here, oldest first. If that can't run now
+ * (for example LUMO_ENCRYPTION_KEY is missing when migrating by hand), rows stay
+ * NULL and are decided the first time the quota is checked.
+ */
+async function migrateQuotaClaims(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_quota_identity_claims (
+      identity_key TEXT PRIMARY KEY,
+      provider     TEXT NOT NULL,
+      claimed_by   TEXT NOT NULL,
+      claimed_at   TEXT NOT NULL
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_quota_claims_user ON ai_quota_identity_claims(claimed_by)");
+  const cols = await query<{ name: string }>("PRAGMA table_info(user_identities)");
+  if (!cols.some((c) => c.name === "quota_eligible")) {
+    await execRaw("ALTER TABLE user_identities ADD COLUMN quota_eligible INTEGER");
+  }
+  try {
+    await settlePendingClaims();
+  } catch (err) {
+    console.warn("[migrate] free-quota claims deferred:", err instanceof Error ? err.message : String(err));
+  }
 }
 
 /**

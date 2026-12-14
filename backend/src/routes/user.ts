@@ -8,6 +8,7 @@ import { createRateLimiter } from "../lib/rateLimit.js";
 import type { UserRow } from "../db/rows.js";
 import { dbMode } from "../db/client.js";
 import type { UserProfileWire, DataExportWire } from "@lumo/contracts";
+import { DELETED_ACCOUNT } from "../lib/quotaClaims.js";
 
 const app = new Hono<{ Variables: Variables }>();
 
@@ -181,6 +182,13 @@ app.delete("/", authMiddleware, deleteLimit, async (c) => {
         sql: `DELETE FROM ${table} WHERE user_id = :uid`,
         args: { uid },
       })),
+      // Free AI quota claims outlive the account, so its email or GitHub can't
+      // unlock the free tier again on a new account. Only the link to this
+      // account is dropped; a claim holds a keyed hash, never the address.
+      {
+        sql: "UPDATE ai_quota_identity_claims SET claimed_by = :deleted WHERE claimed_by = :uid",
+        args: { uid, deleted: DELETED_ACCOUNT },
+      },
       { sql: "DELETE FROM users WHERE id = :uid", args: { uid } },
     ];
     await batch(stmts);

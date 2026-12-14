@@ -9,7 +9,9 @@
  */
 import { test, describe, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { req, setupDb, newUserWithToken } from "../helpers/index.js";
+import { req, setupDb, newUserWithToken, uniqueEmail } from "../helpers/index.js";
+import { bindEmail, bindGithub, unbind } from "../../lib/identities.js";
+import { claimKey, settlePendingClaims } from "../../lib/quotaClaims.js";
 import { query, queryOne, execute } from "../../db/client.js";
 import {
   __setModelCallerForTests,
@@ -114,6 +116,96 @@ describe("resolveUserLimit", () => {
     await execute("DELETE FROM ai_quota_overrides WHERE user_id = :uid", { uid: userId });
     await execute("UPDATE users SET plan = 'pro' WHERE id = :uid", { uid: userId });
     assert.equal((await resolveUserLimit(userId)).limit, null);
+  });
+});
+
+describe("free tier follows the identity (额度跟着身份走)", () => {
+  const FREE = { limit: 500_000, verified: true };
+  const SMALL = { limit: 50_000, verified: false };
+
+  test("an email moved to another account does not unlock the free tier again", async () => {
+    const a = await newUserWithToken("qclaimA");
+    const b = await newUserWithToken("qclaimB");
+    // b's own email would make it verified; take it away so only the moved one counts.
+    await unbind(b.userId, "email");
+
+    assert.deepEqual(await resolveUserLimit(a.userId), FREE);
+    await unbind(a.userId, "email");
+    assert.equal((await bindEmail(b.userId, a.email)).ok, true);
+    assert.deepEqual(await resolveUserLimit(b.userId), SMALL, "second account gets the small tier");
+
+    // The first account binds it back and keeps its free tier.
+    await unbind(b.userId, "email");
+    assert.equal((await bindEmail(a.userId, a.email)).ok, true);
+    assert.deepEqual(await resolveUserLimit(a.userId), FREE);
+  });
+
+  test("deleting the account and registering again does not unlock it again", async () => {
+    const a = await newUserWithToken("qclaimDel");
+    assert.deepEqual(await resolveUserLimit(a.userId), FREE);
+    const del = await req("DELETE", "/v1/user", { token: a.token });
+    assert.equal(del.status, 200);
+
+    const left = await query<{ claimed_by: string }>(
+      "SELECT claimed_by FROM ai_quota_identity_claims WHERE identity_key = :k",
+      { k: claimKey("email", a.email.toLowerCase()) },
+    );
+    assert.deepEqual(left.map((r) => r.claimed_by), ["deleted"], "the claim stays, unlinked from the old account");
+
+    const c = await newUserWithToken("qclaimNew");
+    await unbind(c.userId, "email");
+    assert.equal((await bindEmail(c.userId, a.email.toUpperCase())).ok, true, "case does not matter");
+    assert.deepEqual(await resolveUserLimit(c.userId), SMALL);
+  });
+
+  test("GitHub follows the same rule; any one claimed identity is enough", async () => {
+    const a = await newUserWithToken("qclaimGhA");
+    const b = await newUserWithToken("qclaimGhB");
+    await bindGithub(a.userId, "gh-990001", "octo-a");
+    await unbind(a.userId, "github");
+    await bindGithub(b.userId, "gh-990001", "octo-a");
+    assert.deepEqual(await resolveUserLimit(b.userId), FREE, "b still has its own first-claimed email");
+    await unbind(b.userId, "email");
+    assert.deepEqual(await resolveUserLimit(b.userId), SMALL, "the moved GitHub alone does not count");
+  });
+
+  test("a brand-new email still unlocks the free tier", async () => {
+    const a = await newUserWithToken("qclaimFresh");
+    await unbind(a.userId, "email");
+    assert.deepEqual(await resolveUserLimit(a.userId), SMALL);
+    await bindEmail(a.userId, uniqueEmail("qclaimFresh2"));
+    assert.deepEqual(await resolveUserLimit(a.userId), FREE);
+  });
+
+  test("rows written before claims existed are decided on first use, and claims keep no readable address", async () => {
+    const a = await newUserWithToken("qclaimOld");
+    const b = await newUserWithToken("qclaimYoung");
+    await unbind(a.userId, "email");
+    await unbind(b.userId, "email");
+    // A legacy row (quota_eligible NULL = undecided), as left by older code.
+    await execute(
+      `INSERT INTO user_identities (id, user_id, provider, provider_uid, verified_at, created_at)
+       VALUES ('idn_old_' || :u, :u, 'legacy', 'shared-990777', '2020-01-01', '2020-01-01')`,
+      { u: a.userId },
+    );
+    await settlePendingClaims(); // what the migration runs at start-up
+    assert.deepEqual(await resolveUserLimit(a.userId), FREE);
+
+    // The same identity later shows up, undecided, on another account.
+    await execute("DELETE FROM user_identities WHERE user_id = :u AND provider = 'legacy'", { u: a.userId });
+    await execute(
+      `INSERT INTO user_identities (id, user_id, provider, provider_uid, verified_at, created_at)
+       VALUES ('idn_new_' || :v, :v, 'legacy', 'shared-990777', '2021-01-01', '2021-01-01')`,
+      { v: b.userId },
+    );
+    assert.deepEqual(await resolveUserLimit(b.userId), SMALL, "decided lazily, against the earlier claim");
+
+    const rows = await query<{ identity_key: string }>(
+      "SELECT identity_key FROM ai_quota_identity_claims WHERE identity_key = :k",
+      { k: claimKey("email", a.email.toLowerCase()) },
+    );
+    assert.equal(rows.length, 1);
+    assert.doesNotMatch(rows[0].identity_key, /@/);
   });
 });
 
