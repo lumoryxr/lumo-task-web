@@ -1198,6 +1198,12 @@ async function migrateAccountIdentities(): Promise<void> {
       used_at      TEXT
     )
   `);
+  // 'link' = bind this GitHub; 'reauth' = the bound GitHub signed in again to
+  // confirm an irreversible action (deleting the account).
+  const handoffCols = await query<{ name: string }>("PRAGMA table_info(github_link_handoffs)");
+  if (!handoffCols.some((c) => c.name === "purpose")) {
+    await execRaw("ALTER TABLE github_link_handoffs ADD COLUMN purpose TEXT NOT NULL DEFAULT 'link'");
+  }
   await execRaw("DELETE FROM github_link_handoffs WHERE created_at < datetime('now', '-1 days')");
 }
 

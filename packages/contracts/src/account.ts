@@ -77,6 +77,33 @@ export const SetPasswordBodySchema = z.object({
   new_password: StrongPasswordSchema,
 });
 
+/**
+ * Proof that the signed-in person is the owner, for irreversible actions
+ * (deleting the account). Exactly one of:
+ *   • `password` — the account's password (accounts that have one);
+ *   • `code` — a 6-digit code from POST /v1/account/reauth/send-code, sent to
+ *     the bound email (accounts with no password);
+ *   • `github_code` — the code GitHub's redirect brought back to
+ *     /#/account?githubReauth=<code> after POST /v1/account/reauth/github-start
+ *     (accounts with neither a password nor an email).
+ */
+export const ReauthBodySchema = z
+  .object({
+    password: z.string().min(1).max(256).optional(),
+    code: VerificationCodeSchema.optional(),
+    github_code: z.string().min(1).max(128).optional(),
+  })
+  .refine(
+    (b) => [b.password, b.code, b.github_code].filter((v) => v !== undefined).length === 1,
+    { message: "Give exactly one of password, code or github_code" },
+  );
+
+/** POST /v1/account/reauth/github-start — where to send the browser. */
+export const GithubReauthStartResponseSchema = z.object({
+  /** GitHub's authorize page; it comes back to /#/account?githubReauth=<code>. */
+  url: z.string().url(),
+});
+
 export type IdentityProvider = z.infer<typeof IdentityProviderSchema>;
 export type IdentityWire = z.infer<typeof IdentityWireSchema>;
 export type AccountIdentitiesWire = z.infer<typeof AccountIdentitiesWireSchema>;
@@ -86,3 +113,5 @@ export type VerifyEmailCodeInput = z.input<typeof VerifyEmailCodeBodySchema>;
 export type GithubLinkStartResponse = z.infer<typeof GithubLinkStartResponseSchema>;
 export type GithubLinkFinishInput = z.input<typeof GithubLinkFinishBodySchema>;
 export type SetPasswordInput = z.input<typeof SetPasswordBodySchema>;
+export type ReauthInput = z.input<typeof ReauthBodySchema>;
+export type GithubReauthStartResponse = z.infer<typeof GithubReauthStartResponseSchema>;

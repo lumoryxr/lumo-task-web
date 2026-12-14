@@ -9,6 +9,11 @@ import type { UserRow } from "../db/rows.js";
 import { dbMode } from "../db/client.js";
 import type { UserProfileWire, DataExportWire } from "@lumo/contracts";
 import { DELETED_ACCOUNT } from "../lib/quotaClaims.js";
+import { ReauthBodySchema } from "@lumo/contracts";
+import { validate } from "../lib/validate.js";
+import { audit } from "../lib/audit.js";
+import { getClientIp } from "../lib/clientIp.js";
+import { verifyReauth } from "../lib/reauth.js";
 
 const app = new Hono<{ Variables: Variables }>();
 
@@ -172,11 +177,18 @@ app.get("/export", authMiddleware, exportLimit, async (c) => {
  * gone, the auth middleware's session lookup fails, so any outstanding access
  * token is rejected on its next use, and the refresh tokens are deleted here.
  */
-app.delete("/", authMiddleware, deleteLimit, async (c) => {
+app.delete("/", authMiddleware, deleteLimit, validate("json", ReauthBodySchema), async (c) => {
   const uid = c.get("userId") as string;
   try {
     const user = await queryOne<{ id: string }>("SELECT id FROM users WHERE id = :id", { id: uid });
     if (!user) return httpError(c, 404, "NOT_FOUND", "Not found");
+
+    // A session alone can't erase the account: prove it's the owner first.
+    const proof = await verifyReauth(uid, c.req.valid("json"));
+    if (!proof.ok) {
+      audit("account.delete.reauth_failed", { userId: uid, ip: getClientIp(c) });
+      return httpError(c, proof.status, proof.code, proof.message);
+    }
 
     const stmts = [
       ...USER_SCOPED_TABLES.map((table) => ({
@@ -193,6 +205,7 @@ app.delete("/", authMiddleware, deleteLimit, async (c) => {
       { sql: "DELETE FROM users WHERE id = :uid", args: { uid } },
     ];
     await batch(stmts);
+    audit("account.deleted", { userId: uid, method: proof.method, ip: getClientIp(c) });
 
     return c.json({ ok: true } as const);
   } catch (err) {

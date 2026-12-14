@@ -48,6 +48,8 @@ export const ERROR_CODES = {
   PAYLOAD_TOO_LARGE: { status: 413, about: "Request body exceeded the size limit" },
   // 400 — OAuth (GitHub, #15)
   OAUTH_STATE_INVALID: { status: 400, about: "OAuth callback `state` was unknown, expired, or already consumed (CSRF guard)" },
+  // 403 — re-authentication for irreversible actions
+  REAUTH_FAILED: { status: 403, about: "The password, code or GitHub confirmation given for this action was wrong, expired or for another account" },
   // 422 — address refused
   EMAIL_DISPOSABLE: { status: 422, about: "Throwaway (disposable) email addresses can't be bound; use a long-lived address" },
   // 409 — conflict

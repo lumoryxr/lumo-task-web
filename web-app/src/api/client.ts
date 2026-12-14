@@ -32,6 +32,8 @@ import type {
   SendEmailCodeResponse,
   IdentityProvider,
   GithubLinkStartResponse,
+  GithubReauthStartResponse,
+  ReauthInput,
 } from "@lumo/contracts";
 import { ApiError } from "@/api/ApiError";
 
@@ -513,8 +515,8 @@ export const api = {
    * the server has erased the user, so the local tokens are now dead — clear
    * them so the client drops to a clean signed-out state.
    */
-  async deleteAccount(): Promise<void> {
-    await req<{ ok: true }>("DELETE", "/user");
+  async deleteAccount(proof: ReauthInput): Promise<void> {
+    await req<{ ok: true }>("DELETE", "/user", proof);
     clearToken();
     clearRefreshToken();
   },
@@ -621,6 +623,16 @@ export const api = {
   /** Prove the address with its code; binds it. Throws INVALID_CODE or CODE_EXPIRED. */
   async verifyEmailCode(input: { email: string; code: string }): Promise<AccountIdentitiesWire> {
     return req<AccountIdentitiesWire>("POST", "/account/email/verify", input);
+  },
+
+  /** Email a 6-digit code to the bound address, to confirm deleting the account. */
+  async sendReauthCode(): Promise<SendEmailCodeResponse> {
+    return req<SendEmailCodeResponse>("POST", "/account/reauth/send-code");
+  },
+
+  /** Confirm with the bound GitHub: returns GitHub's authorize URL; it comes back with `githubReauth`. */
+  async startGithubReauth(): Promise<GithubReauthStartResponse> {
+    return req<GithubReauthStartResponse>("POST", "/account/reauth/github-start");
   },
 
   /** Start binding GitHub: returns GitHub's authorize URL to send the browser to. */
