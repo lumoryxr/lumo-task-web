@@ -25,7 +25,8 @@ async function githubCallback(ip: string, id: string): Promise<string> {
   githubOauth.fetchGithubUser = async () => ({ id, login: `gh${id}` });
   const start = await req("GET", "/v1/auth/github/start");
   const state = decodeURIComponent((start.headers.get("location") ?? "").match(/[?&]state=([^&]+)/)![1]);
-  const cb = await req("GET", `/v1/auth/github/callback?code=abc&state=${state}`, { headers: { [IP_HEADER]: ip } });
+  const cookie = (start.headers.get("set-cookie") ?? "").split(";")[0];
+  const cb = await req("GET", `/v1/auth/github/callback?code=abc&state=${state}`, { headers: { [IP_HEADER]: ip, cookie } });
   assert.equal(cb.status, 302);
   return cb.headers.get("location") ?? "";
 }

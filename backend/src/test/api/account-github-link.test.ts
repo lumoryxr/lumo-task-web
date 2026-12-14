@@ -167,7 +167,8 @@ describe("Linking GitHub from the account page", () => {
   test("a login state still signs in, not links", async () => {
     githubAs(String(ghSeq++), "plainLogin");
     const start = await req("GET", "/v1/auth/github/start");
-    const cb = await req("GET", `/v1/auth/github/callback?code=abc&state=${param(start.headers.get("location"), "state")}`);
+    const cookie = (start.headers.get("set-cookie") ?? "").split(";")[0];
+    const cb = await req("GET", `/v1/auth/github/callback?code=abc&state=${param(start.headers.get("location"), "state")}`, { headers: { cookie } });
     assert.match(cb.headers.get("location") ?? "", /#\/oauth\/github\?code=/);
   });
 
