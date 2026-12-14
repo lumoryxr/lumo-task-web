@@ -81,6 +81,7 @@ let lastHttp: { requests: number; serverErrors: number } | null = null;
 /** Tests only. */
 export function __resetAlertStateForTests(): void {
   lastHttp = null;
+  lastTestAlertAt = 0;
 }
 
 /** Everything that is wrong right now (before de-duplication). */
@@ -282,6 +283,39 @@ export async function runAlertCheck(now: number = Date.now()): Promise<Alert[]> 
     if (!sent) log("warn", { msg: "alert.email_failed", alerts: fresh.length });
   }
   return fresh;
+}
+
+/** Shortest gap between two test alerts, so the button can't be used to spam the inbox. */
+const TEST_ALERT_GAP_MS = 60_000;
+let lastTestAlertAt = 0;
+
+export type TestAlertResult =
+  | { ok: true; recipients: number; sent: number }
+  | { ok: false; retryAfterSec: number };
+
+/**
+ * Email one test alert to the alert recipients through the same path as real
+ * alerts (an admin's "send a test alert" button). Logged and audited; at most
+ * once a minute per process.
+ */
+export async function sendTestAlert(byUserId: string, now: number = Date.now()): Promise<TestAlertResult> {
+  const wait = lastTestAlertAt + TEST_ALERT_GAP_MS - now;
+  if (wait > 0) return { ok: false, retryAfterSec: Math.ceil(wait / 1000) };
+  lastTestAlertAt = now;
+
+  const to = alertRecipients();
+  const subject = "[Lumo 测试] 告警邮件能收到";
+  const text =
+    `这是一封测试告警，由管理员在 Lumo 后台手动发出。\n\n` +
+    `收到它说明每小时巡检的告警邮件能送到这个邮箱，不用做别的。\n\n` +
+    `发送时间：${new Date(now).toISOString()}`;
+  let sent = 0;
+  for (const addr of to) {
+    if (await sendEmail({ to: addr, subject, text }).catch(() => false)) sent += 1;
+  }
+  log("info", { msg: "alert.test_sent", recipients: to.length, sent });
+  audit("ops.alert_test", { userId: byUserId, recipients: to.length, sent });
+  return { ok: true, recipients: to.length, sent };
 }
 
 const CHECK_EVERY_MS = HOUR;
