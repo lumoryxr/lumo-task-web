@@ -176,6 +176,41 @@ describe("Security · production config warnings", () => {
   });
   test("quiet when configured, and outside production", () => {
     assert.deepEqual(productionConfigWarnings({ NODE_ENV: "production", LUMO_APP_BASE_URL: "https://web.example.com" }), []);
+    assert.deepEqual(
+      productionConfigWarnings({ NODE_ENV: "production", LUMO_ALLOWED_ORIGINS: "https://web.example.com" }),
+      [],
+      "the allowed web origin is enough",
+    );
+    assert.deepEqual(
+      productionConfigWarnings({
+        NODE_ENV: "production",
+        LUMO_APP_BASE_URL: "https://web.example.com/",
+        LUMO_ALLOWED_ORIGINS: "https://other.example.com, https://web.example.com",
+      }),
+      [],
+    );
     assert.deepEqual(productionConfigWarnings({ NODE_ENV: "development" }), []);
+  });
+  test("warns when the app base URL isn't an origin the web app may call the API from", () => {
+    // The Dec 14 incident: the app address pointed at the marketing site, so
+    // sign-in returns and AI-app consent landed there.
+    const w = productionConfigWarnings({
+      NODE_ENV: "production",
+      LUMO_APP_BASE_URL: "https://www.example.com",
+      LUMO_ALLOWED_ORIGINS: "https://task.example.com",
+    });
+    assert.equal(w.length, 1);
+    assert.match(w[0], /LUMO_APP_BASE_URL/);
+    assert.match(w[0], /LUMO_ALLOWED_ORIGINS/);
+  });
+  test("a suffix pattern in LUMO_ALLOWED_ORIGINS covers the app base URL", () => {
+    assert.deepEqual(
+      productionConfigWarnings({
+        NODE_ENV: "production",
+        LUMO_APP_BASE_URL: "https://lumo.example.pages.dev",
+        LUMO_ALLOWED_ORIGINS: ".example.pages.dev",
+      }),
+      [],
+    );
   });
 });

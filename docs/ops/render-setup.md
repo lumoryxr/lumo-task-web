@@ -82,7 +82,7 @@ LUMO_ADMIN_EMAILS=
    | `LUMO_GITHUB_CLIENT_SECRET` | Client Secret | 是 |
    | `LUMO_GITHUB_CALLBACK_URL` | `https://<后端域名>/v1/auth/github/callback`（与第 1 步一字不差） | 否 |
 
-   同时确认 `LUMO_APP_BASE_URL = https://<前端域名>`，登录成功后靠它跳回前端。
+   同时确认网页版地址：`LUMO_ALLOWED_ORIGINS` 的第一个就是 `https://<前端域名>`（`LUMO_APP_BASE_URL` 留空即可，设了就必须是同一个地址，不能是官网）。登录成功、AI 应用授权页和邮件链接都靠它跳回前端。换域名时只改 `LUMO_ALLOWED_ORIGINS`。
 
 4. 验证：浏览器打开 `https://<后端域名>/v1/auth/github/config`，应返回
    `"githubEnabled":true`；登录页出现 GitHub 按钮，授权后回到前端并进入应用。
