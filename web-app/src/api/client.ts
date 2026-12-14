@@ -914,7 +914,7 @@ export const api = {
       locale?: string;
       userName?: string;
     };
-  }): Promise<{ reply: string; mood: "idle" | "happy" | "excited"; fallback: boolean; toolsUsed?: string[]; quotaExhausted?: "user" | "global" }> {
+  }): Promise<{ reply: string; mood: "idle" | "happy" | "excited"; fallback: boolean; toolsUsed?: string[]; quotaExhausted?: "user" | "global" | "user_day" | "global_day" }> {
     return req("POST", "/ai/chat", body, { timeoutMs: AI_CHAT_TIMEOUT_MS });
   },
 
