@@ -3,10 +3,14 @@
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { getClientIp, trustedProxyHops } from "../../lib/clientIp.js";
+import { getClientIp, trustedProxyHops, trustedProxyHopCount, proxyHeaderShape } from "../../lib/clientIp.js";
 
 const ORIG = process.env.LUMO_TRUSTED_PROXY_HOPS;
-afterEach(() => { process.env.LUMO_TRUSTED_PROXY_HOPS = ORIG; });
+afterEach(() => {
+  if (ORIG === undefined) delete process.env.LUMO_TRUSTED_PROXY_HOPS;
+  else process.env.LUMO_TRUSTED_PROXY_HOPS = ORIG;
+  delete process.env.LUMO_CLIENT_IP_HEADER;
+});
 
 function ctx(headers: Record<string, string>) {
   const lower: Record<string, string> = {};
@@ -48,5 +52,41 @@ describe("lib/clientIp", () => {
   test("invalid hop value falls back to 1", () => {
     process.env.LUMO_TRUSTED_PROXY_HOPS = "abc";
     assert.equal(trustedProxyHops(), 1);
+  });
+
+  test("LUMO_TRUSTED_PROXY_HOPS=private skips the platform's internal hops", () => {
+    process.env.LUMO_TRUSTED_PROXY_HOPS = "private";
+    assert.equal(trustedProxyHops(), "private");
+    assert.equal(trustedProxyHopCount(), 1);
+    // spoofed left entry, real client, then two internal load balancers
+    const ip = getClientIp(ctx({ "x-forwarded-for": "6.6.6.6, 203.0.113.9, 10.24.1.2, 10.26.3.4" }));
+    assert.equal(ip, "203.0.113.9");
+    // a client can't win by appending: proxies add to the right of whatever it sent
+    assert.equal(getClientIp(ctx({ "x-forwarded-for": "10.0.0.1, 198.51.100.7, 10.24.1.2" })), "198.51.100.7");
+    // all internal (LAN deployment): the left-most
+    assert.equal(getClientIp(ctx({ "x-forwarded-for": "192.168.1.5, 10.0.0.1" })), "192.168.1.5");
+  });
+
+  test("LUMO_CLIENT_IP_HEADER wins when present and a valid IP", () => {
+    process.env.LUMO_CLIENT_IP_HEADER = "CF-Connecting-IP";
+    const h = { "x-forwarded-for": "6.6.6.6, 10.24.1.2", "cf-connecting-ip": "203.0.113.50" };
+    assert.equal(getClientIp(ctx(h)), "203.0.113.50");
+    assert.equal(getClientIp(ctx({ ...h, "cf-connecting-ip": "not-an-ip" })), "10.24.1.2", "falls back to the chain");
+    assert.equal(getClientIp(ctx({ "cf-connecting-ip": "2001:db8::7" })), "2001:db8::7");
+  });
+
+  test("the header shape names kinds and positions, never an address", () => {
+    const shape = proxyHeaderShape(ctx({
+      "x-forwarded-for": "203.0.113.9, 10.24.1.2",
+      "cf-connecting-ip": "203.0.113.9",
+      "rndr-id": "abc",
+    }).req);
+    assert.deepEqual(shape.xffKinds, ["public", "private"]);
+    assert.equal(shape.xffCount, 2);
+    assert.equal(shape.cfConnectingIpKind, "public");
+    assert.equal(shape.cfConnectingIpXffIndex, 0);
+    assert.equal(shape.resolvedKind, "private");
+    assert.deepEqual(shape.headers, ["x-forwarded-for", "cf-connecting-ip", "rndr-id"]);
+    assert.doesNotMatch(JSON.stringify(shape), /203\.0\.113|10\.24/);
   });
 });
