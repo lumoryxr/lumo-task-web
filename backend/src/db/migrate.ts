@@ -939,6 +939,23 @@ export async function runMigrations() {
   await migrateAiQuota();
   await migrateQuotaClaims();
   await migrateAiDailyCaps();
+  await migrateSignupIpDaily();
+}
+
+/**
+ * Per-IP daily new-account counter (lib/signupLimit.ts). Idempotent. The IP is
+ * stored only as a keyed hash; rows older than a week are dropped.
+ */
+async function migrateSignupIpDaily(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS signup_ip_daily (
+      ip_hash TEXT NOT NULL,
+      day     TEXT NOT NULL,
+      count   INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (ip_hash, day)
+    )
+  `);
+  await execRaw("DELETE FROM signup_ip_daily WHERE day < date('now', '-7 days')");
 }
 
 /**

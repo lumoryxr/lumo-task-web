@@ -3590,7 +3590,7 @@
             }
           },
           "429": {
-            "description": "Rate limited (10 auth attempts / IP / minute)",
+            "description": "Rate limited (10 auth attempts / IP / minute), or SIGNUP_LIMITED: this IP has made LUMO_SIGNUP_IP_DAILY_LIMIT accounts today (default 10, UTC day; Retry-After until midnight UTC)",
             "content": {
               "application/json": {
                 "schema": {

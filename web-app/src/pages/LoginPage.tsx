@@ -69,12 +69,14 @@ export function LoginPage() {
     };
   }, []);
 
-  // A failed GitHub sign-in redirects back here as /login?error=oauth. Surface
+  // A failed GitHub sign-in redirects back here as /login?error=oauth (or
+  // =signup_limited when this network made too many accounts today). Surface
   // it once (ref-guarded so a re-render can't re-toast the same failure).
   useEffect(() => {
-    if (searchParams.get("error") === "oauth" && !oauthErrorShown.current) {
+    const error = searchParams.get("error");
+    if ((error === "oauth" || error === "signup_limited") && !oauthErrorShown.current) {
       oauthErrorShown.current = true;
-      toast.error(t("auth.oauth.err"));
+      toast.error(t(error === "signup_limited" ? "auth.oauth.err.signupLimited" : "auth.oauth.err"));
     }
   }, [searchParams, t]);
 

@@ -100,6 +100,7 @@ Current audit events:
 | `auth.password_reset.request`          | Reset requested for a known email           |
 | `auth.password_reset.request_unknown`  | Reset requested for an unknown email        |
 | `auth.password_reset.ok` / `…​.fail`    | Reset completed / invalid-or-expired token  |
+| `auth.register.ip_limited` / `auth.github.register_ip_limited` | Sign-up refused: this IP's daily new-account cap |
 
 Pass identifiers only (`userId`, `email`, `ip`) — never secrets.
 
