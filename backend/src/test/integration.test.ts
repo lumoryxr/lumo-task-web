@@ -52,9 +52,6 @@ before(async () => {
       // requested port (0) rather than the bound port, so we don't use it.
       const addr = (server as any).address() as AddressInfo;
       BASE_URL = `http://127.0.0.1:${addr.port}`;
-      // Point the AI tools' loopback (executeTool) at this server's real port.
-      delete process.env.PORT;
-      process.env.LUMO_PORT = String(addr.port);
       resolve();
     });
   });

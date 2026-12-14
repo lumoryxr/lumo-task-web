@@ -31,6 +31,7 @@ import { STATUS_PAGE_HTML } from "./lib/statusPage.js";
 import { checkReadiness } from "./lib/readiness.js";
 import { noteClientIp } from "./lib/clientIp.js";
 import { isIdUniqueViolation } from "./lib/clientId.js";
+import { registerInternalApp } from "./lib/internalApi.js";
 
 const allowedOrigins = (process.env.LUMO_ALLOWED_ORIGINS ?? "")
   .split(",")
@@ -153,6 +154,10 @@ v1.route("/admin", adminOpsRoutes);
 
 app.route("/v1", v1);
 app.route("/docs", docsRoutes);
+
+// Agent tools (built-in AI chat, MCP) call the REST routes in-process through
+// this app instead of over a loopback socket. See lib/internalApi.ts.
+registerInternalApp(app);
 
 // Liveness: is the process up? Kept shallow (no DB call) because this is what
 // Render's healthCheckPath polls — coupling it to the DB would let a transient
