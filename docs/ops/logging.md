@@ -160,7 +160,10 @@ Old `audit_events` and `ai_requests` rows are deleted at boot and once a day
 
 `lib/alerts.ts` runs once an hour (first run 5 minutes after boot;
 `LUMO_ALERTS=0` turns it off) and emails `LUMO_ALERT_EMAILS` (else
-`LUMO_ADMIN_EMAILS`) through the normal mail setup. Conditions and their
+`LUMO_ADMIN_EMAILS`) through the normal mail setup. To check that alerts
+arrive, an admin can send a test one with `POST /v1/admin/ops/test-alert`
+(at most once a minute; logged as `alert.test_sent`, audited as
+`ops.alert_test`). Conditions and their
 thresholds:
 
 | Alert key | When | Sent again |

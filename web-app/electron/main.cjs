@@ -24,6 +24,7 @@ const {
   resolveCloudApiBase,
 } = require("./cloudEndpoint.cjs");
 const { copyDatabaseFiles } = require("./dbFiles.cjs");
+const { isSafeExternalUrl, isAppNavigation } = require("./linkPolicy.cjs");
 
 // ── File logger ───────────────────────────────────────────────────────────────
 
@@ -237,6 +238,11 @@ async function startBackend() {
   const env = {
     ...process.env,
     LUMO_PORT: String(apiPort),
+    // Only this machine may reach the local backend. Unset, it would listen on
+    // every network interface, so anyone on the same Wi-Fi could call it, and
+    // it is allowed to reach private addresses (below), which made it a relay
+    // into the user's network. The renderer and the health check use 127.0.0.1.
+    LUMO_HOST: "127.0.0.1",
     LUMO_DB_PATH: dbPathNormalised,
     LUMO_JWT_SECRET: jwtSecret,
     LUMO_ENCRYPTION_KEY: encryptionKey,
@@ -403,10 +409,6 @@ function createMainWindow({ bounds, onShown } = {}) {
   });
   win.on("closed", () => {
     if (mainWindow === win) mainWindow = null;
-  });
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
-    return { action: "deny" };
   });
   logRendererProblems(win, "app");
   win.loadFile(APP_INDEX);
@@ -627,6 +629,34 @@ function registerIpcHandlers() {
     }
   });
 }
+
+/**
+ * Hand a link to the system browser or mail app, but only https, mailto and
+ * http to this machine (`linkPolicy.cjs`); anything else is dropped and logged.
+ */
+function openExternalSafely(url, from) {
+  if (isSafeExternalUrl(url)) {
+    shell.openExternal(url).catch((err) => log(`[main] openExternal failed: ${err?.message ?? err}`));
+  } else {
+    log(`[main] Blocked external link from ${from}: ${String(url).slice(0, 80)}`);
+  }
+}
+
+// Every window and webview gets the same rules: new windows become a link in
+// the system browser (never a window inside the app), the page may not
+// navigate away from its own file, and <webview> tags are refused.
+app.on("web-contents-created", (_event, contents) => {
+  contents.setWindowOpenHandler(({ url }) => {
+    openExternalSafely(url, "window.open");
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (isAppNavigation(url, contents.getURL())) return;
+    event.preventDefault();
+    openExternalSafely(url, "navigation");
+  });
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+});
 
 app.whenReady().then(async () => {
   const logFile = initLogger();
