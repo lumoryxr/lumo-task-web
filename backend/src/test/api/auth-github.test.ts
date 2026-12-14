@@ -33,13 +33,22 @@ function paramFromLocation(location: string | null, key: string): string | null 
   return m ? decodeURIComponent(m[1]) : null;
 }
 
-/** Drive /start and return the minted single-use state. */
-async function mintState(): Promise<string> {
+/** Drive /start and return the minted single-use state plus this browser's cookie. */
+async function startLogin(): Promise<{ state: string; cookie: string; setCookie: string }> {
   const res = await req("GET", "/v1/auth/github/start");
   assert.equal(res.status, 302, "start should redirect when configured");
   const state = paramFromLocation(res.headers.get("location"), "state");
   assert.ok(state, "authorize URL must carry a state");
-  return state!;
+  const setCookie = res.headers.get("set-cookie") ?? "";
+  const m = setCookie.match(/lumo_gh_oauth=([^;]+)/);
+  assert.ok(m, "start must set the browser-binding cookie");
+  return { state: state!, cookie: `lumo_gh_oauth=${m![1]}`, setCookie };
+}
+
+/** Start a login and come back to the callback from the same browser. */
+async function loginCallback(): Promise<Awaited<ReturnType<typeof req>>> {
+  const { state, cookie } = await startLogin();
+  return req("GET", `/v1/auth/github/callback?code=abc&state=${state}`, { headers: { cookie } });
 }
 
 const realExchange = githubOauth.exchangeCode;
@@ -106,11 +115,46 @@ describe("GET /v1/auth/github/callback", () => {
     assert.match(res.headers.get("location") ?? "", /#\/login\?error=oauth/);
   });
 
+  test("/start binds the login to this browser with an HttpOnly, SameSite=Lax cookie", async () => {
+    const { setCookie } = await startLogin();
+    assert.match(setCookie, /HttpOnly/i);
+    assert.match(setCookie, /SameSite=Lax/i);
+    assert.match(setCookie, /Path=\/v1\/auth\/github/);
+    assert.match(setCookie, /Max-Age=600/);
+  });
+
+  test("a login callback without the starting browser's cookie is refused (login CSRF)", async () => {
+    githubOauth.fetchGithubUser = async () => ({ id: "900900", login: "octoCsrf" });
+    const { state, cookie } = await startLogin();
+    // The attacker's link opened in a victim's browser: no cookie.
+    const noCookie = await req("GET", `/v1/auth/github/callback?code=abc&state=${state}`);
+    assert.equal(noCookie.status, 302);
+    assert.match(noCookie.headers.get("location") ?? "", /#\/login\?error=oauth$/);
+    // The state is spent, so the attacker can't use it afterwards either.
+    const replay = await req("GET", `/v1/auth/github/callback?code=abc&state=${state}`, { headers: { cookie } });
+    assert.match(replay.headers.get("location") ?? "", /#\/login\?error=oauth$/);
+  });
+
+  test("a login callback carrying another browser's cookie is refused", async () => {
+    githubOauth.fetchGithubUser = async () => ({ id: "900901", login: "octoOther" });
+    const mine = await startLogin();
+    const other = await startLogin();
+    const cb = await req("GET", `/v1/auth/github/callback?code=abc&state=${mine.state}`, { headers: { cookie: other.cookie } });
+    assert.match(cb.headers.get("location") ?? "", /#\/login\?error=oauth$/);
+  });
+
+  test("the callback clears the binding cookie", async () => {
+    githubOauth.fetchGithubUser = async () => ({ id: "900902", login: "octoClear" });
+    const cb = await loginCallback();
+    assert.match(cb.headers.get("location") ?? "", /#\/oauth\/github\?code=/);
+    assert.match(cb.headers.get("set-cookie") ?? "", /lumo_gh_oauth=;.*Max-Age=0/i);
+  });
+
   test("new GitHub identity creates an account; the same identity logs back into it", async () => {
     githubOauth.fetchGithubUser = async () => ({ id: "900100", login: "octoNew" });
 
     // First sign-in → creates the account and hands off a session code.
-    const cb1 = await req("GET", `/v1/auth/github/callback?code=abc&state=${await mintState()}`);
+    const cb1 = await loginCallback();
     assert.equal(cb1.status, 302);
     const handoff1 = paramFromLocation(cb1.headers.get("location"), "code");
     assert.ok(handoff1, "callback must hand off a one-time code");
@@ -126,7 +170,7 @@ describe("GET /v1/auth/github/callback", () => {
     assert.equal(ex1.body.user.emailVerified, false);
 
     // Second sign-in with the SAME GitHub id → logs into the SAME account.
-    const cb2 = await req("GET", `/v1/auth/github/callback?code=abc&state=${await mintState()}`);
+    const cb2 = await loginCallback();
     const handoff2 = paramFromLocation(cb2.headers.get("location"), "code");
     const ex2 = await req("POST", "/v1/auth/github/exchange", { body: { code: handoff2 } });
     assert.equal(ex2.status, 200);
@@ -138,7 +182,7 @@ describe("GET /v1/auth/github/callback", () => {
       throw new Error("boom");
     };
     githubOauth.fetchGithubUser = async () => ({ id: "900199", login: "shouldNotRun" });
-    const cb = await req("GET", `/v1/auth/github/callback?code=abc&state=${await mintState()}`);
+    const cb = await loginCallback();
     assert.equal(cb.status, 302);
     assert.match(cb.headers.get("location") ?? "", /#\/login\?error=oauth/);
   });
@@ -152,7 +196,7 @@ describe("POST /v1/auth/github/exchange", () => {
   });
 
   test("a handoff code is single-use", async () => {
-    const cb = await req("GET", `/v1/auth/github/callback?code=abc&state=${await mintState()}`);
+    const cb = await loginCallback();
     const handoff = paramFromLocation(cb.headers.get("location"), "code");
 
     const first = await req("POST", "/v1/auth/github/exchange", { body: { code: handoff } });
