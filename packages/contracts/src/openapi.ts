@@ -361,7 +361,7 @@ function buildOperation(route: RouteDef): Record<string, unknown> {
   if (route.request) {
     op.requestBody = {
       required: true,
-      content: { "application/json": { schema: refOrInline(route.request) } },
+      content: { [route.requestContentType ?? "application/json"]: { schema: refOrInline(route.request) } },
     };
   }
 

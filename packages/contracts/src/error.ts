@@ -25,6 +25,7 @@ export const ERROR_CODES = {
   INVALID_ROW: { status: 400, about: "A pushed sync row failed schema validation" },
   MISSING_PARAMS: { status: 400, about: "A required query parameter was absent" },
   WRONG_PASSWORD: { status: 400, about: "Supplied current password was incorrect" },
+  ACCESS_EXCEEDS_REQUEST: { status: 400, about: "Approving an AI app with more access than it asked for" },
   INVALID_RECOVERY_CODE: { status: 400, about: "Recovery code is unknown, malformed, or already used" },
   INVALID_PROJECT: { status: 400, about: "Referenced project does not exist or is not owned by the caller" },
   INVALID_SECTION: { status: 400, about: "Referenced group does not exist in the task's project" },

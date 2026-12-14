@@ -7,12 +7,14 @@
 import { log } from "./logger.js";
 import { pruneAuditEvents } from "./auditStore.js";
 import { pruneAiRequests } from "./aiRequestLog.js";
+import { pruneOAuthServer } from "./oauthServer.js";
 
 const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000;
 
 const JOBS: Array<[string, () => Promise<number>]> = [
   ["audit_events", () => pruneAuditEvents()],
   ["ai_requests", () => pruneAiRequests()],
+  ["mcp_oauth", () => pruneOAuthServer()],
 ];
 
 export async function pruneExpiredLogs(): Promise<void> {
