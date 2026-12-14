@@ -19,6 +19,7 @@ import syncRoutes from "./routes/sync.js";
 import docsRoutes from "./routes/docs.js";
 import oauthServerRoutes from "./routes/oauthServer.js";
 import oauthAppsRoutes from "./routes/oauthApps.js";
+import mcpRoutes from "./routes/mcp.js";
 import habitsRoutes from "./routes/habits.js";
 import countdownsRoutes from "./routes/countdowns.js";
 import projectsRoutes from "./routes/projects.js";
@@ -123,8 +124,11 @@ app.use(
       if (suffixPatterns.some((p) => origin.endsWith(p))) return origin;
       return null;
     },
-    allowHeaders: ["Content-Type", "Authorization"],
+    // MCP-Protocol-Version: sent by MCP clients on /mcp (browser-based ones need it allowed).
+    allowHeaders: ["Content-Type", "Authorization", "MCP-Protocol-Version"],
     allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    // A browser-based MCP client reads where to sign in from this header on a 401.
+    exposeHeaders: ["WWW-Authenticate"],
   })
 );
 
@@ -159,6 +163,8 @@ app.route("/v1", v1);
 app.route("/docs", docsRoutes);
 // OAuth 2.1 for AI apps (MCP): /.well-known/*, /oauth/*. See lib/oauthServer.ts.
 app.route("/", oauthServerRoutes);
+// The MCP endpoint AI apps call with those tokens: /mcp. See routes/mcp.ts.
+app.route("/", mcpRoutes);
 
 // Agent tools (built-in AI chat, MCP) call the REST routes in-process through
 // this app instead of over a loopback socket. See lib/internalApi.ts.

@@ -133,6 +133,7 @@ import {
   OAuthDecisionResponseSchema,
   OAuthGrantListResponseSchema,
 } from "./oauth.js";
+import { McpAuthErrorSchema, McpJsonRpcMessageSchema, McpJsonRpcResponseSchema } from "./mcp.js";
 
 /**
  * The API route registry — the single, executable description of the Lumo HTTP
@@ -1328,6 +1329,52 @@ const feedbackRoutes: RouteDef[] = [
 ];
 
 /**
+ * The MCP endpoint itself: Model Context Protocol over Streamable HTTP,
+ * stateless, plain JSON answers. Authenticated with an OAuth access token from
+ * the routes above (never a /v1 session token). See mcp.ts.
+ */
+const mcpRoutes: RouteDef[] = [
+  {
+    method: "post",
+    path: "/mcp",
+    tag: "AI apps (MCP)",
+    summary: "Send one MCP JSON-RPC message",
+    description:
+      "Methods: initialize, ping, tools/list, tools/call (and the notifications/* a client sends, " +
+      "answered 202). A token granted read only sees and can call only the read tools. " +
+      "Without a valid token the answer is 401 with `WWW-Authenticate: Bearer resource_metadata=…` " +
+      "pointing at /.well-known/oauth-protected-resource/mcp. Rate limited per connection.",
+    auth: "bearer",
+    request: McpJsonRpcMessageSchema,
+    responses: [
+      ok("JSON-RPC response (also used for JSON-RPC errors)", McpJsonRpcResponseSchema),
+      { status: 202, description: "Notification accepted" },
+      { status: 400, description: "Unsupported MCP-Protocol-Version header", schema: McpJsonRpcResponseSchema },
+      { status: 401, description: "No valid access token for /mcp", schema: McpAuthErrorSchema },
+      { status: 429, description: "Too many calls on this connection" },
+    ],
+  },
+  {
+    method: "get",
+    path: "/mcp",
+    tag: "AI apps (MCP)",
+    summary: "Server-sent event stream (not offered)",
+    description: "The server sends no messages of its own, so there is no stream: always 405.",
+    auth: "public",
+    responses: [{ status: 405, description: "No event stream; use POST" }],
+  },
+  {
+    method: "delete",
+    path: "/mcp",
+    tag: "AI apps (MCP)",
+    summary: "End a session (not used)",
+    description: "The endpoint is stateless and issues no session id: always 405.",
+    auth: "public",
+    responses: [{ status: 405, description: "No sessions; nothing to end" }],
+  },
+];
+
+/**
  * Every endpoint the service exposes. Order here is the order tags appear in the
  * rendered documentation.
  */
@@ -1495,6 +1542,7 @@ export const API_ROUTES: readonly RouteDef[] = Object.freeze([
   ...storageRoutes,
   ...feedbackRoutes,
   ...aiAppOAuthRoutes,
+  ...mcpRoutes,
 ]);
 
 /** `GET /v1/tasks/:id` — the canonical key used to diff registry against router. */
