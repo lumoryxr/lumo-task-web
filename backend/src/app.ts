@@ -28,6 +28,7 @@ import { metricsMiddleware, registerMetricsRoute } from "./lib/metrics.js";
 import { STATUS_PAGE_HTML } from "./lib/statusPage.js";
 import { checkReadiness } from "./lib/readiness.js";
 import { noteClientIp } from "./lib/clientIp.js";
+import { isIdUniqueViolation } from "./lib/clientId.js";
 
 const allowedOrigins = (process.env.LUMO_ALLOWED_ORIGINS ?? "")
   .split(",")
@@ -200,6 +201,14 @@ app.onError((err, c) => {
     const code = isBadJson ? "INVALID_JSON" : err.status === 400 ? "BAD_REQUEST" : "HTTP_ERROR";
     const message = isBadJson ? "Malformed JSON body" : err.message;
     return c.json({ error: { code, message } }, err.status);
+  }
+  // Two creates raced with the same client-chosen id: the loser is a client
+  // conflict, not an outage (the normal path answers 409 before inserting).
+  if (isIdUniqueViolation(err)) {
+    return c.json(
+      { error: { code: "ID_TAKEN", message: "This id is already used by another record. Create it without an id, or with a new one." } },
+      409,
+    );
   }
   // Real server fault — log it with the request id (and stack, server-side only)
   // and hand the id back to the caller so a user-reported error is traceable to
