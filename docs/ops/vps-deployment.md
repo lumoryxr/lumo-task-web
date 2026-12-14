@@ -245,8 +245,7 @@ reports. See `backend/src/lib/aiQuota.ts`.
 Months are UTC calendar months. Pro accounts are unlimited. An admin can give one
 account a different limit or extra tokens for one month (`ai_quota_overrides`,
 `ai_quota_grants`). Accounts using their own key are never limited; their usage
-is only recorded. The old `LUMO_AI_CLOUD_GLOBAL_CAP` (calls/month) is no longer
-read.
+is only recorded.
 
 Set the site-wide cap from your monthly budget: tokens = budget ÷ the model's
 price per token (use the output price to be safe).
