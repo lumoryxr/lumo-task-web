@@ -25,6 +25,7 @@ import { hashPassword } from "../lib/password.js";
 import { httpError } from "../lib/errors.js";
 import { createRateLimiter } from "../lib/rateLimit.js";
 import { getClientIp } from "../lib/clientIp.js";
+import { takeSignupSlot } from "../lib/signupLimit.js";
 import { audit } from "../lib/audit.js";
 import { githubOauth } from "../lib/githubOauth.js";
 import { bindGithub, findOwner, touchIdentity } from "../lib/identities.js";
@@ -264,6 +265,13 @@ app.get("/callback", oauthRateLimit, async (c) => {
     } else {
       // …otherwise create a NEW username-only account. GitHub email is NOT
       // auto-trusted: email stays NULL / unverified until the user binds it.
+      // A new account counts toward this IP's daily new-account cap; signing
+      // in to an existing one never does.
+      const slot = await takeSignupSlot(getClientIp(c));
+      if (!slot.ok) {
+        audit("auth.github.register_ip_limited", { ip: clientIp(c) });
+        return c.redirect(`${appBaseUrl(c)}/#/login?error=signup_limited`, 302);
+      }
       const username = await deriveUniqueUsername(ghUser.login);
       const usernameLower = username.toLowerCase();
       userId = "u_" + nanoid(10);
