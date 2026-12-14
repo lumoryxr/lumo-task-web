@@ -18,6 +18,9 @@ import type {
   AiQuota,
   AdminAiUsageResponse,
   AdminAiUserUsage,
+  AdminAuditQuery,
+  AdminAuditResponse,
+  AdminOpsOverview,
 } from "@lumo/contracts";
 import type {
   FeedbackListResponse,
@@ -965,6 +968,21 @@ export const api = {
       { tokens },
     );
     return r.user;
+  },
+
+  /** Admin: the operations overview (accounts, AI calls and quota, security events). */
+  async adminOpsOverview(): Promise<AdminOpsOverview> {
+    return req<AdminOpsOverview>("GET", "/admin/ops/overview");
+  },
+
+  /** Admin: one page of the audit log, newest first (`before` = previous page's cursor). */
+  async adminAudit(query: AdminAuditQuery = {}): Promise<AdminAuditResponse> {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== "") params.set(k, String(v));
+    }
+    const qs = params.toString();
+    return req<AdminAuditResponse>("GET", `/admin/audit${qs ? `?${qs}` : ""}`);
   },
 
   async storageInfo(): Promise<{ dbPath: string; dbDir: string; dbSize: number; dbName: string }> {
