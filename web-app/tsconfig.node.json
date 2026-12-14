@@ -12,6 +12,8 @@
     "vite.config.ts",
     "build-info.ts",
     "build-info.test.ts",
-    "src/types/buildInfo.d.ts"
+    "src/types/buildInfo.d.ts",
+    "csp.ts",
+    "csp.test.ts"
   ]
 }
