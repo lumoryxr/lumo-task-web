@@ -100,6 +100,9 @@ Current audit events:
 | `auth.password_reset.request`          | Reset requested for a known email           |
 | `auth.password_reset.request_unknown`  | Reset requested for an unknown email        |
 | `auth.password_reset.ok` / `…​.fail`    | Reset completed / invalid-or-expired token  |
+| `account.deleted`                      | Account deleted (with the re-auth `method`) |
+| `account.delete.reauth_failed`         | Delete refused: wrong password/code/GitHub  |
+| `account.reauth_code.sent`             | Delete-confirmation code emailed            |
 
 Pass identifiers only (`userId`, `email`, `ip`) — never secrets.
 

@@ -116,6 +116,24 @@ export function AccountPage() {
     );
   }, [githubLinkParam, isSignedIn, searchParams, setSearchParams, finishGithubLink, t]);
 
+  // "Confirm with GitHub" in the delete dialog leaves the app and comes back
+  // to /account?githubReauth=<code> (or =error). Reopen the dialog holding the
+  // code; it is only spent when the user actually presses Delete.
+  const githubReauthParam = searchParams.get("githubReauth");
+  const [githubReauthCode, setGithubReauthCode] = useState<string | null>(null);
+  useEffect(() => {
+    if (!githubReauthParam || !isSignedIn) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("githubReauth");
+    setSearchParams(next, { replace: true });
+    if (githubReauthParam === "error") {
+      toast.error(t("account.delete.reauth.err.github"));
+      return;
+    }
+    setGithubReauthCode(githubReauthParam);
+    setDeleteOpen(true);
+  }, [githubReauthParam, isSignedIn, searchParams, setSearchParams, t]);
+
   async function handleExport() {
     if (exporting) return;
     setExporting(true);
@@ -319,9 +337,11 @@ export function AccountPage() {
       <DeleteAccountDialog
         open={deleteOpen}
         expectedValue={user.email || user.username || ""}
-        onCancel={() => setDeleteOpen(false)}
+        githubCode={githubReauthCode}
+        onCancel={() => { setDeleteOpen(false); setGithubReauthCode(null); }}
         onDeleted={() => {
           setDeleteOpen(false);
+          setGithubReauthCode(null);
           toast.success(t("account.delete.success"));
           navigate("/today");
         }}
@@ -630,30 +650,69 @@ function RegenerateRecoveryButton({ onCode }: { onCode: (code: string) => void }
   );
 }
 
+/** How the delete dialog asks the user to prove the account is theirs. */
+type ReauthMethod = "password" | "email_code" | "github" | "none";
+
 /**
- * Irreversible account-deletion confirmation. Requires the user to type their
- * own email before the destructive action unlocks — a deliberate friction gate
- * so a misclick can never erase an account.
+ * Pick the strongest proof this account can give: its password, else a code
+ * sent to its verified email, else a GitHub confirmation. The server accepts
+ * any one of them; it is the UI that chooses which to ask for.
+ */
+function reauthMethodFor(user: {
+  passwordSet?: boolean;
+  email?: string | null;
+  emailVerified?: boolean;
+  githubLinked?: boolean;
+}): ReauthMethod {
+  if (user.passwordSet !== false) return "password";
+  if (user.email && user.emailVerified !== false) return "email_code";
+  if (user.githubLinked) return "github";
+  return "none";
+}
+
+/**
+ * Irreversible account-deletion confirmation. Two gates: the user retypes
+ * their own email (so a misclick can never erase an account) AND proves the
+ * account is theirs (password, emailed code, or GitHub), so a stolen session
+ * token alone can't delete it.
  */
 function DeleteAccountDialog({
   open,
   expectedValue,
+  githubCode,
   onCancel,
   onDeleted,
 }: {
   open: boolean;
   /** The email (if bound) or username the user must retype to confirm erasure. */
   expectedValue: string;
+  /** A one-time code from a finished "Confirm with GitHub" round trip, if any. */
+  githubCode: string | null;
   onCancel: () => void;
   onDeleted: () => void;
 }) {
   const t = useT();
+  const user = useAuthStore((s) => s.user);
   const deleteAccount = useAuthStore((s) => s.deleteAccount);
+  const method = reauthMethodFor(user);
+  const desktop = isDesktopApp();
   const [confirmText, setConfirmText] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [proofError, setProofError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const reset = () => {
+    setConfirmText("");
+    setPassword("");
+    setCode("");
+    setCodeSent(false);
+    setProofError(null);
+  };
   const close = () => {
     if (busy) return;
-    setConfirmText("");
+    reset();
     onCancel();
   };
   const dialogRef = useModalA11y<HTMLDivElement>(close, open);
@@ -661,19 +720,63 @@ function DeleteAccountDialog({
   if (!open) return null;
 
   const matches = confirmText.trim().toLowerCase() === expectedValue.trim().toLowerCase();
+  const proofReady =
+    method === "password" ? password.length > 0
+    : method === "email_code" ? /^\d{6}$/.test(code.trim())
+    : method === "github" ? Boolean(githubCode)
+    : false;
+  const canDelete = matches && proofReady && !busy;
 
-  async function handleDelete() {
-    if (!matches || busy) return;
-    setBusy(true);
+  async function sendCode() {
+    if (sending) return;
+    setSending(true);
+    setProofError(null);
     try {
-      await deleteAccount();
-      setConfirmText("");
-      onDeleted();
+      await api.sendReauthCode();
+      setCodeSent(true);
+      toast.success(t("account.delete.reauth.codeSent"));
     } catch (e) {
-      presentError(e, "account.delete.err");
-      setBusy(false);
+      presentError(e, "account.delete.reauth.err.send");
+    } finally {
+      setSending(false);
     }
   }
+
+  async function confirmWithGithub() {
+    if (sending) return;
+    setSending(true);
+    try {
+      const { url } = await api.startGithubReauth();
+      window.location.assign(url);
+    } catch (e) {
+      presentError(e, "account.delete.reauth.err.github");
+      setSending(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!canDelete) return;
+    const proof =
+      method === "password" ? { password }
+      : method === "email_code" ? { code: code.trim() }
+      : { github_code: githubCode as string };
+    setBusy(true);
+    setProofError(null);
+    try {
+      await deleteAccount(proof);
+      reset();
+      onDeleted();
+    } catch (e) {
+      setBusy(false);
+      if (e instanceof ApiError && e.code === "REAUTH_FAILED") {
+        setProofError(t(`account.delete.reauth.err.${method}`));
+        return;
+      }
+      presentError(e, "account.delete.err");
+    }
+  }
+
+  const labelStyle = { display: "block", margin: "16px 0 6px", fontSize: 12, color: "var(--text-muted)" } as const;
 
   return createPortal(
     <div
@@ -705,10 +808,7 @@ function DeleteAccountDialog({
           <p style={{ margin: "10px 0 0", fontSize: 13, lineHeight: 1.5, color: "var(--text-secondary)" }}>
             {t("account.delete.modal.body")}
           </p>
-          <label
-            htmlFor="delete-confirm-email"
-            style={{ display: "block", margin: "16px 0 6px", fontSize: 12, color: "var(--text-muted)" }}
-          >
+          <label htmlFor="delete-confirm-email" style={labelStyle}>
             {t("account.delete.modal.prompt")}
           </label>
           <input
@@ -722,6 +822,87 @@ function DeleteAccountDialog({
             className="input"
             style={{ width: "100%" }}
           />
+
+          {method === "password" && (
+            <>
+              <label htmlFor="delete-reauth-password" style={labelStyle}>
+                {t("account.delete.reauth.password")}
+              </label>
+              <input
+                id="delete-reauth-password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => { setPassword(e.target.value); setProofError(null); }}
+                disabled={busy}
+                className="input"
+                style={{ width: "100%" }}
+              />
+            </>
+          )}
+
+          {method === "email_code" && (
+            <>
+              <label htmlFor="delete-reauth-code" style={labelStyle}>
+                {t("account.delete.reauth.code")}
+              </label>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  id="delete-reauth-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={code}
+                  onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setProofError(null); }}
+                  disabled={busy}
+                  className="input"
+                  style={{ flex: 1, minWidth: 0 }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => void sendCode()}
+                  disabled={sending || busy}
+                  aria-busy={sending}
+                >
+                  {codeSent ? t("account.delete.reauth.resend") : t("account.delete.reauth.send")}
+                </button>
+              </div>
+            </>
+          )}
+
+          {method === "github" && (
+            <div style={{ marginTop: 16, fontSize: 13, color: "var(--text-secondary)" }}>
+              {githubCode ? (
+                <p style={{ margin: 0 }}>{t("account.delete.reauth.githubDone")}</p>
+              ) : desktop ? (
+                <p style={{ margin: 0 }}>{t("account.delete.reauth.githubDesktop")}</p>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => void confirmWithGithub()}
+                  disabled={sending || busy}
+                  aria-busy={sending}
+                >
+                  {t("account.delete.reauth.github")}
+                </button>
+              )}
+            </div>
+          )}
+
+          {method === "none" && (
+            <p style={{ margin: "16px 0 0", fontSize: 13, color: "var(--text-secondary)" }}>
+              {t("account.delete.reauth.none")}
+            </p>
+          )}
+
+          {proofError && (
+            <p role="alert" style={{ margin: "8px 0 0", fontSize: 12, color: "var(--status-urgent)" }}>
+              {proofError}
+            </p>
+          )}
         </div>
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, padding: "0 20px 20px" }}>
@@ -736,15 +917,15 @@ function DeleteAccountDialog({
           <button
             type="button"
             onClick={handleDelete}
-            disabled={!matches || busy}
+            disabled={!canDelete}
             aria-busy={busy}
             style={{
               padding: "8px 20px", borderRadius: "var(--radius-md)",
               border: "1px solid rgba(255,107,107,0.4)",
-              background: matches && !busy ? "rgba(255,107,107,0.12)" : "var(--bg-deep)",
-              color: matches && !busy ? "var(--status-urgent)" : "var(--text-faint)",
+              background: canDelete ? "rgba(255,107,107,0.12)" : "var(--bg-deep)",
+              color: canDelete ? "var(--status-urgent)" : "var(--text-faint)",
               fontSize: 13, fontWeight: 600,
-              cursor: matches && !busy ? "pointer" : "not-allowed",
+              cursor: canDelete ? "pointer" : "not-allowed",
             }}
           >
             {busy ? t("account.delete.modal.busy") : t("account.delete.modal.cta")}

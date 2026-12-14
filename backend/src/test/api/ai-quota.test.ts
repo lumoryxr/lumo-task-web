@@ -143,7 +143,7 @@ describe("free tier follows the identity (额度跟着身份走)", () => {
   test("deleting the account and registering again does not unlock it again", async () => {
     const a = await newUserWithToken("qclaimDel");
     assert.deepEqual(await resolveUserLimit(a.userId), FREE);
-    const del = await req("DELETE", "/v1/user", { token: a.token });
+    const del = await req("DELETE", "/v1/user", { token: a.token, body: { password: "password123" } });
     assert.equal(del.status, 200);
 
     const left = await query<{ claimed_by: string }>(
