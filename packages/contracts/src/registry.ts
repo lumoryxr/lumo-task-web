@@ -73,7 +73,7 @@ import {
 } from "./user.js";
 import { SettingsPatchBodySchema, SettingsWireSchema } from "./settings.js";
 import { AdminAuditQuerySchema, AdminAuditResponseSchema } from "./audit.js";
-import { AdminOpsOverviewSchema, AdminOpsTestAlertResponseSchema } from "./ops.js";
+import { AdminOpsOverviewSchema } from "./ops.js";
 import {
   FocusSessionBodySchema,
   FocusSessionResponseSchema,
@@ -1058,22 +1058,6 @@ const aiRoutes: RouteDef[] = [
     responses: [
       ok("Overview", AdminOpsOverviewSchema),
       { status: 403, description: "Caller is not on the admin allow-list" },
-    ],
-  },
-  {
-    method: "post",
-    path: "/v1/admin/ops/test-alert",
-    tag: "Admin",
-    summary: "Send a test alert email (admin)",
-    description:
-      "Emails one test alert to the alert recipients (LUMO_ALERT_EMAILS, else LUMO_ADMIN_EMAILS) through the " +
-      "same path as real alerts, to confirm they arrive. Returns how many addresses it went to and how many " +
-      "the provider accepted, never the addresses. At most once a minute.",
-    auth: "admin",
-    responses: [
-      ok("Sent", AdminOpsTestAlertResponseSchema),
-      { status: 403, description: "Caller is not on the admin allow-list" },
-      { status: 429, description: "TEST_ALERT_LIMITED: a test alert was sent less than a minute ago; see Retry-After" },
     ],
   },
   {

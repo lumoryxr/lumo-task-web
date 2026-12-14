@@ -3,7 +3,6 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import type { AdminAuditEvent, AdminOpsOverview } from "@lumo/contracts";
 import { api } from "@/api/client";
 import { t } from "@/i18n/useT";
-import { ApiError } from "@/api/ApiError";
 import { AdminOpsSection } from "../AdminOpsSection";
 
 const { toastSuccess, toastError } = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn() }));
@@ -101,47 +100,5 @@ describe("AdminOpsSection", () => {
     expect(screen.getByText("on u9")).toBeTruthy();
     expect(api.adminAudit).toHaveBeenLastCalledWith({ before: "c1", limit: 50 });
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
-  });
-});
-
-describe("AdminOpsSection · test alert", () => {
-  async function press() {
-    render(<AdminOpsSection t={t} locale="en" />);
-    fireEvent.click(await screen.findByRole("button", { name: t("admin.ops.testAlert") }));
-  }
-
-  it("says how many alert addresses the test went to", async () => {
-    const spy = vi.spyOn(api, "adminTestAlert").mockResolvedValue({ recipients: 2, sent: 2 });
-    await press();
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(1));
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(toastSuccess.mock.calls[0][0]).toContain("2 of 2");
-  });
-
-  it("explains when no alert addresses are set", async () => {
-    vi.spyOn(api, "adminTestAlert").mockResolvedValue({ recipients: 0, sent: 0 });
-    await press();
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(t("admin.ops.testAlertNoRecipients")));
-  });
-
-  it("flags a partial send", async () => {
-    vi.spyOn(api, "adminTestAlert").mockResolvedValue({ recipients: 2, sent: 1 });
-    await press();
-    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
-    expect(toastError.mock.calls[0][0]).toContain("1 of 2");
-  });
-
-  it("explains the once-a-minute limit", async () => {
-    vi.spyOn(api, "adminTestAlert").mockRejectedValue(
-      new ApiError("limited", { code: "TEST_ALERT_LIMITED", status: 429 }),
-    );
-    await press();
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(t("admin.ops.testAlertLimited")));
-  });
-
-  it("reports any other failure", async () => {
-    vi.spyOn(api, "adminTestAlert").mockRejectedValue(new Error("network"));
-    await press();
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith(t("admin.ops.testAlertError")));
   });
 });

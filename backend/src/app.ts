@@ -25,6 +25,8 @@ import { queryOne } from "./db/client.js";
 import { log, resolveRequestId, resolveTraceContext, runWithCorrelation } from "./lib/logger.js";
 import { bodySizeLimit } from "./lib/bodyLimit.js";
 import { metricsMiddleware, registerMetricsRoute } from "./lib/metrics.js";
+// Registers the business gauges (AI quota used, users) on /metrics.
+import "./lib/businessMetrics.js";
 import { STATUS_PAGE_HTML } from "./lib/statusPage.js";
 import { checkReadiness } from "./lib/readiness.js";
 import { noteClientIp } from "./lib/clientIp.js";

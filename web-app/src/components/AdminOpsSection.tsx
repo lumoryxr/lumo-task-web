@@ -2,8 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import type { AdminAuditEvent, AdminAuditQuery, AdminOpsOverview } from "@lumo/contracts";
 import { api } from "@/api/client";
 import { formatNumber } from "@/lib/numberFormat";
-import { isApiError } from "@/api/ApiError";
-import { toast } from "@/store/useToastStore";
 
 type T = (k: string) => string;
 
@@ -36,40 +34,6 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-/**
- * Emails one test alert to the alert recipients, so an admin can see that
- * alert mail arrives without waiting for something to go wrong. The server
- * answers counts only (never the addresses) and allows one a minute.
- */
-function TestAlertButton({ t }: { t: T }) {
-  const [sending, setSending] = useState(false);
-  const send = async () => {
-    setSending(true);
-    try {
-      const r = await api.adminTestAlert();
-      const counts = { sent: String(r.sent), recipients: String(r.recipients) };
-      if (r.recipients === 0) toast.error(t("admin.ops.testAlertNoRecipients"));
-      else if (r.sent < r.recipients) toast.error(fill(t("admin.ops.testAlertPartial"), counts));
-      else toast.success(fill(t("admin.ops.testAlertSent"), counts));
-    } catch (err) {
-      const limited = isApiError(err) && err.code === "TEST_ALERT_LIMITED";
-      toast.error(t(limited ? "admin.ops.testAlertLimited" : "admin.ops.testAlertError"));
-    } finally {
-      setSending(false);
-    }
-  };
-  return (
-    <button
-      type="button"
-      onClick={send}
-      disabled={sending}
-      className="text-[12px] px-2.5 py-1 rounded-lg text-text-secondary border border-border-faint disabled:opacity-50"
-    >
-      {t("admin.ops.testAlert")}
-    </button>
-  );
-}
-
 function OpsOverview({ t, locale }: { t: T; locale: string }) {
   const [data, setData] = useState<AdminOpsOverview | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -95,7 +59,6 @@ function OpsOverview({ t, locale }: { t: T; locale: string }) {
       <div className="flex items-center mb-5">
         <h2 className="text-[15px] font-semibold text-text-primary">{t("admin.ops.title")}</h2>
         <div className="ml-auto flex items-center gap-2">
-          <TestAlertButton t={t} />
           <button
             type="button"
             onClick={() => setReload((n) => n + 1)}

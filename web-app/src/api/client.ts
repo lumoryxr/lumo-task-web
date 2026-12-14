@@ -21,7 +21,6 @@ import type {
   AdminAuditQuery,
   AdminAuditResponse,
   AdminOpsOverview,
-  AdminOpsTestAlertResponse,
 } from "@lumo/contracts";
 import type {
   FeedbackListResponse,
@@ -974,11 +973,6 @@ export const api = {
   /** Admin: the operations overview (accounts, AI calls and quota, security events). */
   async adminOpsOverview(): Promise<AdminOpsOverview> {
     return req<AdminOpsOverview>("GET", "/admin/ops/overview");
-  },
-
-  /** Admin: email one test alert to the alert recipients (at most once a minute). */
-  async adminTestAlert(): Promise<AdminOpsTestAlertResponse> {
-    return req<AdminOpsTestAlertResponse>("POST", "/admin/ops/test-alert");
   },
 
   /** Admin: one page of the audit log, newest first (`before` = previous page's cursor). */

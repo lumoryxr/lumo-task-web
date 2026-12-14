@@ -3,12 +3,15 @@
  *
  * Self-hosted scrape endpoint — no outward integration. Verifies it is
  * disabled-by-default, token-gated when enabled, emits our HTTP series, and
- * never leaks raw ids into route labels (cardinality/PII guard).
+ * never leaks raw ids into route labels (cardinality/PII guard), and carries
+ * the business series (audit event counts, site AI quota, accounts).
  */
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { setupDb } from "../helpers/index.js";
 import { app } from "../../app.js";
+import { execute } from "../../db/client.js";
+import { currentDay, currentPeriod, globalDailyLimit, quotaSettings } from "../../lib/aiQuota.js";
 
 const TOKEN = "test-metrics-token-abc123";
 
@@ -64,6 +67,38 @@ describe("GET /metrics", () => {
         false,
         "the raw task id leaked into a metric label (cardinality/PII risk)",
       );
+    });
+
+    test("counts audit events by name: a failed sign-in shows up in lumo_audit_events_total", async () => {
+      const read = (t: string) => Number(/^lumo_audit_events_total\{event="auth\.signin\.fail"[^}]*\} (\d+)/m.exec(t)?.[1] ?? 0);
+      const before = read((await scrape({ Authorization: `Bearer ${TOKEN}` })).text);
+      const res = await app.request("/v1/auth/signin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "metrics-nobody-xyz", password: "wrong-password-123" }),
+      });
+      assert.equal(res.status, 401);
+      const after = read((await scrape({ Authorization: `Bearer ${TOKEN}` })).text);
+      assert.equal(after, before + 1);
+    });
+
+    test("reports the site's AI quota used and its caps, read from the database at scrape time", async () => {
+      await execute(
+        `INSERT INTO ai_usage_global (period, tokens, requests) VALUES (:p, 12345, 3)
+         ON CONFLICT(period) DO UPDATE SET tokens = 12345`,
+        { p: currentPeriod() },
+      );
+      await execute(
+        `INSERT INTO ai_usage_global_daily (day, tokens) VALUES (:d, 678)
+         ON CONFLICT(day) DO UPDATE SET tokens = 678`,
+        { d: currentDay() },
+      );
+      const { text } = await scrape({ Authorization: `Bearer ${TOKEN}` });
+      assert.match(text, /^lumo_ai_quota_used_tokens\{scope="month"[^}]*\} 12345$/m);
+      assert.match(text, /^lumo_ai_quota_used_tokens\{scope="day"[^}]*\} 678$/m);
+      assert.match(text, new RegExp(`^lumo_ai_quota_limit_tokens\\{scope="month"[^}]*\\} ${quotaSettings().global}$`, "m"));
+      assert.match(text, new RegExp(`^lumo_ai_quota_limit_tokens\\{scope="day"[^}]*\\} ${globalDailyLimit()}$`, "m"));
+      assert.match(text, /^lumo_users\{[^}]*\} \d+$/m);
     });
   });
 });
