@@ -63,6 +63,8 @@ import {
   GithubLinkStartResponseSchema,
   GithubLinkFinishBodySchema,
   SetPasswordBodySchema,
+  ReauthBodySchema,
+  GithubReauthStartResponseSchema,
 } from "./account.js";
 import {
   UserProfileWireSchema,
@@ -553,6 +555,38 @@ const accountRoutes: RouteDef[] = [
   },
   {
     method: "post",
+    path: "/v1/account/reauth/send-code",
+    tag: "Account",
+    summary: "Email a 6-digit code to confirm an irreversible action",
+    description:
+      "For accounts without a password: sends a code to the bound (verified) email. " +
+      "The code is then given as `code` to the action, e.g. DELETE /v1/user.",
+    auth: "bearer",
+    responses: [
+      ok("Code sent", SendEmailCodeResponseSchema),
+      { status: 409, description: "NOT_ENABLED: the account has no verified email" },
+      { status: 429, description: "CODE_SEND_LIMITED" },
+      { status: 503, description: "EMAIL_UNAVAILABLE" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/account/reauth/github-start",
+    tag: "Account",
+    summary: "Confirm an irreversible action by signing in to the bound GitHub again",
+    description:
+      "Returns GitHub's authorize URL. GitHub comes back through /v1/auth/github/callback, which " +
+      "redirects the browser to /#/account?githubReauth=<code> (or =error); the app gives that code " +
+      "as `github_code` to the action. It only counts for the GitHub account bound to this account.",
+    auth: "bearer",
+    responses: [
+      ok("Where to send the browser", GithubReauthStartResponseSchema),
+      { status: 409, description: "NOT_ENABLED: the account has no GitHub bound" },
+      { status: 501, description: "OAUTH_NOT_CONFIGURED" },
+    ],
+  },
+  {
+    method: "post",
     path: "/v1/account/password/set",
     tag: "Account",
     summary: "Set a first password on an account that has none",
@@ -597,11 +631,16 @@ const userRoutes: RouteDef[] = [
     tag: "User",
     summary: "Delete the account and every row it owns",
     description:
-      "Irreversible right-to-erasure. The caller's tokens stop working immediately because " +
+      "Irreversible right-to-erasure. The caller must prove it is the owner: the password if the " +
+      "account has one, else a code from /v1/account/reauth/send-code, else a GitHub confirmation " +
+      "from /v1/account/reauth/github-start. The caller's tokens stop working immediately because " +
       "the user row backing them is gone.",
     auth: "bearer",
+    request: ReauthBodySchema,
     responses: [
       ok("Account erased", DeleteAccountResponseSchema),
+      { status: 400, description: "VALIDATION_ERROR: no proof given, or a kind this account can't use" },
+      { status: 403, description: "REAUTH_FAILED: wrong password, wrong or expired code, or another GitHub account" },
       { status: 429, description: "Rate limited" },
     ],
   },

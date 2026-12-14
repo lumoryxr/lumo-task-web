@@ -65,6 +65,26 @@ export function codeEmail(code: string, minutes: number): { subject: string; tex
   };
 }
 
+/** A code that confirms deleting the account. Says plainly what it is for. */
+export function reauthCodeEmail(code: string, minutes: number): { subject: string; text: string; html: string } {
+  const zh1 = `你正在删除 Lumo 账号。确认码是 ${code}，${minutes} 分钟内有效，只能用一次。`;
+  const zh2 = "如果不是你本人操作，请不要把这个码告诉任何人，并尽快登录 Lumo 修改密码。";
+  const en1 = `You're deleting your Lumo account. Your confirmation code is ${code}. It works once and expires in ${minutes} minutes.`;
+  const en2 = "If this wasn't you, don't share the code with anyone, and sign in to Lumo to change your password.";
+  return {
+    subject: `Lumo 删除账号确认码 ${code}`,
+    text: `${zh1}\n${zh2}\n\n${en1}\n${en2}`,
+    html:
+      SHELL_OPEN +
+      `<p>${escapeHtml("你正在删除 Lumo 账号 / You're deleting your Lumo account.")}</p>` +
+      `<p style="font-size:28px;font-weight:600;letter-spacing:6px;margin:12px 0">${escapeHtml(code)}</p>` +
+      `<p>${escapeHtml(`${minutes} 分钟内有效，只能用一次。`)} ${escapeHtml(zh2)}</p>` +
+      `<hr style="border:none;border-top:1px solid #eee;margin:20px 0">` +
+      `<p style="color:#555;font-size:13px">${escapeHtml(en1)}<br>${escapeHtml(en2)}</p>` +
+      SHELL_CLOSE,
+  };
+}
+
 /** Sent to the OLD address after the account's email was changed. */
 export function emailReplacedNotice(newAddress: string): { subject: string; text: string; html: string } {
   const masked = maskEmail(newAddress);

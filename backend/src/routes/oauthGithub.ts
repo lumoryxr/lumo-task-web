@@ -177,8 +177,10 @@ async function finishLinkCallback(
   c: Context<{ Variables: Variables }>,
   linkUserId: string | null,
   code: string | undefined,
+  purpose: "link" | "reauth" = "link",
 ): Promise<Response> {
-  const back = (q: string) => c.redirect(`${appBaseUrl(c)}/#/account?githubLink=${q}`, 302);
+  const param = purpose === "reauth" ? "githubReauth" : "githubLink";
+  const back = (q: string) => c.redirect(`${appBaseUrl(c)}/#/account?${param}=${q}`, 302);
   if (!linkUserId || !code) {
     audit("auth.github.link_callback_no_code", { ip: clientIp(c) });
     return back("error");
@@ -193,9 +195,9 @@ async function finishLinkCallback(
   }
   const handoff = nanoid(32);
   await execute(
-    `INSERT INTO github_link_handoffs (code, user_id, github_id, github_login, created_at)
-     VALUES (:code, :uid, :gid, :login, :now)`,
-    { code: handoff, uid: linkUserId, gid: ghUser.id, login: ghUser.login, now: new Date().toISOString() },
+    `INSERT INTO github_link_handoffs (code, user_id, github_id, github_login, created_at, purpose)
+     VALUES (:code, :uid, :gid, :login, :now, :purpose)`,
+    { code: handoff, uid: linkUserId, gid: ghUser.id, login: ghUser.login, now: new Date().toISOString(), purpose },
   );
   return back(encodeURIComponent(handoff));
 }
@@ -219,12 +221,14 @@ app.get("/callback", oauthRateLimit, async (c) => {
     audit("auth.github.state_invalid", { ip: clientIp(c) });
     return c.redirect(`${appBaseUrl(c)}/#/login?error=oauth`, 302);
   }
-  if (consumed.purpose === "link") {
+  if (consumed.purpose === "link" || consumed.purpose === "reauth") {
+    const purpose = consumed.purpose;
     try {
-      return await finishLinkCallback(c, consumed.userId, code);
+      return await finishLinkCallback(c, consumed.userId, code, purpose);
     } catch {
-      audit("auth.github.link_callback_failed", { ip: clientIp(c) });
-      return c.redirect(`${appBaseUrl(c)}/#/account?githubLink=error`, 302);
+      audit("auth.github.link_callback_failed", { purpose, ip: clientIp(c) });
+      const param = purpose === "reauth" ? "githubReauth" : "githubLink";
+      return c.redirect(`${appBaseUrl(c)}/#/account?${param}=error`, 302);
     }
   }
   if (!code) {

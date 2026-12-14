@@ -20,6 +20,8 @@ const SOURCE_ENTRIES = Object.entries(RAW_SOURCES).filter(
  * expand dynamic keys it cannot statically resolve. Update when a domain grows.
  */
 const DYNAMIC_KEY_FAMILIES: Record<string, string[]> = {
+  // ReauthMethod (AccountPage DeleteAccountDialog) — inline wrong-proof message
+  "account.delete.reauth.err.": ["password", "email_code", "github", "none"],
   // HabitFrequency union (types/task.ts) — used by HabitFormModal / HabitCard
   "habit.freq.": ["daily", "weekdays", "weekend", "days_of_week", "times_per_week", "interval"],
   // weekday tokens — HabitFormModal day toggles + HabitCalendarModal headers
