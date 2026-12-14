@@ -51,15 +51,28 @@ export function auditEmailHash(email: string): string {
   return createHmac("sha256", key).update(email.trim().toLowerCase()).digest("hex").slice(0, 24);
 }
 
+/**
+ * Keyed hash of a username someone typed at sign-in. What is typed there is
+ * not always a username (people paste passwords into the wrong box), so it is
+ * never kept in clear; the same name still gives the same hash, so an admin
+ * who knows a name can find its failed attempts.
+ */
+export function auditUsernameHash(username: string): string {
+  const secret = assertStrongSecret("LUMO_ENCRYPTION_KEY", process.env.LUMO_ENCRYPTION_KEY);
+  const key = createHmac("sha256", secret).update("lumo/audit-username/v1").digest();
+  return createHmac("sha256", key).update(username.trim().toLowerCase()).digest("hex").slice(0, 24);
+}
+
 function str(v: unknown): string | null {
   return typeof v === "string" && v.length > 0 ? v.slice(0, 128) : null;
 }
 
 /** Split audit fields into the row's columns and its details JSON. */
 export function toAuditRow(event: string, fields: Record<string, unknown>) {
-  const { userId, targetUserId, ip, email, ...rest } = fields;
+  const { userId, targetUserId, ip, email, typedUsername, ...rest } = fields;
   const details: Record<string, unknown> = { ...(redactForLog(rest) as Record<string, unknown>) };
   if (typeof email === "string" && email) details.emailHash = auditEmailHash(email);
+  if (typeof typedUsername === "string" && typedUsername) details.usernameHash = auditUsernameHash(typedUsername);
   let detailsJson = JSON.stringify(details);
   if (detailsJson.length > MAX_DETAILS_CHARS) detailsJson = JSON.stringify({ truncated: true });
   return {

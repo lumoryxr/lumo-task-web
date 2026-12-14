@@ -15,25 +15,38 @@
  *
  * An `email` field is never written out in clear: both the log line and the
  * table get `emailHash` instead (a keyed hash, the same for the same address),
- * so an admin who knows an address can still find its events.
+ * so an admin who knows an address can still find its events. A
+ * `typedUsername` field (what someone typed at sign-in, which may be a
+ * password pasted into the wrong box) becomes `usernameHash` the same way.
  */
 import { log } from "./logger.js";
-import { auditEmailHash, persistAudit } from "./auditStore.js";
+import { auditEmailHash, auditUsernameHash, persistAudit } from "./auditStore.js";
 
-function withoutClearEmail(fields: Record<string, unknown>): Record<string, unknown> {
-  if (typeof fields.email !== "string" || !fields.email) return fields;
-  const { email, ...rest } = fields;
-  let emailHash: string;
+function hashOrUnavailable(hash: (v: string) => string, value: string): string {
   try {
-    emailHash = auditEmailHash(email);
+    return hash(value);
   } catch {
-    emailHash = "unavailable";
+    return "unavailable";
   }
-  return { ...rest, emailHash };
+}
+
+function withoutClearIdentifiers(fields: Record<string, unknown>): Record<string, unknown> {
+  let out = fields;
+  if (typeof out.email === "string" && out.email) {
+    const { email, ...rest } = out;
+    out = { ...rest, emailHash: hashOrUnavailable(auditEmailHash, email as string) };
+  }
+  if ("typedUsername" in out) {
+    const { typedUsername, ...rest } = out;
+    out = typeof typedUsername === "string" && typedUsername
+      ? { ...rest, usernameHash: hashOrUnavailable(auditUsernameHash, typedUsername) }
+      : rest;
+  }
+  return out;
 }
 
 export function audit(event: string, fields: Record<string, unknown> = {}): void {
-  const safe = withoutClearEmail(fields);
+  const safe = withoutClearIdentifiers(fields);
   log("info", { category: "audit", audit: event, ...safe });
   persistAudit(event, safe);
 }
