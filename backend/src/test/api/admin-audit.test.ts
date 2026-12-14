@@ -12,6 +12,7 @@ import { AdminAuditResponseSchema } from "@lumo/contracts";
 import { audit } from "../../lib/audit.js";
 import {
   auditEmailHash,
+  auditUsernameHash,
   flushAuditWrites,
   pruneAuditEvents,
   toAuditRow,
@@ -64,13 +65,32 @@ describe("persistence", () => {
     assert.equal(full?.request_id, "req-audit-test-1");
   });
 
-  test("a failed sign-in is recorded without a user id", async () => {
+  test("a wrong password is recorded against the account, without what was typed", async () => {
     await req("POST", "/v1/auth/signin", { body: { username: user.username, password: "wrong-password" } });
+    await flushAuditWrites();
+    const row = await queryOne<{ user_id: string | null; target_user_id: string | null; details_json: string }>(
+      "SELECT user_id, target_user_id, details_json FROM audit_events WHERE event = 'auth.signin.fail' AND target_user_id = :id",
+      { id: user.userId },
+    );
+    assert.ok(row, "failed sign-in row present, findable by the account");
+    assert.equal(row.user_id, null, "nobody is signed in");
+    const d = JSON.parse(row.details_json);
+    assert.equal(d.reason, "bad_password");
+    assert.equal(d.username, undefined);
+  });
+
+  test("an unknown typed username is kept only as a keyed hash", async () => {
+    // People sometimes type a password into the username box.
+    const typed = "Maybe-My-Password-42";
+    await req("POST", "/v1/auth/signin", { body: { username: typed, password: "whatever123" } });
+    await flushAuditWrites();
+    const all = await query<{ details_json: string }>("SELECT details_json FROM audit_events");
+    for (const r of all) assert.ok(!r.details_json.toLowerCase().includes("maybe-my-password"), "no clear typed username");
     const rows = await rowsFor("auth.signin.fail");
-    const mine = rows.find((r) => JSON.parse(r.details_json).username === user.username);
-    assert.ok(mine, "failed sign-in row present");
-    assert.equal(mine.user_id, null);
-    assert.equal(JSON.parse(mine.details_json).reason, "bad_password");
+    const hashed = rows.map((r) => JSON.parse(r.details_json)).find((d) => d.usernameHash === auditUsernameHash(typed));
+    assert.ok(hashed, "row carries usernameHash");
+    assert.equal(hashed.reason, "no_user");
+    assert.equal(auditUsernameHash(typed), auditUsernameHash(typed.toLowerCase()), "hash ignores case");
   });
 
   test("token refreshes stay in the log stream only", async () => {
@@ -97,6 +117,13 @@ describe("persistence", () => {
     assert.notEqual(d.token, "abc");
     const big = toAuditRow("x.test", { blob: "a".repeat(5000) });
     assert.deepEqual(JSON.parse(big.details_json), { truncated: true });
+  });
+
+  test("a typed username written straight to the row is hashed too", () => {
+    const row = toAuditRow("x.test", { typedUsername: "SomeName" });
+    const d = JSON.parse(row.details_json);
+    assert.equal(d.typedUsername, undefined);
+    assert.equal(d.usernameHash, auditUsernameHash("somename"));
   });
 
   test("LUMO_AUDIT_DB=0 turns the table writes off", async () => {
