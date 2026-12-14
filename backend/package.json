@@ -25,21 +25,21 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.19.19",
-    "@hono/swagger-ui": "^0.6.2",
+    "@hono/swagger-ui": "^0.6.3",
     "@hono/zod-validator": "^0.9.1",
     "@libsql/client": "^0.18.0",
     "@lumo/contracts": "file:../packages/contracts",
     "bcryptjs": "^2.4.3",
-    "hono": "^4.13.23",
+    "hono": "^4.13.24",
     "jose": "^5.10.0",
     "nanoid": "^5.1.16",
     "prom-client": "^15.1.3",
-    "undici": "^7.30.2",
+    "undici": "^7.30.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "tsx": "^4.23.15",
     "typescript": "^5.8.3"
   }
