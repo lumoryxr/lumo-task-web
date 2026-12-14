@@ -2,6 +2,7 @@ import { query, execute, execRaw, batch, prepareLocalDatabase } from "./client.j
 import { settlePendingClaims } from "../lib/quotaClaims.js";
 import { pruneAiRequests } from "../lib/aiRequestLog.js";
 import { pruneAuditEvents } from "../lib/auditStore.js";
+import { pruneOAuthServer } from "../lib/oauthServer.js";
 
 // The backend NEVER seeds any account, in any environment. There is no default
 // or demo user: real users register via POST /v1/auth/register, and test
@@ -1291,6 +1292,82 @@ async function migrateAccountIdentities(): Promise<void> {
     await execRaw("ALTER TABLE github_link_handoffs ADD COLUMN purpose TEXT NOT NULL DEFAULT 'link'");
   }
   await execRaw("DELETE FROM github_link_handoffs WHERE created_at < datetime('now', '-1 days')");
+
+  // ── AI apps over OAuth (MCP) ─────────────────────────────────────────────────
+  // Lumo is the authorization server for AI apps that connect to /mcp. Every
+  // secret (client secret, code, token) is stored only as its SHA-256 hash.
+  // See lib/oauthServer.ts.
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
+      client_id        TEXT PRIMARY KEY,
+      secret_hash      TEXT,
+      name             TEXT,
+      redirect_uris    TEXT NOT NULL,
+      token_auth       TEXT NOT NULL DEFAULT 'none',
+      created_at       TEXT NOT NULL,
+      last_used_at     TEXT
+    )
+  `);
+  // A started authorization waiting for the user on the consent page.
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS mcp_oauth_requests (
+      id               TEXT PRIMARY KEY,
+      client_id        TEXT NOT NULL,
+      redirect_uri     TEXT NOT NULL,
+      code_challenge   TEXT NOT NULL,
+      access           TEXT NOT NULL,
+      state            TEXT,
+      resource         TEXT NOT NULL,
+      created_at       TEXT NOT NULL,
+      expires_at       TEXT NOT NULL,
+      used_at          TEXT
+    )
+  `);
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS mcp_oauth_codes (
+      code_hash        TEXT PRIMARY KEY,
+      client_id        TEXT NOT NULL,
+      user_id          TEXT NOT NULL,
+      access           TEXT NOT NULL,
+      redirect_uri     TEXT NOT NULL,
+      code_challenge   TEXT NOT NULL,
+      resource         TEXT NOT NULL,
+      session_version  INTEGER NOT NULL,
+      expires_at       TEXT NOT NULL,
+      used_at          TEXT,
+      grant_id         TEXT
+    )
+  `);
+  // One row per connected app per account: what the "connected AI apps" list
+  // shows and what disconnecting ends.
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS mcp_oauth_grants (
+      id               TEXT PRIMARY KEY,
+      user_id          TEXT NOT NULL,
+      client_id        TEXT NOT NULL,
+      access           TEXT NOT NULL,
+      resource         TEXT NOT NULL,
+      session_version  INTEGER NOT NULL,
+      created_at       TEXT NOT NULL,
+      last_used_at     TEXT,
+      revoked_at       TEXT
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_mcp_oauth_grants_user ON mcp_oauth_grants(user_id)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_mcp_oauth_grants_client ON mcp_oauth_grants(client_id)");
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
+      token_hash       TEXT PRIMARY KEY,
+      grant_id         TEXT NOT NULL,
+      user_id          TEXT NOT NULL,
+      kind             TEXT NOT NULL,
+      created_at       TEXT NOT NULL,
+      expires_at       TEXT NOT NULL,
+      used_at          TEXT
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_grant ON mcp_oauth_tokens(grant_id)");
+  await pruneOAuthServer();
 }
 
 // When run directly as a script

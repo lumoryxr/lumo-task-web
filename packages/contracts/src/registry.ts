@@ -118,6 +118,22 @@ import {
   AdminFeedbackUpdateResponseSchema,
 } from "./feedback.js";
 
+import {
+  OAuthProtectedResourceMetadataSchema,
+  OAuthAuthorizationServerMetadataSchema,
+  OAuthClientRegistrationBodySchema,
+  OAuthClientRegistrationResponseSchema,
+  OAuthAuthorizeQuerySchema,
+  OAuthTokenBodySchema,
+  OAuthTokenResponseSchema,
+  OAuthRevokeBodySchema,
+  OAuthErrorSchema,
+  OAuthAuthorizationRequestWireSchema,
+  OAuthDecisionBodySchema,
+  OAuthDecisionResponseSchema,
+  OAuthGrantListResponseSchema,
+} from "./oauth.js";
+
 /**
  * The API route registry — the single, executable description of the Lumo HTTP
  * surface.
@@ -182,8 +198,14 @@ export interface RouteDef {
   summary: string;
   description?: string;
   auth: AuthMode;
-  /** JSON request-body schema, for methods that take one. */
+  /** Request-body schema, for methods that take one. */
   request?: z.ZodTypeAny;
+  /**
+   * Media type of `request`. Defaults to `application/json`; the OAuth token
+   * and revocation endpoints take `application/x-www-form-urlencoded`, as the
+   * OAuth RFCs require.
+   */
+  requestContentType?: string;
   /** Query-string schema, where the route validates one. */
   query?: z.ZodTypeAny;
   /**
@@ -1309,6 +1331,152 @@ const feedbackRoutes: RouteDef[] = [
  * Every endpoint the service exposes. Order here is the order tags appear in the
  * rendered documentation.
  */
+/**
+ * OAuth 2.1 authorization server for AI apps (MCP). The endpoints outside /v1
+ * speak the OAuth RFCs (form bodies, `{ error, error_description }` errors);
+ * the /v1/oauth/* ones back the web app's consent page and "connected apps"
+ * list. See oauth.ts.
+ */
+const oauthErr = (status: number, description: string): ResponseDef => ({
+  status,
+  description,
+  schema: OAuthErrorSchema,
+});
+
+const aiAppOAuthRoutes: RouteDef[] = [
+  {
+    method: "get",
+    path: "/.well-known/oauth-protected-resource",
+    tag: "AI apps (OAuth)",
+    summary: "Protected resource metadata for the MCP endpoint (RFC 9728)",
+    auth: "public",
+    responses: [ok("Where to get a token for /mcp", OAuthProtectedResourceMetadataSchema)],
+  },
+  {
+    method: "get",
+    path: "/.well-known/oauth-protected-resource/mcp",
+    tag: "AI apps (OAuth)",
+    summary: "Protected resource metadata, path-suffixed form (RFC 9728 §3.1)",
+    description: "Same document as /.well-known/oauth-protected-resource; clients try this one first.",
+    auth: "public",
+    responses: [ok("Where to get a token for /mcp", OAuthProtectedResourceMetadataSchema)],
+  },
+  {
+    method: "get",
+    path: "/.well-known/oauth-authorization-server",
+    tag: "AI apps (OAuth)",
+    summary: "Authorization server metadata (RFC 8414)",
+    auth: "public",
+    responses: [ok("Endpoints and capabilities", OAuthAuthorizationServerMetadataSchema)],
+  },
+  {
+    method: "post",
+    path: "/oauth/register",
+    tag: "AI apps (OAuth)",
+    summary: "Register an AI app (Dynamic Client Registration, RFC 7591)",
+    description:
+      "Open registration, as MCP clients expect. Redirect URIs must be https, or http on a " +
+      "loopback host for local tools. Rate limited per IP; a client never used for 30 days " +
+      "is removed.",
+    auth: "public",
+    request: OAuthClientRegistrationBodySchema,
+    responses: [
+      created("Client registered", OAuthClientRegistrationResponseSchema),
+      oauthErr(400, "invalid_redirect_uri or invalid_client_metadata"),
+      { status: 429, description: "Too many registrations from this IP" },
+    ],
+  },
+  {
+    method: "get",
+    path: "/oauth/authorize",
+    tag: "AI apps (OAuth)",
+    summary: "Start an authorization (PKCE S256 required)",
+    description:
+      "Checks the client and redirect URI, stores the request for 10 minutes and sends the " +
+      "browser to the web app's consent page. Errors about the client or redirect URI are " +
+      "shown as a page; any other error goes back to the redirect URI as `error=`.",
+    auth: "public",
+    query: OAuthAuthorizeQuerySchema,
+    responses: [
+      { status: 302, description: "To the consent page, or back to the client with an error" },
+      { status: 400, description: "Unknown client or redirect URI (HTML page)", contentType: "text/html" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/oauth/token",
+    tag: "AI apps (OAuth)",
+    summary: "Exchange a code, or refresh, for tokens",
+    description:
+      "grant_type `authorization_code` (with code_verifier) or `refresh_token`. Refresh " +
+      "tokens rotate: each one works once, and presenting a used one ends the whole grant.",
+    auth: "public",
+    request: OAuthTokenBodySchema,
+    requestContentType: "application/x-www-form-urlencoded",
+    responses: [
+      ok("Tokens issued", OAuthTokenResponseSchema),
+      oauthErr(400, "invalid_request, invalid_grant, unsupported_grant_type or invalid_target"),
+      oauthErr(401, "invalid_client"),
+      { status: 429, description: "Too many token requests" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/oauth/revoke",
+    tag: "AI apps (OAuth)",
+    summary: "Revoke a token (RFC 7009)",
+    description: "Revoking either token of a grant ends the grant. Unknown tokens are answered 200 too.",
+    auth: "public",
+    request: OAuthRevokeBodySchema,
+    requestContentType: "application/x-www-form-urlencoded",
+    responses: [ok("Revoked (or nothing to revoke)"), oauthErr(400, "invalid_request")],
+  },
+  {
+    method: "get",
+    path: "/v1/oauth/requests/:id",
+    tag: "AI apps (OAuth)",
+    summary: "Read a pending authorization for the consent page",
+    auth: "bearer",
+    responses: [
+      ok("The app and the access it asks for", OAuthAuthorizationRequestWireSchema),
+      notFound("Unknown, expired or already answered request"),
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/oauth/requests/:id/decision",
+    tag: "AI apps (OAuth)",
+    summary: "Approve or deny a pending authorization",
+    description:
+      "Approving creates the grant for the signed-in account and returns the app's redirect " +
+      "URI with a one-time code (valid 1 minute); denying returns it with error=access_denied.",
+    auth: "bearer",
+    request: OAuthDecisionBodySchema,
+    responses: [
+      ok("Where to send the browser", OAuthDecisionResponseSchema),
+      { status: 400, description: "ACCESS_EXCEEDS_REQUEST: more access than the app asked for" },
+      notFound("Unknown, expired or already answered request"),
+    ],
+  },
+  {
+    method: "get",
+    path: "/v1/oauth/grants",
+    tag: "AI apps (OAuth)",
+    summary: "List the AI apps connected to this account",
+    auth: "bearer",
+    responses: [ok("Connected apps, newest first", OAuthGrantListResponseSchema)],
+  },
+  {
+    method: "delete",
+    path: "/v1/oauth/grants/:id",
+    tag: "AI apps (OAuth)",
+    summary: "Disconnect an AI app",
+    description: "Its tokens stop working at once.",
+    auth: "bearer",
+    responses: [noContent("Disconnected"), notFound()],
+  },
+];
+
 export const API_ROUTES: readonly RouteDef[] = Object.freeze([
   ...infraRoutes,
   ...authRoutes,
@@ -1326,6 +1494,7 @@ export const API_ROUTES: readonly RouteDef[] = Object.freeze([
   ...syncRoutes,
   ...storageRoutes,
   ...feedbackRoutes,
+  ...aiAppOAuthRoutes,
 ]);
 
 /** `GET /v1/tasks/:id` — the canonical key used to diff registry against router. */

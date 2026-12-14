@@ -17,6 +17,8 @@ import adminOpsRoutes from "./routes/adminOps.js";
 import storageRoutes from "./routes/storage.js";
 import syncRoutes from "./routes/sync.js";
 import docsRoutes from "./routes/docs.js";
+import oauthServerRoutes from "./routes/oauthServer.js";
+import oauthAppsRoutes from "./routes/oauthApps.js";
 import habitsRoutes from "./routes/habits.js";
 import countdownsRoutes from "./routes/countdowns.js";
 import projectsRoutes from "./routes/projects.js";
@@ -151,9 +153,12 @@ v1.route("/admin/feedback", adminFeedbackRoutes);
 v1.route("/admin", adminAiRoutes);
 v1.route("/admin", adminAuditRoutes);
 v1.route("/admin", adminOpsRoutes);
+v1.route("/oauth", oauthAppsRoutes);
 
 app.route("/v1", v1);
 app.route("/docs", docsRoutes);
+// OAuth 2.1 for AI apps (MCP): /.well-known/*, /oauth/*. See lib/oauthServer.ts.
+app.route("/", oauthServerRoutes);
 
 // Agent tools (built-in AI chat, MCP) call the REST routes in-process through
 // this app instead of over a loopback socket. See lib/internalApi.ts.

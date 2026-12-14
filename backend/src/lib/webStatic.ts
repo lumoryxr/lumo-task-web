@@ -29,6 +29,9 @@ function isReservedApiPath(path: string): boolean {
     path.startsWith("/v1/") ||
     path === "/docs" ||
     path.startsWith("/docs/") ||
+    path === "/mcp" ||
+    path.startsWith("/oauth/") ||
+    path.startsWith("/.well-known/") ||
     path.startsWith("/assets/")  // Static assets: 404, never SPA fallback
   );
 }

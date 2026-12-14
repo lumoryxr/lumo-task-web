@@ -63,6 +63,9 @@ export const USER_SCOPED_TABLES = [
   "ai_reservations",
   "ai_quota_overrides",
   "ai_quota_grants",
+  "mcp_oauth_codes",
+  "mcp_oauth_grants",
+  "mcp_oauth_tokens",
 ] as const;
 
 app.get("/", authMiddleware, async (c) => {
