@@ -29,6 +29,7 @@ import { decodeCursor, encodeCursor, type CursorPos } from "../lib/cursor.js";
 import type { Variables } from "../env.js";
 import type { ProjectRow, TaskRow } from "../db/rows.js";
 import { parseSections, parseStages } from "./projects.js";
+import { claimClientId, idTaken } from "../lib/clientId.js";
 
 const app = new Hono<{ Variables: Variables }>();
 app.use("/*", authMiddleware);
@@ -225,6 +226,11 @@ app.post("/", taskMutateLimit, validate("json", TaskCreateBodySchema), async (c)
   const userId = c.get("userId") as string;
   const body = c.req.valid("json");
   const id = body.id ?? ("t_" + nanoid(10));
+  // A client id may be a replay of this account's own create, or clash with
+  // someone else's record (ids are global primary keys).
+  const claim = await claimClientId<TaskRow>("tasks", body.id, userId);
+  if (claim.kind === "replay") return c.json(rowToTask(claim.row), 201);
+  if (claim.kind === "taken") return idTaken(c);
   const now = new Date().toISOString();
   // `updated_at` is the LWW/cursor key — it MUST be an HLC, never a plain ISO
   // string (3 fractional digits would sort before synced 6-digit values).

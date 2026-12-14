@@ -28,6 +28,7 @@ import { metricsMiddleware, registerMetricsRoute } from "./lib/metrics.js";
 import { STATUS_PAGE_HTML } from "./lib/statusPage.js";
 import { checkReadiness } from "./lib/readiness.js";
 import { noteClientIp } from "./lib/clientIp.js";
+import { isIdUniqueViolation } from "./lib/clientId.js";
 
 const allowedOrigins = (process.env.LUMO_ALLOWED_ORIGINS ?? "")
   .split(",")
@@ -36,6 +37,22 @@ const allowedOrigins = (process.env.LUMO_ALLOWED_ORIGINS ?? "")
 
 const exactOrigins = allowedOrigins.filter((o) => !o.startsWith("."));
 const suffixPatterns = allowedOrigins.filter((o) => o.startsWith("."));
+
+/**
+ * A local dev server origin: plain http on a loopback host, any port. Parsed,
+ * not prefix-matched, so `http://localhost.evil.example` and
+ * `http://localhost@evil.example` are not mistaken for localhost.
+ */
+const LOCAL_DEV_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+function isLocalDevOrigin(origin: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(origin);
+  } catch {
+    return false;
+  }
+  return u.protocol === "http:" && LOCAL_DEV_HOSTS.has(u.hostname) && u.origin === origin;
+}
 
 type AppVariables = { requestId: string; traceId: string; spanId: string };
 export const app = new Hono<{ Variables: AppVariables }>();
@@ -96,7 +113,7 @@ app.use(
       // No Origin header → server-to-server / Electron IPC (safe, no ACAO header added)
       // "null" Origin → Electron file:// renderer; return "null" not wildcard "*"
       if (!origin || origin === "null") return origin || null;
-      if (origin.startsWith("http://localhost") || origin.startsWith("http://127.0.0.1")) return origin;
+      if (isLocalDevOrigin(origin)) return origin;
       if (exactOrigins.includes(origin)) return origin;
       if (suffixPatterns.some((p) => origin.endsWith(p))) return origin;
       return null;
@@ -184,6 +201,14 @@ app.onError((err, c) => {
     const code = isBadJson ? "INVALID_JSON" : err.status === 400 ? "BAD_REQUEST" : "HTTP_ERROR";
     const message = isBadJson ? "Malformed JSON body" : err.message;
     return c.json({ error: { code, message } }, err.status);
+  }
+  // Two creates raced with the same client-chosen id: the loser is a client
+  // conflict, not an outage (the normal path answers 409 before inserting).
+  if (isIdUniqueViolation(err)) {
+    return c.json(
+      { error: { code: "ID_TAKEN", message: "This id is already used by another record. Create it without an id, or with a new one." } },
+      409,
+    );
   }
   // Real server fault — log it with the request id (and stack, server-side only)
   // and hand the id back to the caller so a user-reported error is traceable to

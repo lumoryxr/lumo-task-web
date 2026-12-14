@@ -60,6 +60,7 @@ export const ERROR_CODES = {
   EMAIL_UNCHANGED: { status: 409, about: "That address is already the account's bound email" },
   PASSWORD_ALREADY_SET: { status: 409, about: "The account already has a password; change it with the current one instead" },
   PASSWORD_REQUIRED: { status: 409, about: "The change would leave the account without a way to sign in or recover; set a password first" },
+  ID_TAKEN: { status: 409, about: "The client-chosen id is already used by another record; create without an id or with a new one" },
   WRITE_CONFLICT: { status: 409, about: "The record kept changing while saving; retry the request" },
   // 429 — too many requests
   CODE_SEND_LIMITED: { status: 429, about: "Too many verification codes requested; see Retry-After" },

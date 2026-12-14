@@ -5661,7 +5661,7 @@
         ],
         "responses": {
           "201": {
-            "description": "The created task",
+            "description": "The created task, or the existing one when the same account replays a client id",
             "content": {
               "application/json": {
                 "schema": {
@@ -5682,6 +5682,16 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID_TAKEN: the client-chosen id belongs to another record",
             "content": {
               "application/json": {
                 "schema": {
@@ -6390,7 +6400,7 @@
         ],
         "responses": {
           "201": {
-            "description": "The created person",
+            "description": "The created person, or the existing one when the same account replays a client id",
             "content": {
               "application/json": {
                 "schema": {
@@ -6411,6 +6421,16 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID_TAKEN: the client-chosen id belongs to another record",
             "content": {
               "application/json": {
                 "schema": {
@@ -6644,7 +6664,7 @@
         ],
         "responses": {
           "201": {
-            "description": "The created project",
+            "description": "The created project, or the existing one when the same account replays a client id",
             "content": {
               "application/json": {
                 "schema": {
@@ -6665,6 +6685,16 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID_TAKEN: the client-chosen id belongs to another record",
             "content": {
               "application/json": {
                 "schema": {
@@ -7110,7 +7140,7 @@
         ],
         "responses": {
           "201": {
-            "description": "The created habit",
+            "description": "The created habit, or the existing one when the same account replays a client id",
             "content": {
               "application/json": {
                 "schema": {
@@ -7131,6 +7161,16 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID_TAKEN: the client-chosen id belongs to another record",
             "content": {
               "application/json": {
                 "schema": {
@@ -7778,7 +7818,7 @@
         ],
         "responses": {
           "201": {
-            "description": "The created countdown",
+            "description": "The created countdown, or the existing one when the same account replays a client id",
             "content": {
               "application/json": {
                 "schema": {
@@ -7799,6 +7839,16 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID_TAKEN: the client-chosen id belongs to another record",
             "content": {
               "application/json": {
                 "schema": {

@@ -671,7 +671,10 @@ const taskRoutes: RouteDef[] = [
     summary: "Create a task",
     auth: "bearer",
     request: TaskCreateBodySchema,
-    responses: [created("The created task", TaskWireSchema)],
+    responses: [
+      created("The created task, or the existing one when the same account replays a client id", TaskWireSchema),
+      { status: 409, description: "ID_TAKEN: the client-chosen id belongs to another record" },
+    ],
   },
   {
     method: "get",
@@ -768,7 +771,10 @@ const peopleRoutes: RouteDef[] = [
     summary: "Create a person",
     auth: "bearer",
     request: PersonCreateBodySchema,
-    responses: [created("The created person", PersonWireSchema)],
+    responses: [
+      created("The created person, or the existing one when the same account replays a client id", PersonWireSchema),
+      { status: 409, description: "ID_TAKEN: the client-chosen id belongs to another record" },
+    ],
   },
   {
     method: "patch",
@@ -808,7 +814,10 @@ const projectRoutes: RouteDef[] = [
     summary: "Create a project",
     auth: "bearer",
     request: ProjectCreateBodySchema,
-    responses: [created("The created project", ProjectWireSchema)],
+    responses: [
+      created("The created project, or the existing one when the same account replays a client id", ProjectWireSchema),
+      { status: 409, description: "ID_TAKEN: the client-chosen id belongs to another record" },
+    ],
   },
   {
     method: "patch",
@@ -854,7 +863,10 @@ const habitRoutes: RouteDef[] = [
     summary: "Create a habit",
     auth: "bearer",
     request: HabitCreateBodySchema,
-    responses: [created("The created habit", HabitWireSchema)],
+    responses: [
+      created("The created habit, or the existing one when the same account replays a client id", HabitWireSchema),
+      { status: 409, description: "ID_TAKEN: the client-chosen id belongs to another record" },
+    ],
   },
   {
     method: "patch",
@@ -925,7 +937,10 @@ const countdownRoutes: RouteDef[] = [
     summary: "Create a countdown event",
     auth: "bearer",
     request: CountdownCreateBodySchema,
-    responses: [created("The created countdown", CountdownWireSchema)],
+    responses: [
+      created("The created countdown, or the existing one when the same account replays a client id", CountdownWireSchema),
+      { status: 409, description: "ID_TAKEN: the client-chosen id belongs to another record" },
+    ],
   },
   {
     method: "patch",
