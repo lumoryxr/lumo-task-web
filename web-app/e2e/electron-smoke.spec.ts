@@ -143,4 +143,27 @@ test.describe("Electron desktop smoke", () => {
     expect(result.step, `failed at step "${result.step}" (status ${result.status ?? "-"})`).toBe("ok");
     expect(result.found).toBe(true);
   });
+
+  test("SMOKE06 – the Content Security Policy is on and the app loads without breaking it", async () => {
+    // csp.ts puts the policy in the built index.html. A rule that is too strict
+    // shows up as "Refused to …" console errors and a blank or half-loaded app,
+    // so reload with a listener attached and check both.
+    const violations: string[] = [];
+    page.on("console", (msg) => {
+      const text = msg.text();
+      if (/Content Security Policy|Refused to (load|execute|apply|connect|create)/i.test(text)) violations.push(text);
+    });
+    await page.reload();
+    await expect(page.getByText("Welcome to Lumo")).toBeVisible({ timeout: 15_000 });
+
+    const csp = await page.evaluate(
+      () => document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content") ?? null
+    );
+    expect(csp).toContain("script-src 'self' file:");
+
+    // The local backend is still reachable under connect-src.
+    const status = await page.evaluate(async (port: number) => (await fetch(`http://127.0.0.1:${port}/health`)).status, backendPort);
+    expect(status).toBe(200);
+    expect(violations).toEqual([]);
+  });
 });

@@ -73,3 +73,17 @@ export const AdminOpsOverviewSchema = z.object({
 });
 
 export type AdminOpsOverview = z.infer<typeof AdminOpsOverviewSchema>;
+
+/**
+ * `POST /v1/admin/ops/test-alert` — send one test alert email to the alert
+ * recipients (LUMO_ALERT_EMAILS, else LUMO_ADMIN_EMAILS), to confirm that
+ * alerts reach someone. Counts only; the addresses are not returned.
+ */
+export const AdminOpsTestAlertResponseSchema = z.object({
+  /** How many addresses it was sent to. */
+  recipients: count,
+  /** How many of those the email provider accepted. */
+  sent: count,
+});
+
+export type AdminOpsTestAlertResponse = z.infer<typeof AdminOpsTestAlertResponseSchema>;

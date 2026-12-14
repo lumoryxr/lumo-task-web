@@ -5,7 +5,7 @@
  */
 import { test, describe, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { setupDb, newUserWithToken } from "../helpers/index.js";
+import { setupDb, newUserWithToken, req } from "../helpers/index.js";
 import { execute, queryOne } from "../../db/client.js";
 import { drainOutbox } from "../../lib/email.js";
 import { currentDay, currentPeriod, globalDailyLimit, quotaSettings } from "../../lib/aiQuota.js";
@@ -161,5 +161,38 @@ describe("delivery", () => {
     assert.match(subject, /2 件事/);
     assert.match(text, /1\. 一/);
     assert.match(text, /2\. 【严重】二/);
+  });
+});
+
+describe("test alert (POST /v1/admin/ops/test-alert)", () => {
+  test("an admin sends one test email to the alert recipients; counts only come back", async () => {
+    const admin = await newUserWithToken("alertadm");
+    process.env.LUMO_ADMIN_EMAILS = admin.email;
+    process.env.LUMO_ALERT_EMAILS = "ops@example.com, oncall@example.com";
+
+    const res = await req("POST", "/v1/admin/ops/test-alert", { token: admin.token });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, { recipients: 2, sent: 2 });
+
+    const mail = drainOutbox();
+    assert.deepEqual(mail.map((m) => m.to).sort(), ["oncall@example.com", "ops@example.com"]);
+    assert.match(mail[0].subject, /测试/);
+
+    await flushAuditWrites();
+    const row = await queryOne<{ n: number }>("SELECT COUNT(*) AS n FROM audit_events WHERE event = 'ops.alert_test'");
+    assert.equal(Number(row?.n), 1);
+
+    // A second press within a minute is refused and sends nothing.
+    const again = await req("POST", "/v1/admin/ops/test-alert", { token: admin.token });
+    assert.equal(again.status, 429);
+    assert.ok(Number(again.headers.get("Retry-After")) > 0);
+    assert.equal(drainOutbox().length, 0);
+  });
+
+  test("a non-admin is refused", async () => {
+    const plain = await newUserWithToken("alertplain");
+    const res = await req("POST", "/v1/admin/ops/test-alert", { token: plain.token });
+    assert.equal(res.status, 403);
+    assert.equal(drainOutbox().length, 0);
   });
 });
