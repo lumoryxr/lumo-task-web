@@ -37,6 +37,7 @@ import type {
   AiSource,
 } from "@lumo/contracts";
 import { isAdminUser } from "./admin.js";
+import { holdsFreeQuota, settlePendingClaims } from "./quotaClaims.js";
 
 // ── Configuration ────────────────────────────────────────────────────────────
 
@@ -111,12 +112,14 @@ export class QuotaExceededError extends Error {
 
 // ── Limits ───────────────────────────────────────────────────────────────────
 
+/**
+ * "Verified" for the quota: the account holds the free tier through an email or
+ * GitHub identity it has now, and was the FIRST account that identity was bound
+ * to (see lib/quotaClaims). Rebinding an identity to a new account, or deleting
+ * an account and registering again, does not unlock the free tier a second time.
+ */
 async function isVerified(userId: string): Promise<boolean> {
-  const row = await queryOne<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM user_identities WHERE user_id = :uid",
-    { uid: userId },
-  );
-  return Number(row?.n ?? 0) > 0;
+  return holdsFreeQuota(userId);
 }
 
 /**
@@ -493,7 +496,7 @@ const ADMIN_USAGE_SELECT = `
          o.updated_at     AS override_updated_at,
          (SELECT COALESCE(SUM(g.tokens), 0) FROM ai_quota_grants g
            WHERE g.user_id = u.id AND g.period = :p) AS granted,
-         EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id) AS verified
+         EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id AND i.quota_eligible = 1) AS verified
     FROM users u
     LEFT JOIN ai_usage_monthly m ON m.user_id = u.id AND m.period = :p
     LEFT JOIN ai_quota_overrides o ON o.user_id = u.id`;
@@ -530,6 +533,7 @@ export async function adminUserUsage(
   userId: string,
   period: string = currentPeriod(),
 ): Promise<AdminAiUserUsage | null> {
+  await settlePendingClaims(userId);
   const row = await queryOne<AdminUsageRow>(`${ADMIN_USAGE_SELECT} WHERE u.id = :uid`, { p: period, uid: userId });
   return row ? toAdminUsage(row) : null;
 }
@@ -545,6 +549,7 @@ export async function adminUsageReport(
   period: string = currentPeriod(),
   q?: string,
 ): Promise<AdminAiUsageResponse> {
+  await settlePendingClaims();
   let where: string;
   const params: Record<string, string> = { p: period };
   if (q) {

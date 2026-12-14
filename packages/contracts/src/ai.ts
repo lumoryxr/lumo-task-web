@@ -43,7 +43,7 @@ export const AiQuotaSchema = z.object({
   remaining: z.number().int().nonnegative().nullable(),
   /** When `used` resets: the first instant of next month, ISO 8601 UTC. */
   resets_at: z.string(),
-  /** Whether the account has a verified email or a linked GitHub (verified accounts get the full default quota). */
+  /** Whether the account gets the verified (larger) free tier: it has a verified email or linked GitHub, and was the first account that email or GitHub was bound to. */
   verified: z.boolean(),
   /** Tokens spent through the user's own key this month (informational, not limited). */
   own_used: z.number().int().nonnegative(),
