@@ -37,6 +37,11 @@ import type {
   GithubLinkStartResponse,
   GithubReauthStartResponse,
   ReauthInput,
+  OAuthAccess,
+  OAuthAuthorizationRequestWire,
+  OAuthDecisionResponse,
+  OAuthGrantWire,
+  OAuthGrantListResponse,
 } from "@lumo/contracts";
 import { ApiError } from "@/api/ApiError";
 
@@ -655,6 +660,46 @@ export const api = {
   /** Give a password-less (GitHub-made) account its first password. Throws PASSWORD_ALREADY_SET. */
   async setPassword(newPassword: string): Promise<void> {
     await req<{ ok: true }>("POST", "/account/password/set", { new_password: newPassword });
+  },
+
+  /**
+   * The address AI apps connect to (`…/mcp`, next to the API's `/v1`). Lives on
+   * the same server as the API, so it follows VITE_API_BASE / same-origin.
+   */
+  async mcpServerUrl(): Promise<string> {
+    const base = new URL(await getBase(), window.location.href);
+    base.pathname = base.pathname.replace(/\/v1\/?$/, "") + "/mcp";
+    base.search = "";
+    base.hash = "";
+    return base.toString();
+  },
+
+  /** A pending "connect an AI app" request the signed-in user is asked to approve. Throws NOT_FOUND once it expired or was answered. */
+  async getOAuthRequest(id: string): Promise<OAuthAuthorizationRequestWire> {
+    return req<OAuthAuthorizationRequestWire>("GET", `/oauth/requests/${encodeURIComponent(id)}`);
+  },
+
+  /**
+   * Approve (with read or read-and-write access) or deny a connection request.
+   * Returns where the browser goes next: the app's own redirect address.
+   */
+  async decideOAuthRequest(
+    id: string,
+    decision: { approve: true; access: OAuthAccess } | { approve: false },
+  ): Promise<OAuthDecisionResponse> {
+    return req<OAuthDecisionResponse>("POST", `/oauth/requests/${encodeURIComponent(id)}/decision`, decision);
+  },
+
+  /** AI apps (Claude, ChatGPT, ...) currently connected to this account. */
+  async listOAuthGrants(): Promise<OAuthGrantWire[]> {
+    const res = await req<OAuthGrantListResponse>("GET", "/oauth/grants");
+    // An older server (or a proxy page) answers without `grants`: show none rather than break Account.
+    return Array.isArray(res?.grants) ? res.grants : [];
+  },
+
+  /** Disconnect an AI app: its access ends at once. */
+  async revokeOAuthGrant(id: string): Promise<void> {
+    await req<unknown>("DELETE", `/oauth/grants/${encodeURIComponent(id)}`);
   },
 
   /** Unbind the email or the GitHub account. Throws PASSWORD_REQUIRED for a password-less account. */

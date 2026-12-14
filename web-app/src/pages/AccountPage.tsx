@@ -14,6 +14,7 @@ import { RecoveryCodeCard } from "@/components/RecoveryCodeCard";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmailCodeDialog, type EmailCodeMode } from "@/components/EmailCodeDialog";
 import { SetPasswordDialog } from "@/components/SetPasswordDialog";
+import { ConnectedAiApps } from "@/components/ConnectedAiApps";
 import { ApiError } from "@/api/ApiError";
 import { api } from "@/api/client";
 
@@ -306,6 +307,9 @@ export function AccountPage() {
           </button>
         </SettingsRow>
       </SettingsSection>
+
+      {/* AI apps connected over MCP (web only: the desktop backend is local) */}
+      {!isDesktopApp() && <ConnectedAiApps />}
 
       {/* Data & privacy */}
       <SettingsSection title={t("account.data")}>

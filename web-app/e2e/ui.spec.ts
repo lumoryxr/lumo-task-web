@@ -471,6 +471,15 @@ async function mockAPIWithData(page: Page) {
       });
     }
 
+    // AI apps connected over MCP (Account → Connected AI apps)
+    if (url.includes("/v1/oauth/grants")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ grants: [] }),
+      });
+    }
+
     // Catch-all for any other endpoints (health, etc)
     if (url.includes("/health")) {
       return route.fulfill({

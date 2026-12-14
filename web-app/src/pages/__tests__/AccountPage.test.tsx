@@ -13,6 +13,11 @@ vi.mock("@/components/DogEvolutionBadge", () => ({
   DogEvolutionBadge: () => null,
 }));
 
+// Has its own tests (components/__tests__/ConnectedAiApps.test.tsx).
+vi.mock("@/components/ConnectedAiApps", () => ({
+  ConnectedAiApps: () => null,
+}));
+
 // The a11y hook wires focus-trapping side effects we don't need under jsdom.
 vi.mock("@/hooks/useModalA11y", () => ({
   useModalA11y: () => ({ current: null }),

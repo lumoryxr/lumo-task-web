@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Shell } from "@/components/Shell";
 import { RouteFallback } from "@/components/RouteFallback";
 import { guardRedirect } from "@/lib/routeGuard";
+import { CONSENT_PATH, rememberConsent, takePendingConsent } from "@/lib/pendingConsent";
 
 // Route-level code splitting: each page ships as its own chunk, loaded on
 // demand, so the initial bundle no longer carries every screen's code. Pages
@@ -18,6 +19,9 @@ const SettingsPage = lazy(() =>
 );
 const OnboardingPage = lazy(() =>
   import("@/pages/OnboardingPage").then((m) => ({ default: m.OnboardingPage }))
+);
+const OAuthConsentPage = lazy(() =>
+  import("@/pages/OAuthConsentPage").then((m) => ({ default: m.OAuthConsentPage }))
 );
 const LoginPage = lazy(() =>
   import("@/pages/LoginPage").then((m) => ({ default: m.LoginPage }))
@@ -107,6 +111,7 @@ export default function App() {
   const userId = useAuthStore((s) => s.user.id);
   const forceSignOut = useAuthStore((s) => s.forceSignOut);
   const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     applyAccentTheme(accent);
@@ -141,6 +146,21 @@ export default function App() {
   useSyncEngine();
   useBackendHeartbeat();
 
+  // An AI app's connection request (/oauth/consent) needs a signed-in user.
+  // When the guard sends a visitor to sign in first, keep the request and come
+  // back to it once they land on /today (where every sign-in path ends).
+  useEffect(() => {
+    const ready = onboarded && isSignedIn;
+    if (location.pathname === CONSENT_PATH) {
+      if (!ready) rememberConsent(location.search);
+      return;
+    }
+    if (ready && location.pathname === "/today") {
+      const resume = takePendingConsent();
+      if (resume) navigate(resume, { replace: true });
+    }
+  }, [location.pathname, location.search, onboarded, isSignedIn, navigate]);
+
   // Access policy (onboarding gate + mandatory-login gate). Login is required:
   // there is no "continue without an account" path. Public routes (auth,
   // password recovery, email verification, legal) stay reachable signed-out —
@@ -163,6 +183,7 @@ export default function App() {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/oauth/github" element={<OAuthGithubPage />} />
+      <Route path={CONSENT_PATH} element={<OAuthConsentPage />} />
       <Route path="/legal/privacy" element={<PrivacyPage />} />
       <Route path="/legal/terms" element={<TermsPage />} />
 
