@@ -11,6 +11,7 @@ import { startKeepAwake } from "./lib/keepAwake.js";
 import { flushAuditWrites } from "./lib/auditStore.js";
 import { flushAiRequestWrites } from "./lib/aiRequestLog.js";
 import { startRetentionPruning } from "./lib/retention.js";
+import { startAlertChecks } from "./lib/alerts.js";
 import { installCrashHandlers } from "./lib/crashHandler.js";
 import { githubOauth } from "./lib/githubOauth.js";
 import { productionConfigWarnings } from "./lib/deployWarnings.js";
@@ -130,6 +131,9 @@ runMigrations()
     // (also at boot, in the migration).
     const retention = startRetentionPruning();
 
+    // Hourly checks that email the operators (lib/alerts.ts); LUMO_ALERTS=0 off.
+    const alertChecks = startAlertChecks();
+
     // Graceful shutdown: on a platform stop signal (e.g. Render redeploy), stop
     // accepting new connections and let in-flight requests drain before exit,
     // instead of dropping them mid-flight. A short hard-deadline guarantees the
@@ -141,6 +145,7 @@ runMigrations()
       log("info", { msg: "shutting down", signal });
       keepAwake?.stop();
       retention.stop();
+      alertChecks?.stop();
       const deadline = setTimeout(() => process.exit(0), 10_000);
       deadline.unref();
       // Let queued audit and AI request rows land before exit (bounded by the
