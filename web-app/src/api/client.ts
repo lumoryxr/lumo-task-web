@@ -693,7 +693,8 @@ export const api = {
   /** AI apps (Claude, ChatGPT, ...) currently connected to this account. */
   async listOAuthGrants(): Promise<OAuthGrantWire[]> {
     const res = await req<OAuthGrantListResponse>("GET", "/oauth/grants");
-    return res.grants;
+    // An older server (or a proxy page) answers without `grants`: show none rather than break Account.
+    return Array.isArray(res?.grants) ? res.grants : [];
   },
 
   /** Disconnect an AI app: its access ends at once. */
