@@ -1273,6 +1273,12 @@ async function migrateAccountIdentities(): Promise<void> {
   if (!stateCols.some((c) => c.name === "user_id")) {
     await execRaw("ALTER TABLE oauth_states ADD COLUMN user_id TEXT");
   }
+  // Login CSRF guard: a login state is bound to the browser that started it.
+  // /start stores sha256 of a nonce it also sets as an HttpOnly cookie; the
+  // callback accepts a login state only from a browser holding that cookie.
+  if (!stateCols.some((c) => c.name === "browser_hash")) {
+    await execRaw("ALTER TABLE oauth_states ADD COLUMN browser_hash TEXT");
+  }
   await execRaw(`
     CREATE TABLE IF NOT EXISTS github_link_handoffs (
       code         TEXT PRIMARY KEY,
