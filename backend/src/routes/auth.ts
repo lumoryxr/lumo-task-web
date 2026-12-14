@@ -25,6 +25,7 @@ import { httpError } from "../lib/errors.js";
 import { createRateLimiter } from "../lib/rateLimit.js";
 import { clearLoginFailures, loginLockedFor, recordLoginFailure } from "../lib/loginGuard.js";
 import { getClientIp } from "../lib/clientIp.js";
+import { takeSignupSlot } from "../lib/signupLimit.js";
 import { audit } from "../lib/audit.js";
 import type { Context } from "hono";
 import type { Variables } from "../env.js";
@@ -61,6 +62,13 @@ app.post("/register", authRateLimit, validate("json", RegisterBodySchema), async
     { ul: usernameLower },
   );
   if (existing) return httpError(c, 409, "USERNAME_TAKEN", "Username already taken");
+
+  const slot = await takeSignupSlot(getClientIp(c));
+  if (!slot.ok) {
+    audit("auth.register.ip_limited", { ip: clientIp(c) });
+    c.header("Retry-After", String(slot.retryAfterSec));
+    return httpError(c, 429, "SIGNUP_LIMITED", "Too many new accounts from this network today. Try again tomorrow.");
+  }
 
   const id = "u_" + nanoid(10);
   const password_hash = await hashPassword(password);

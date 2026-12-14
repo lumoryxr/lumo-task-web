@@ -64,6 +64,7 @@ export const ERROR_CODES = {
   // 429 — too many requests
   CODE_SEND_LIMITED: { status: 429, about: "Too many verification codes requested; see Retry-After" },
   LOGIN_LOCKED: { status: 429, about: "Too many failed sign-ins for this username; see Retry-After" },
+  SIGNUP_LIMITED: { status: 429, about: "Too many new accounts from this network today; see Retry-After" },
   // 500 — server
   INTERNAL_ERROR: { status: 500, about: "Unspecified server fault" },
   SYNC_FAILED: { status: 500, about: "A sync operation failed server-side" },

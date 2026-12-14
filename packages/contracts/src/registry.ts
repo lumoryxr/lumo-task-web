@@ -303,7 +303,12 @@ const authRoutes: RouteDef[] = [
     responses: [
       created("Account created; session issued", AuthSessionWireSchema),
       { status: 409, description: "Username already taken" },
-      { status: 429, description: "Rate limited (10 auth attempts / IP / minute)" },
+      {
+        status: 429,
+        description:
+          "Rate limited (10 auth attempts / IP / minute), or SIGNUP_LIMITED: this IP has made " +
+          "LUMO_SIGNUP_IP_DAILY_LIMIT accounts today (default 10, UTC day; Retry-After until midnight UTC)",
+      },
     ],
   },
   {

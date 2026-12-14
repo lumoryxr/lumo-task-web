@@ -108,6 +108,8 @@ services:
         sync: false            # an account may use this % of its monthly limit per UTC day (default 20)
       - key: LUMO_AI_GLOBAL_DAILY_TOKENS
         sync: false            # whole site, tokens per UTC day (default: monthly cap / 15)
+      - key: LUMO_SIGNUP_IP_DAILY_LIMIT
+        sync: false            # new accounts per client IP per UTC day (default 10; 0 = off)
       # ── GitHub OAuth (optional — the "Sign in with GitHub" button). ─────────
       # All three unset → the button is hidden (getGithubConfig reports disabled);
       # the app stays fully usable via username/password. Set all three to enable.
