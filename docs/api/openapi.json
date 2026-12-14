@@ -4571,6 +4571,16 @@
               }
             }
           },
+          "422": {
+            "description": "EMAIL_DISPOSABLE: a throwaway email domain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "CODE_SEND_LIMITED; Retry-After says when to try again",
             "content": {

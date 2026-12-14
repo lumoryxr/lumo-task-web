@@ -35,6 +35,7 @@ import { codeEmail, emailReplacedNotice } from "../lib/emailTemplates.js";
 import { CODE_TTL_MS, discardCode, issueCode, verifyCode } from "../lib/verificationCode.js";
 import { bindEmail, bindGithub, findOwner, getIdentity, listIdentities, normalizeEmail, unbind } from "../lib/identities.js";
 import { githubOauth } from "../lib/githubOauth.js";
+import { isDisposableEmail } from "../lib/disposableEmail.js";
 import { hashPassword } from "../lib/password.js";
 import type { Variables } from "../env.js";
 import type { UserRow } from "../db/rows.js";
@@ -80,6 +81,10 @@ app.post("/email/send-code", authMiddleware, sendLimit, validate("json", SendEma
   const current = await getIdentity(userId, "email");
   if (current?.provider_uid === target) {
     return httpError(c, 409, "EMAIL_UNCHANGED", "That address is already your bound email.");
+  }
+  if (isDisposableEmail(target)) {
+    audit("account.email_code.disposable", { userId, ip: getClientIp(c) });
+    return httpError(c, 422, "EMAIL_DISPOSABLE", "Throwaway email addresses can't be used. Use an address you keep.");
   }
   const owner = await findOwner("email", target);
   if (owner && owner !== userId) {

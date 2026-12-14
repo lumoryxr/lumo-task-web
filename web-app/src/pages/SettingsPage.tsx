@@ -386,13 +386,15 @@ function LumoQuotaInfo({ t, locale }: { t: (k: string) => string; locale: string
         />
       </div>
       <div className="mt-1.5 text-[11px] text-text-muted">
-        {exhausted === "user"
+        {quota.limit === 0 && !quota.verified
+          ? t("ai.quota.bindFirst")
+          : exhausted === "user"
           ? t("ai.quota.exhausted.user").replace("{date}", resets)
           : exhausted === "global"
             ? t("ai.quota.exhausted.global").replace("{date}", resets)
             : `${t("ai.quota.hint")} ${t("ai.quota.resets").replace("{date}", resets)}`}
       </div>
-      {!quota.verified && (
+      {!quota.verified && quota.limit !== 0 && (
         <div className="mt-1 text-[11px] text-text-muted">{t("ai.quota.unverified")}</div>
       )}
     </div>

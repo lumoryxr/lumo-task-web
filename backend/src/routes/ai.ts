@@ -46,12 +46,22 @@ app.get("/quota", async (c) => {
  * Friendly reply when the public AI quota is used up. "user" = this account's
  * monthly quota; "global" = the site-wide monthly cap.
  */
-function quotaExhaustedReply(locale: string, scope: AiQuotaScope, toolsUsed: string[] = []): string {
+function quotaExhaustedReply(
+  locale: string,
+  scope: AiQuotaScope,
+  toolsUsed: string[] = [],
+  needsBinding = false,
+): string {
   const zh = locale === "zh";
   const done = [...new Set(toolsUsed)].map((n) => n.replace(/_/g, " ")).join(zh ? "、" : ", ");
   const prefix = done
     ? (zh ? `已经执行了：${done}。` : `I ran ${done}. `)
     : "";
+  if (needsBinding) {
+    return prefix + (zh
+      ? "要用 Lumo 的免费 AI 额度，请先在账号页绑定一个邮箱或 GitHub（没被其他账号用过的）。也可以在设置里填写自己的 AI Key 直接使用。"
+      : "To use Lumo's free AI quota, first bind an email or GitHub account on the Account page (one no other account has used). Or add your own AI key in Settings.");
+  }
   if (scope === "user") {
     return prefix + (zh
       ? "本月的免费 AI 额度已经用完了，下个月 1 日会自动恢复。也可以在设置里填写自己的 AI Key，继续使用。"
@@ -815,7 +825,7 @@ app.post("/chat", chatRateLimit, validate("json", ChatRequestSchema), async (c) 
         } catch {}
       }
       return c.json({
-        reply: quotaExhaustedReply(locale, err.scope, toolsSeen),
+        reply: quotaExhaustedReply(locale, err.scope, toolsSeen, err.needsBinding),
         mood: "idle",
         fallback: true,
         toolsUsed: toolsSeen,

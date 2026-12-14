@@ -237,7 +237,7 @@ reports. See `backend/src/lib/aiQuota.ts`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `LUMO_AI_FREE_MONTHLY_TOKENS` | `500000` | per account with a bound email or GitHub |
-| `LUMO_AI_UNVERIFIED_MONTHLY_TOKENS` | `50000` | per account with nothing bound |
+| `LUMO_AI_UNVERIFIED_MONTHLY_TOKENS` | `0` | per account with nothing bound (0 = bind an email or GitHub first) |
 | `LUMO_AI_GLOBAL_MONTHLY_TOKENS` | `20000000` | the whole site |
 
 Months are UTC calendar months. Pro accounts are unlimited. An admin can give one
