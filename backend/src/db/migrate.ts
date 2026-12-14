@@ -1,5 +1,6 @@
 import { query, execute, execRaw, batch, prepareLocalDatabase } from "./client.js";
 import { settlePendingClaims } from "../lib/quotaClaims.js";
+import { pruneAuditEvents } from "../lib/auditStore.js";
 
 // The backend NEVER seeds any account, in any environment. There is no default
 // or demo user: real users register via POST /v1/auth/register, and test
@@ -940,6 +941,33 @@ export async function runMigrations() {
   await migrateQuotaClaims();
   await migrateAiDailyCaps();
   await migrateSignupIpDaily();
+  await migrateAuditEvents();
+}
+
+/**
+ * Durable audit log (审计日志). Idempotent. One row per audit event; see
+ * lib/auditStore.ts. No foreign key on user_id: the record outlives the
+ * account. Rows past the retention period are pruned at boot and daily.
+ */
+async function migrateAuditEvents(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS audit_events (
+      id             TEXT PRIMARY KEY,
+      ts             TEXT NOT NULL,
+      event          TEXT NOT NULL,
+      user_id        TEXT,
+      target_user_id TEXT,
+      ip             TEXT,
+      request_id     TEXT,
+      details_json   TEXT NOT NULL DEFAULT '{}'
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_ts ON audit_events(ts)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_user_ts ON audit_events(user_id, ts)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_target_ts ON audit_events(target_user_id, ts)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_event_ts ON audit_events(event, ts)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_ip_ts ON audit_events(ip, ts)");
+  await pruneAuditEvents();
 }
 
 /**

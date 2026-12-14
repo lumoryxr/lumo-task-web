@@ -19,6 +19,8 @@ import {
   AdminAiUsageQuerySchema,
 } from "@lumo/contracts";
 import type { Variables } from "../env.js";
+import { audit } from "../lib/audit.js";
+import { getClientIp } from "../lib/clientIp.js";
 
 /**
  * Admin view of the public AI quota (mounted at /v1/admin). Only accounts on
@@ -52,6 +54,12 @@ app.put(
     const body = c.req.valid("json");
     if (!(await userExists(userId))) return httpError(c, 404, "NOT_FOUND", "User not found");
     await setQuotaOverride(userId, body.monthly_tokens, body.note || null, c.get("userId"));
+    audit("admin.ai_quota.set", {
+      userId: c.get("userId"),
+      targetUserId: userId,
+      monthlyLimit: body.monthly_tokens,
+      ip: getClientIp(c),
+    });
     return c.json({ user: await adminUserUsage(userId) });
   },
 );
@@ -61,6 +69,7 @@ app.delete("/ai-quota/:userId", authMiddleware, requireAdmin, validate("param", 
   const { userId } = c.req.valid("param");
   if (!(await userExists(userId))) return httpError(c, 404, "NOT_FOUND", "User not found");
   await clearQuotaOverride(userId, c.get("userId"));
+  audit("admin.ai_quota.reset", { userId: c.get("userId"), targetUserId: userId, ip: getClientIp(c) });
   return c.json({ user: await adminUserUsage(userId) });
 });
 
@@ -76,6 +85,12 @@ app.post(
     const body = c.req.valid("json");
     if (!(await userExists(userId))) return httpError(c, 404, "NOT_FOUND", "User not found");
     await addQuotaGrant(userId, body.tokens, body.note || null, c.get("userId"));
+    audit("admin.ai_quota.grant", {
+      userId: c.get("userId"),
+      targetUserId: userId,
+      grantAmount: body.tokens,
+      ip: getClientIp(c),
+    });
     return c.json({ user: await adminUserUsage(userId) }, 201);
   },
 );
