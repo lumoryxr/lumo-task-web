@@ -436,8 +436,8 @@ app.post("/:id/complete", validate("param", IdParam), async (c) => {
       },
     },
     {
-      sql: "UPDATE tasks SET completed = 1, updated_at = :sync_ts WHERE id = :id",
-      args: { id: taskId, sync_ts: syncTs },
+      sql: "UPDATE tasks SET completed = 1, updated_at = :sync_ts WHERE id = :id AND user_id = :uid",
+      args: { id: taskId, uid: userId, sync_ts: syncTs },
     },
   ];
 
@@ -498,8 +498,8 @@ app.post("/:id/uncomplete", validate("param", IdParam), async (c) => {
 
   await batch([
     {
-      sql: "UPDATE tasks SET completed = 0, updated_at = :now WHERE id = :id",
-      args: { id: taskId, now },
+      sql: "UPDATE tasks SET completed = 0, updated_at = :now WHERE id = :id AND user_id = :uid",
+      args: { id: taskId, uid: userId, now },
     },
     {
       // Soft-delete the completed-log rows so the removal propagates on sync.
