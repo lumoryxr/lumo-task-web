@@ -237,8 +237,10 @@ reports. See `backend/src/lib/aiQuota.ts`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `LUMO_AI_FREE_MONTHLY_TOKENS` | `500000` | per account with a bound email or GitHub |
-| `LUMO_AI_UNVERIFIED_MONTHLY_TOKENS` | `50000` | per account with nothing bound |
+| `LUMO_AI_UNVERIFIED_MONTHLY_TOKENS` | `0` | per account with nothing bound (0 = bind an email or GitHub first) |
 | `LUMO_AI_GLOBAL_MONTHLY_TOKENS` | `20000000` | the whole site |
+| `LUMO_AI_USER_DAILY_PERCENT` | `20` | share of an account's monthly limit it may use per UTC day (never below 20000 or the monthly limit) |
+| `LUMO_AI_GLOBAL_DAILY_TOKENS` | monthly cap / 15 | the whole site, per UTC day |
 
 Months are UTC calendar months. Pro accounts are unlimited. An admin can give one
 account a different limit or extra tokens for one month (`ai_quota_overrides`,

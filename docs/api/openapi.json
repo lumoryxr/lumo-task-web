@@ -2588,11 +2588,20 @@
               "own_used": {
                 "type": "integer"
               },
+              "day_used": {
+                "type": "integer"
+              },
+              "day_limit": {
+                "type": "integer",
+                "nullable": true
+              },
               "exhausted": {
                 "type": "string",
                 "enum": [
                   "user",
-                  "global"
+                  "global",
+                  "user_day",
+                  "global_day"
                 ],
                 "nullable": true
               },
@@ -4563,6 +4572,16 @@
           },
           "409": {
             "description": "EMAIL_TAKEN (another account has it) or EMAIL_UNCHANGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "EMAIL_DISPOSABLE: a throwaway email domain",
             "content": {
               "application/json": {
                 "schema": {
@@ -8528,11 +8547,20 @@
                     "own_used": {
                       "type": "integer"
                     },
+                    "day_used": {
+                      "type": "integer"
+                    },
+                    "day_limit": {
+                      "type": "integer",
+                      "nullable": true
+                    },
                     "exhausted": {
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ],
                       "nullable": true
                     },
@@ -9390,7 +9418,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9544,7 +9574,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9655,7 +9687,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9761,7 +9795,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9967,7 +10003,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },

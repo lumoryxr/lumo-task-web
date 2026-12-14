@@ -50,6 +50,8 @@ export const ERROR_CODES = {
   OAUTH_STATE_INVALID: { status: 400, about: "OAuth callback `state` was unknown, expired, or already consumed (CSRF guard)" },
   // 403 — re-authentication for irreversible actions
   REAUTH_FAILED: { status: 403, about: "The password, code or GitHub confirmation given for this action was wrong, expired or for another account" },
+  // 422 — address refused
+  EMAIL_DISPOSABLE: { status: 422, about: "Throwaway (disposable) email addresses can't be bound; use a long-lived address" },
   // 409 — conflict
   EMAIL_TAKEN: { status: 409, about: "Email is already registered" },
   USERNAME_TAKEN: { status: 409, about: "Username is already registered" },
