@@ -66,6 +66,15 @@ export function routeLabel(c: Context): string {
   return segs.length ? "/" + segs.join("/") : "/";
 }
 
+// Plain running totals for the in-app alert job (lib/alerts.ts), which reads
+// deltas between runs; Prometheus counters aren't meant to be read back.
+const httpTotals = { requests: 0, serverErrors: 0 };
+
+/** Requests handled and 5xx answers since the process started. */
+export function httpTotalsSnapshot(): { requests: number; serverErrors: number } {
+  return { ...httpTotals };
+}
+
 /** Times every request and records volume/latency/concurrency. Skips /metrics. */
 export const metricsMiddleware: MiddlewareHandler = async (c, next) => {
   if (c.req.path === "/metrics") return next();
@@ -77,7 +86,10 @@ export const metricsMiddleware: MiddlewareHandler = async (c, next) => {
     const method = c.req.method;
     const route = routeLabel(c);
     stopTimer({ method, route });
-    httpRequestsTotal.inc({ method, route, status: String(c.res?.status ?? 0) });
+    const status = c.res?.status ?? 0;
+    httpRequestsTotal.inc({ method, route, status: String(status) });
+    httpTotals.requests++;
+    if (status >= 500) httpTotals.serverErrors++;
     httpInFlight.dec();
   }
 };

@@ -156,6 +156,30 @@ turns the rows off. A failed write logs `ai_request.persist_failed` at warn.
 Old `audit_events` and `ai_requests` rows are deleted at boot and once a day
 (`lib/retention.ts`; logs `retention.pruned` / `retention.prune_failed`).
 
+## Alerts (hourly checks)
+
+`lib/alerts.ts` runs once an hour (first run 5 minutes after boot;
+`LUMO_ALERTS=0` turns it off) and emails `LUMO_ALERT_EMAILS` (else
+`LUMO_ADMIN_EMAILS`) through the normal mail setup. Conditions and their
+thresholds:
+
+| Alert key | When | Sent again |
+|-----------|------|------------|
+| `quota.month.{50,80,95}:<period>` | Site's public AI tokens this month pass 50/80/95% of `LUMO_AI_GLOBAL_MONTHLY_TOKENS` | once per month per threshold |
+| `quota.day.{80,100}:<day>` | Today's site-wide cap 80% used / used up | once per day per threshold |
+| `ai.user_spike:<userId>` | One account ≥ `LUMO_ALERT_USER_HOURLY_TOKENS` (100,000) tokens or ≥ `LUMO_ALERT_USER_HOURLY_REFUSALS` (30) quota refusals in the last hour | after 6 h |
+| `auth.signup_spike` | ≥ `LUMO_ALERT_SIGNUPS_PER_HOUR` (30) sign-ups in the last hour | after 6 h |
+| `auth.signup_ip_limited` | ≥ `LUMO_ALERT_SIGNUP_IP_LIMITED_PER_HOUR` (5) sign-ups refused per IP | after 6 h |
+| `auth.signin_failures` | ≥ `LUMO_ALERT_SIGNIN_FAILURES_PER_HOUR` (100) failed sign-ins | after 6 h |
+| `ai.error_rate` | Site-model calls failing or timing out ≥ `LUMO_ALERT_AI_ERROR_RATE_PERCENT` (25%) with ≥ `LUMO_ALERT_AI_MIN_CALLS` (10) calls | after 3 h |
+| `http.5xx` | ≥ `LUMO_ALERT_5XX_COUNT` (10) 5xx answers and ≥ `LUMO_ALERT_5XX_PERCENT` (5%) since the previous check (this process) | after 3 h |
+
+A threshold set to `0` turns that check off. Sent keys are kept in
+`alert_state`. Every alert is logged as `alert.fired` (warn) and recorded as
+the audit event `ops.alert`, so it is on record even when mail can't be sent
+(`alert.email_failed`, `alert.no_recipients`). New alerts found in the same run
+go out as one email.
+
 ## Configuration
 
 | Env var           | Default        | Purpose                              |
