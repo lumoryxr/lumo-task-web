@@ -16,6 +16,7 @@ import { decodeCursor, encodeCursor, type CursorPos } from "../lib/cursor.js";
 import type { CountdownWire } from "@lumo/contracts";
 import type { Variables } from "../env.js";
 import type { CountdownEventRow } from "../db/rows.js";
+import { claimClientId, idTaken } from "../lib/clientId.js";
 
 const app = new Hono<{ Variables: Variables }>();
 app.use("/*", authMiddleware);
@@ -128,6 +129,11 @@ app.post("/", validate("json", CountdownCreateBodySchema), async (c) => {
   const userId = c.get("userId");
   const body = c.req.valid("json");
   const id = body.id ?? ("cd_" + nanoid(10));
+  // A client id may be a replay of this account's own create, or clash with
+  // someone else's record (ids are global primary keys).
+  const claim = await claimClientId<CountdownEventRow>("countdown_events", body.id, userId);
+  if (claim.kind === "replay") return c.json(rowToEvent(claim.row), 201);
+  if (claim.kind === "taken") return idTaken(c);
   const now = new Date().toISOString();
   // `updated_at` is the LWW/cursor key for sync → HLC.
   const syncTs = hlcNow();
