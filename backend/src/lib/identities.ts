@@ -13,6 +13,7 @@
 import { nanoid } from "nanoid";
 import { query, queryOne, execute } from "../db/client.js";
 import type { IdentityRow } from "../db/rows.js";
+import { claimFreeQuota } from "./quotaClaims.js";
 
 export type IdentityProvider = "email" | "github";
 
@@ -79,6 +80,9 @@ export async function bindEmail(userId: string, email: string, now = new Date())
     );
   }
 
+  // The first account an address is bound to keeps its free AI quota tier.
+  await claimFreeQuota(userId, "email", uid, now);
+
   // Mirror. An unverified copy of the same address held by ANOTHER account (the
   // legacy "typed but never confirmed" state) loses it: proof of ownership wins.
   await execute(
@@ -118,6 +122,8 @@ export async function bindGithub(
       { id: "idn_" + nanoid(16), user: userId, gid: githubId, login, now: nowIso },
     );
   }
+  // The first account a GitHub account is bound to keeps its free AI quota tier.
+  await claimFreeQuota(userId, "github", githubId, now);
   await execute("UPDATE users SET github_user_id = :gid WHERE id = :id", { gid: githubId, id: userId });
   return { ok: true, replaced: current && current.provider_uid !== githubId ? current.provider_uid : null };
 }

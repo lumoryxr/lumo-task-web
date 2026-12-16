@@ -47,17 +47,17 @@ function byPriorityThenDue(a: PlanCandidate, b: PlanCandidate): number {
  * remaining budget is skipped so a smaller lower-priority task can still fit.
  * With no budget, behaviour is the original "top N by priority".
  */
-export function selectTodayPlan(
-  candidates: PlanCandidate[],
+export function selectTodayPlan<T extends PlanCandidate>(
+  candidates: T[],
   opts: { maxTasks: number; availableHours?: number | null },
-): PlanCandidate[] {
+): T[] {
   const sorted = [...candidates].sort(byPriorityThenDue);
   const budgetMin =
     opts.availableHours != null && Number.isFinite(opts.availableHours) && opts.availableHours > 0
       ? opts.availableHours * 60
       : null;
 
-  const chosen: PlanCandidate[] = [];
+  const chosen: T[] = [];
   let usedMin = 0;
   for (const t of sorted) {
     if (chosen.length >= opts.maxTasks) break;

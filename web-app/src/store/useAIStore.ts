@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api, RequestTimeoutError } from "@/api/client";
+import { isConnectionError } from "@/lib/connection";
 import { usePetStore } from "@/store/usePetStore";
 import { useTasksStore } from "@/store/useTasksStore";
 import type { AppSettings, ProviderConfig, PetChatMessage } from "@/types/task";
@@ -91,7 +92,7 @@ export const useAIStore = create<AIStore>()(
           });
         } catch (e) {
           set({ configLoaded: true });
-          toast.error(t("error.ai.config.load"), e instanceof Error ? e.message : String(e));
+          if (!isConnectionError(e)) toast.error(t("error.ai.config.load"), e instanceof Error ? e.message : String(e));
         }
       },
 

@@ -63,6 +63,8 @@ import {
   GithubLinkStartResponseSchema,
   GithubLinkFinishBodySchema,
   SetPasswordBodySchema,
+  ReauthBodySchema,
+  GithubReauthStartResponseSchema,
 } from "./account.js";
 import {
   UserProfileWireSchema,
@@ -70,6 +72,8 @@ import {
   DeleteAccountResponseSchema,
 } from "./user.js";
 import { SettingsPatchBodySchema, SettingsWireSchema } from "./settings.js";
+import { AdminAuditQuerySchema, AdminAuditResponseSchema } from "./audit.js";
+import { AdminOpsOverviewSchema } from "./ops.js";
 import {
   FocusSessionBodySchema,
   FocusSessionResponseSchema,
@@ -113,6 +117,23 @@ import {
   AdminFeedbackListResponseSchema,
   AdminFeedbackUpdateResponseSchema,
 } from "./feedback.js";
+
+import {
+  OAuthProtectedResourceMetadataSchema,
+  OAuthAuthorizationServerMetadataSchema,
+  OAuthClientRegistrationBodySchema,
+  OAuthClientRegistrationResponseSchema,
+  OAuthAuthorizeQuerySchema,
+  OAuthTokenBodySchema,
+  OAuthTokenResponseSchema,
+  OAuthRevokeBodySchema,
+  OAuthErrorSchema,
+  OAuthAuthorizationRequestWireSchema,
+  OAuthDecisionBodySchema,
+  OAuthDecisionResponseSchema,
+  OAuthGrantListResponseSchema,
+} from "./oauth.js";
+import { McpAuthErrorSchema, McpJsonRpcMessageSchema, McpJsonRpcResponseSchema } from "./mcp.js";
 
 /**
  * The API route registry — the single, executable description of the Lumo HTTP
@@ -178,8 +199,14 @@ export interface RouteDef {
   summary: string;
   description?: string;
   auth: AuthMode;
-  /** JSON request-body schema, for methods that take one. */
+  /** Request-body schema, for methods that take one. */
   request?: z.ZodTypeAny;
+  /**
+   * Media type of `request`. Defaults to `application/json`; the OAuth token
+   * and revocation endpoints take `application/x-www-form-urlencoded`, as the
+   * OAuth RFCs require.
+   */
+  requestContentType?: string;
   /** Query-string schema, where the route validates one. */
   query?: z.ZodTypeAny;
   /**
@@ -301,7 +328,12 @@ const authRoutes: RouteDef[] = [
     responses: [
       created("Account created; session issued", AuthSessionWireSchema),
       { status: 409, description: "Username already taken" },
-      { status: 429, description: "Rate limited (10 auth attempts / IP / minute)" },
+      {
+        status: 429,
+        description:
+          "Rate limited (10 auth attempts / IP / minute), or SIGNUP_LIMITED: this IP has made " +
+          "LUMO_SIGNUP_IP_DAILY_LIMIT accounts today (default 10, UTC day; Retry-After until midnight UTC)",
+      },
     ],
   },
   {
@@ -320,7 +352,12 @@ const authRoutes: RouteDef[] = [
           "and the handler spends equivalent bcrypt time in both cases, so neither the " +
           "response nor its latency can enumerate accounts.",
       },
-      { status: 429, description: "Rate limited" },
+      {
+        status: 429,
+        description:
+          "Rate limited per IP, or LOGIN_LOCKED: too many failed sign-ins for this username " +
+          "(default 10 in 15 minutes, counted for unknown usernames too); Retry-After says when to try again",
+      },
     ],
   },
   {
@@ -481,6 +518,7 @@ const accountRoutes: RouteDef[] = [
     responses: [
       ok("Code sent", SendEmailCodeResponseSchema),
       { status: 409, description: "EMAIL_TAKEN (another account has it) or EMAIL_UNCHANGED" },
+      { status: 422, description: "EMAIL_DISPOSABLE: a throwaway email domain" },
       { status: 429, description: "CODE_SEND_LIMITED; Retry-After says when to try again" },
       { status: 503, description: "EMAIL_UNAVAILABLE: the email could not be sent" },
     ],
@@ -547,6 +585,38 @@ const accountRoutes: RouteDef[] = [
   },
   {
     method: "post",
+    path: "/v1/account/reauth/send-code",
+    tag: "Account",
+    summary: "Email a 6-digit code to confirm an irreversible action",
+    description:
+      "For accounts without a password: sends a code to the bound (verified) email. " +
+      "The code is then given as `code` to the action, e.g. DELETE /v1/user.",
+    auth: "bearer",
+    responses: [
+      ok("Code sent", SendEmailCodeResponseSchema),
+      { status: 409, description: "NOT_ENABLED: the account has no verified email" },
+      { status: 429, description: "CODE_SEND_LIMITED" },
+      { status: 503, description: "EMAIL_UNAVAILABLE" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/account/reauth/github-start",
+    tag: "Account",
+    summary: "Confirm an irreversible action by signing in to the bound GitHub again",
+    description:
+      "Returns GitHub's authorize URL. GitHub comes back through /v1/auth/github/callback, which " +
+      "redirects the browser to /#/account?githubReauth=<code> (or =error); the app gives that code " +
+      "as `github_code` to the action. It only counts for the GitHub account bound to this account.",
+    auth: "bearer",
+    responses: [
+      ok("Where to send the browser", GithubReauthStartResponseSchema),
+      { status: 409, description: "NOT_ENABLED: the account has no GitHub bound" },
+      { status: 501, description: "OAUTH_NOT_CONFIGURED" },
+    ],
+  },
+  {
+    method: "post",
     path: "/v1/account/password/set",
     tag: "Account",
     summary: "Set a first password on an account that has none",
@@ -591,11 +661,16 @@ const userRoutes: RouteDef[] = [
     tag: "User",
     summary: "Delete the account and every row it owns",
     description:
-      "Irreversible right-to-erasure. The caller's tokens stop working immediately because " +
+      "Irreversible right-to-erasure. The caller must prove it is the owner: the password if the " +
+      "account has one, else a code from /v1/account/reauth/send-code, else a GitHub confirmation " +
+      "from /v1/account/reauth/github-start. The caller's tokens stop working immediately because " +
       "the user row backing them is gone.",
     auth: "bearer",
+    request: ReauthBodySchema,
     responses: [
       ok("Account erased", DeleteAccountResponseSchema),
+      { status: 400, description: "VALIDATION_ERROR: no proof given, or a kind this account can't use" },
+      { status: 403, description: "REAUTH_FAILED: wrong password, wrong or expired code, or another GitHub account" },
       { status: 429, description: "Rate limited" },
     ],
   },
@@ -619,7 +694,10 @@ const taskRoutes: RouteDef[] = [
     summary: "Create a task",
     auth: "bearer",
     request: TaskCreateBodySchema,
-    responses: [created("The created task", TaskWireSchema)],
+    responses: [
+      created("The created task, or the existing one when the same account replays a client id", TaskWireSchema),
+      { status: 409, description: "ID_TAKEN: the client-chosen id belongs to another record" },
+    ],
   },
   {
     method: "get",
@@ -716,7 +794,10 @@ const peopleRoutes: RouteDef[] = [
     summary: "Create a person",
     auth: "bearer",
     request: PersonCreateBodySchema,
-    responses: [created("The created person", PersonWireSchema)],
+    responses: [
+      created("The created person, or the existing one when the same account replays a client id", PersonWireSchema),
+      { status: 409, description: "ID_TAKEN: the client-chosen id belongs to another record" },
+    ],
   },
   {
     method: "patch",
@@ -756,7 +837,10 @@ const projectRoutes: RouteDef[] = [
     summary: "Create a project",
     auth: "bearer",
     request: ProjectCreateBodySchema,
-    responses: [created("The created project", ProjectWireSchema)],
+    responses: [
+      created("The created project, or the existing one when the same account replays a client id", ProjectWireSchema),
+      { status: 409, description: "ID_TAKEN: the client-chosen id belongs to another record" },
+    ],
   },
   {
     method: "patch",
@@ -802,7 +886,10 @@ const habitRoutes: RouteDef[] = [
     summary: "Create a habit",
     auth: "bearer",
     request: HabitCreateBodySchema,
-    responses: [created("The created habit", HabitWireSchema)],
+    responses: [
+      created("The created habit, or the existing one when the same account replays a client id", HabitWireSchema),
+      { status: 409, description: "ID_TAKEN: the client-chosen id belongs to another record" },
+    ],
   },
   {
     method: "patch",
@@ -873,7 +960,10 @@ const countdownRoutes: RouteDef[] = [
     summary: "Create a countdown event",
     auth: "bearer",
     request: CountdownCreateBodySchema,
-    responses: [created("The created countdown", CountdownWireSchema)],
+    responses: [
+      created("The created countdown, or the existing one when the same account replays a client id", CountdownWireSchema),
+      { status: 409, description: "ID_TAKEN: the client-chosen id belongs to another record" },
+    ],
   },
   {
     method: "patch",
@@ -977,6 +1067,38 @@ const aiRoutes: RouteDef[] = [
       "the model is called.",
     auth: "bearer",
     responses: [ok("Quota", AiQuotaSchema)],
+  },
+  {
+    method: "get",
+    path: "/v1/admin/ops/overview",
+    tag: "Admin",
+    summary: "Operations overview (admin)",
+    description:
+      "Accounts, AI calls in the last 24 hours (by outcome, source and feature, tokens, p95 latency), " +
+      "the site's AI quota today and this month, the heaviest AI users and security event counts. " +
+      "Counts only, no prompt text or email addresses.",
+    auth: "admin",
+    responses: [
+      ok("Overview", AdminOpsOverviewSchema),
+      { status: 403, description: "Caller is not on the admin allow-list" },
+    ],
+  },
+  {
+    method: "get",
+    path: "/v1/admin/audit",
+    tag: "Admin",
+    summary: "Audit log (admin)",
+    description:
+      "Security-relevant events (sign-in, sign-up, password and identity changes, account deletion, " +
+      "AI key changes, admin quota actions), newest first, kept for LUMO_AUDIT_RETENTION_DAYS (default 180). " +
+      "Filter by event name or prefix, account, or IP; page with `before` = the previous `nextCursor`.",
+    auth: "admin",
+    query: AdminAuditQuerySchema,
+    responses: [
+      ok("Events", AdminAuditResponseSchema),
+      { status: 400, description: "Malformed query or cursor" },
+      { status: 403, description: "Caller is not on the admin allow-list" },
+    ],
   },
   {
     method: "get",
@@ -1207,9 +1329,201 @@ const feedbackRoutes: RouteDef[] = [
 ];
 
 /**
+ * The MCP endpoint itself: Model Context Protocol over Streamable HTTP,
+ * stateless, plain JSON answers. Authenticated with an OAuth access token from
+ * the routes above (never a /v1 session token). See mcp.ts.
+ */
+const mcpRoutes: RouteDef[] = [
+  {
+    method: "post",
+    path: "/mcp",
+    tag: "AI apps (MCP)",
+    summary: "Send one MCP JSON-RPC message",
+    description:
+      "Methods: initialize, ping, tools/list, tools/call (and the notifications/* a client sends, " +
+      "answered 202). A token granted read only sees and can call only the read tools. " +
+      "Without a valid token the answer is 401 with `WWW-Authenticate: Bearer resource_metadata=…` " +
+      "pointing at /.well-known/oauth-protected-resource/mcp. Rate limited per connection.",
+    auth: "bearer",
+    request: McpJsonRpcMessageSchema,
+    responses: [
+      ok("JSON-RPC response (also used for JSON-RPC errors)", McpJsonRpcResponseSchema),
+      { status: 202, description: "Notification accepted" },
+      { status: 400, description: "Unsupported MCP-Protocol-Version header", schema: McpJsonRpcResponseSchema },
+      { status: 401, description: "No valid access token for /mcp", schema: McpAuthErrorSchema },
+      { status: 429, description: "Too many calls on this connection" },
+    ],
+  },
+  {
+    method: "get",
+    path: "/mcp",
+    tag: "AI apps (MCP)",
+    summary: "Server-sent event stream (not offered)",
+    description: "The server sends no messages of its own, so there is no stream: always 405.",
+    auth: "public",
+    responses: [{ status: 405, description: "No event stream; use POST" }],
+  },
+  {
+    method: "delete",
+    path: "/mcp",
+    tag: "AI apps (MCP)",
+    summary: "End a session (not used)",
+    description: "The endpoint is stateless and issues no session id: always 405.",
+    auth: "public",
+    responses: [{ status: 405, description: "No sessions; nothing to end" }],
+  },
+];
+
+/**
  * Every endpoint the service exposes. Order here is the order tags appear in the
  * rendered documentation.
  */
+/**
+ * OAuth 2.1 authorization server for AI apps (MCP). The endpoints outside /v1
+ * speak the OAuth RFCs (form bodies, `{ error, error_description }` errors);
+ * the /v1/oauth/* ones back the web app's consent page and "connected apps"
+ * list. See oauth.ts.
+ */
+const oauthErr = (status: number, description: string): ResponseDef => ({
+  status,
+  description,
+  schema: OAuthErrorSchema,
+});
+
+const aiAppOAuthRoutes: RouteDef[] = [
+  {
+    method: "get",
+    path: "/.well-known/oauth-protected-resource",
+    tag: "AI apps (OAuth)",
+    summary: "Protected resource metadata for the MCP endpoint (RFC 9728)",
+    auth: "public",
+    responses: [ok("Where to get a token for /mcp", OAuthProtectedResourceMetadataSchema)],
+  },
+  {
+    method: "get",
+    path: "/.well-known/oauth-protected-resource/mcp",
+    tag: "AI apps (OAuth)",
+    summary: "Protected resource metadata, path-suffixed form (RFC 9728 §3.1)",
+    description: "Same document as /.well-known/oauth-protected-resource; clients try this one first.",
+    auth: "public",
+    responses: [ok("Where to get a token for /mcp", OAuthProtectedResourceMetadataSchema)],
+  },
+  {
+    method: "get",
+    path: "/.well-known/oauth-authorization-server",
+    tag: "AI apps (OAuth)",
+    summary: "Authorization server metadata (RFC 8414)",
+    auth: "public",
+    responses: [ok("Endpoints and capabilities", OAuthAuthorizationServerMetadataSchema)],
+  },
+  {
+    method: "post",
+    path: "/oauth/register",
+    tag: "AI apps (OAuth)",
+    summary: "Register an AI app (Dynamic Client Registration, RFC 7591)",
+    description:
+      "Open registration, as MCP clients expect. Redirect URIs must be https, or http on a " +
+      "loopback host for local tools. Rate limited per IP; a client never used for 30 days " +
+      "is removed.",
+    auth: "public",
+    request: OAuthClientRegistrationBodySchema,
+    responses: [
+      created("Client registered", OAuthClientRegistrationResponseSchema),
+      oauthErr(400, "invalid_redirect_uri or invalid_client_metadata"),
+      { status: 429, description: "Too many registrations from this IP" },
+    ],
+  },
+  {
+    method: "get",
+    path: "/oauth/authorize",
+    tag: "AI apps (OAuth)",
+    summary: "Start an authorization (PKCE S256 required)",
+    description:
+      "Checks the client and redirect URI, stores the request for 10 minutes and sends the " +
+      "browser to the web app's consent page. Errors about the client or redirect URI are " +
+      "shown as a page; any other error goes back to the redirect URI as `error=`.",
+    auth: "public",
+    query: OAuthAuthorizeQuerySchema,
+    responses: [
+      { status: 302, description: "To the consent page, or back to the client with an error" },
+      { status: 400, description: "Unknown client or redirect URI (HTML page)", contentType: "text/html" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/oauth/token",
+    tag: "AI apps (OAuth)",
+    summary: "Exchange a code, or refresh, for tokens",
+    description:
+      "grant_type `authorization_code` (with code_verifier) or `refresh_token`. Refresh " +
+      "tokens rotate: each one works once, and presenting a used one ends the whole grant.",
+    auth: "public",
+    request: OAuthTokenBodySchema,
+    requestContentType: "application/x-www-form-urlencoded",
+    responses: [
+      ok("Tokens issued", OAuthTokenResponseSchema),
+      oauthErr(400, "invalid_request, invalid_grant, unsupported_grant_type or invalid_target"),
+      oauthErr(401, "invalid_client"),
+      { status: 429, description: "Too many token requests" },
+    ],
+  },
+  {
+    method: "post",
+    path: "/oauth/revoke",
+    tag: "AI apps (OAuth)",
+    summary: "Revoke a token (RFC 7009)",
+    description: "Revoking either token of a grant ends the grant. Unknown tokens are answered 200 too.",
+    auth: "public",
+    request: OAuthRevokeBodySchema,
+    requestContentType: "application/x-www-form-urlencoded",
+    responses: [ok("Revoked (or nothing to revoke)"), oauthErr(400, "invalid_request")],
+  },
+  {
+    method: "get",
+    path: "/v1/oauth/requests/:id",
+    tag: "AI apps (OAuth)",
+    summary: "Read a pending authorization for the consent page",
+    auth: "bearer",
+    responses: [
+      ok("The app and the access it asks for", OAuthAuthorizationRequestWireSchema),
+      notFound("Unknown, expired or already answered request"),
+    ],
+  },
+  {
+    method: "post",
+    path: "/v1/oauth/requests/:id/decision",
+    tag: "AI apps (OAuth)",
+    summary: "Approve or deny a pending authorization",
+    description:
+      "Approving creates the grant for the signed-in account and returns the app's redirect " +
+      "URI with a one-time code (valid 1 minute); denying returns it with error=access_denied.",
+    auth: "bearer",
+    request: OAuthDecisionBodySchema,
+    responses: [
+      ok("Where to send the browser", OAuthDecisionResponseSchema),
+      { status: 400, description: "ACCESS_EXCEEDS_REQUEST: more access than the app asked for" },
+      notFound("Unknown, expired or already answered request"),
+    ],
+  },
+  {
+    method: "get",
+    path: "/v1/oauth/grants",
+    tag: "AI apps (OAuth)",
+    summary: "List the AI apps connected to this account",
+    auth: "bearer",
+    responses: [ok("Connected apps, newest first", OAuthGrantListResponseSchema)],
+  },
+  {
+    method: "delete",
+    path: "/v1/oauth/grants/:id",
+    tag: "AI apps (OAuth)",
+    summary: "Disconnect an AI app",
+    description: "Its tokens stop working at once.",
+    auth: "bearer",
+    responses: [noContent("Disconnected"), notFound()],
+  },
+];
+
 export const API_ROUTES: readonly RouteDef[] = Object.freeze([
   ...infraRoutes,
   ...authRoutes,
@@ -1227,6 +1541,8 @@ export const API_ROUTES: readonly RouteDef[] = Object.freeze([
   ...syncRoutes,
   ...storageRoutes,
   ...feedbackRoutes,
+  ...aiAppOAuthRoutes,
+  ...mcpRoutes,
 ]);
 
 /** `GET /v1/tasks/:id` — the canonical key used to diff registry against router. */

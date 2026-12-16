@@ -127,7 +127,8 @@ curl https://app.example.com/v1/auth/github/config
 | 登录页没有 GitHub 按钮 | 三个 `LUMO_GITHUB_*` 缺一，`/config` 返回 `false` | 补齐后重新部署；用上面的 `curl` 确认 |
 | `curl` 返回 `true` 但按钮仍不显示 | 前端拿到的 API 基址或 CORS 不对（多见于 SPA 与 API 不同源） | 检查 `VITE_API_BASE` 与 `LUMO_ALLOWED_ORIGINS`（单进程镜像同源，通常无需设） |
 | GitHub 授权后报 redirect_uri 不匹配 | OAuth App 的 callback 与 `LUMO_GITHUB_CALLBACK_URL` 不一致 | 两处改成完全一致 |
-| **登录成功后被跳到别的域名（如 render）** | `LUMO_APP_BASE_URL` 没设或设错 | 设为你的站点 origin（`https://你的域名`，无斜杠无路径）后重新部署 |
+| **登录成功后被跳到别的域名（如 render 或官网）** | 网页版地址不对：`LUMO_APP_BASE_URL` 设错，或它留空时 `LUMO_ALLOWED_ORIGINS` 第一个不是网页版 | 把网页版 origin（`https://你的域名`，无斜杠无路径）放在 `LUMO_ALLOWED_ORIGINS` 第一个，并清空或改对 `LUMO_APP_BASE_URL`，重新部署；启动日志会提示两者不一致 |
+| GitHub 授权后回到登录页并提示失败，日志有 `auth.github.state_browser_mismatch` | 回调没带上发起登录时设的 `lumo_gh_oauth` cookie：换了浏览器/设备打开回调链接，或浏览器拦了 cookie，或前面有代理改了 `/v1/auth/github` 路径 | 在同一个浏览器里从登录页重新点 GitHub 登录；这是防「登录 CSRF」的保护，不要关掉 |
 | 密码重置/验证邮件里的链接指向错误域名 | 同上，`LUMO_APP_BASE_URL` 没设或设错 | 同上 |
 | 容器启动即崩、日志提 `LUMO_EMAIL_*` | `provider=resend` 但缺 key 或 from（启动守卫拦截） | 三项补齐或全部清空 |
 | 邮件收不到、日志无 `transport:"resend"` | 生产未配 provider，走了静默 no-op | 配齐 Resend 三项后重新部署 |
@@ -142,7 +143,7 @@ curl https://app.example.com/v1/auth/github/config
 
 | 变量 | 标签页 | 必填 | 用途 |
 |---|---|---|---|
-| `LUMO_APP_BASE_URL` | Variables | 是 | 回调来源 + 邮件链接基地址 |
+| `LUMO_APP_BASE_URL` | Variables | 否 | 回调来源 + 邮件链接基地址；留空则用 `LUMO_ALLOWED_ORIGINS` 第一个 |
 | `LUMO_GITHUB_CLIENT_ID` | Variables | GitHub 登录 | OAuth App 的 Client ID |
 | `LUMO_GITHUB_CALLBACK_URL` | Variables | GitHub 登录 | `https://<域名>/v1/auth/github/callback` |
 | `LUMO_GITHUB_CLIENT_SECRET` | Secrets 🔒 | GitHub 登录 | OAuth App 的 Client Secret |

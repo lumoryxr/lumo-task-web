@@ -26,8 +26,12 @@ import { LocalizedStringSchema } from "./primitives.js";
  */
 export const AiSourceSchema = z.enum(["system", "own", "none"]);
 
-/** Which cap stopped a shared-model request: the user's own, or the site-wide one. */
-export const AiQuotaScopeSchema = z.enum(["user", "global"]);
+/**
+ * Which cap stopped a shared-model request: the account's monthly quota
+ * ("user"), the site-wide monthly cap ("global"), or the daily share of either
+ * ("user_day", "global_day"; both reset at 00:00 UTC).
+ */
+export const AiQuotaScopeSchema = z.enum(["user", "global", "user_day", "global_day"]);
 
 export const AiQuotaSchema = z.object({
   source: AiSourceSchema,
@@ -43,10 +47,14 @@ export const AiQuotaSchema = z.object({
   remaining: z.number().int().nonnegative().nullable(),
   /** When `used` resets: the first instant of next month, ISO 8601 UTC. */
   resets_at: z.string(),
-  /** Whether the account has a verified email or a linked GitHub (verified accounts get the full default quota). */
+  /** Whether the account gets the verified (larger) free tier: it has a verified email or linked GitHub, and was the first account that email or GitHub was bound to. */
   verified: z.boolean(),
   /** Tokens spent through the user's own key this month (informational, not limited). */
   own_used: z.number().int().nonnegative(),
+  /** Shared-model tokens used today (UTC day). */
+  day_used: z.number().int().nonnegative().optional(),
+  /** Today's share of the monthly limit; `null` = no daily cap (unlimited account). Resets 00:00 UTC. */
+  day_limit: z.number().int().nonnegative().nullable().optional(),
   /** Set when shared-model requests are currently refused because a cap is used up. */
   exhausted: AiQuotaScopeSchema.nullable(),
   /** True when the caller may see and change everyone's AI usage (`LUMO_ADMIN_EMAILS`). */

@@ -49,6 +49,9 @@
       "name": "AI"
     },
     {
+      "name": "Admin"
+    },
+    {
       "name": "Sync"
     },
     {
@@ -56,6 +59,12 @@
     },
     {
       "name": "Feedback"
+    },
+    {
+      "name": "AI apps (OAuth)"
+    },
+    {
+      "name": "AI apps (MCP)"
     }
   ],
   "components": {
@@ -2588,11 +2597,20 @@
               "own_used": {
                 "type": "integer"
               },
+              "day_used": {
+                "type": "integer"
+              },
+              "day_limit": {
+                "type": "integer",
+                "nullable": true
+              },
               "exhausted": {
                 "type": "string",
                 "enum": [
                   "user",
-                  "global"
+                  "global",
+                  "user_day",
+                  "global_day"
                 ],
                 "nullable": true
               },
@@ -3581,7 +3599,7 @@
             }
           },
           "429": {
-            "description": "Rate limited (10 auth attempts / IP / minute)",
+            "description": "Rate limited (10 auth attempts / IP / minute), or SIGNUP_LIMITED: this IP has made LUMO_SIGNUP_IP_DAILY_LIMIT accounts today (default 10, UTC day; Retry-After until midnight UTC)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3664,7 +3682,7 @@
             }
           },
           "429": {
-            "description": "Rate limited",
+            "description": "Rate limited per IP, or LOGIN_LOCKED: too many failed sign-ins for this username (default 10 in 15 minutes, counted for unknown usernames too); Retry-After says when to try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -4571,6 +4589,16 @@
               }
             }
           },
+          "422": {
+            "description": "EMAIL_DISPOSABLE: a throwaway email domain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "429": {
             "description": "CODE_SEND_LIMITED; Retry-After says when to try again",
             "content": {
@@ -5068,6 +5096,177 @@
         }
       }
     },
+    "/v1/account/reauth/send-code": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Email a 6-digit code to confirm an irreversible action",
+        "operationId": "postV1AccountReauthSendCode",
+        "description": "For accounts without a password: sends a code to the bound (verified) email. The code is then given as `code` to the action, e.g. DELETE /v1/user.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Code sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "expiresIn": {
+                      "type": "integer"
+                    },
+                    "resendAfter": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "expiresIn",
+                    "resendAfter"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_ENABLED: the account has no verified email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "CODE_SEND_LIMITED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "EMAIL_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/account/reauth/github-start": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Confirm an irreversible action by signing in to the bound GitHub again",
+        "operationId": "postV1AccountReauthGithubStart",
+        "description": "Returns GitHub's authorize URL. GitHub comes back through /v1/auth/github/callback, which redirects the browser to /#/account?githubReauth=<code> (or =error); the app gives that code as `github_code` to the action. It only counts for the GitHub account bound to this account.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where to send the browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_ENABLED: the account has no GitHub bound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "OAUTH_NOT_CONFIGURED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/account/password/set": {
       "post": {
         "tags": [
@@ -5215,7 +5414,28 @@
         ],
         "summary": "Delete the account and every row it owns",
         "operationId": "deleteV1User",
-        "description": "Irreversible right-to-erasure. The caller's tokens stop working immediately because the user row backing them is gone.",
+        "description": "Irreversible right-to-erasure. The caller must prove it is the owner: the password if the account has one, else a code from /v1/account/reauth/send-code, else a GitHub confirmation from /v1/account/reauth/github-start. The caller's tokens stop working immediately because the user row backing them is gone.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "github_code": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
         "security": [
           {
             "bearerAuth": []
@@ -5232,8 +5452,28 @@
               }
             }
           },
+          "400": {
+            "description": "VALIDATION_ERROR: no proof given, or a kind this account can't use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "REAUTH_FAILED: wrong password, wrong or expired code, or another GitHub account",
             "content": {
               "application/json": {
                 "schema": {
@@ -5427,7 +5667,7 @@
         ],
         "responses": {
           "201": {
-            "description": "The created task",
+            "description": "The created task, or the existing one when the same account replays a client id",
             "content": {
               "application/json": {
                 "schema": {
@@ -5448,6 +5688,16 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID_TAKEN: the client-chosen id belongs to another record",
             "content": {
               "application/json": {
                 "schema": {
@@ -6156,7 +6406,7 @@
         ],
         "responses": {
           "201": {
-            "description": "The created person",
+            "description": "The created person, or the existing one when the same account replays a client id",
             "content": {
               "application/json": {
                 "schema": {
@@ -6177,6 +6427,16 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID_TAKEN: the client-chosen id belongs to another record",
             "content": {
               "application/json": {
                 "schema": {
@@ -6410,7 +6670,7 @@
         ],
         "responses": {
           "201": {
-            "description": "The created project",
+            "description": "The created project, or the existing one when the same account replays a client id",
             "content": {
               "application/json": {
                 "schema": {
@@ -6431,6 +6691,16 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID_TAKEN: the client-chosen id belongs to another record",
             "content": {
               "application/json": {
                 "schema": {
@@ -6876,7 +7146,7 @@
         ],
         "responses": {
           "201": {
-            "description": "The created habit",
+            "description": "The created habit, or the existing one when the same account replays a client id",
             "content": {
               "application/json": {
                 "schema": {
@@ -6897,6 +7167,16 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID_TAKEN: the client-chosen id belongs to another record",
             "content": {
               "application/json": {
                 "schema": {
@@ -7544,7 +7824,7 @@
         ],
         "responses": {
           "201": {
-            "description": "The created countdown",
+            "description": "The created countdown, or the existing one when the same account replays a client id",
             "content": {
               "application/json": {
                 "schema": {
@@ -7565,6 +7845,16 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ID_TAKEN: the client-chosen id belongs to another record",
             "content": {
               "application/json": {
                 "schema": {
@@ -8316,11 +8606,20 @@
                     "own_used": {
                       "type": "integer"
                     },
+                    "day_used": {
+                      "type": "integer"
+                    },
+                    "day_limit": {
+                      "type": "integer",
+                      "nullable": true
+                    },
                     "exhausted": {
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ],
                       "nullable": true
                     },
@@ -8346,6 +8645,458 @@
           },
           "401": {
             "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/ops/overview": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Operations overview (admin)",
+        "operationId": "getV1AdminOpsOverview",
+        "description": "Accounts, AI calls in the last 24 hours (by outcome, source and feature, tokens, p95 latency), the site's AI quota today and this month, the heaviest AI users and security event counts. Counts only, no prompt text or email addresses.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Overview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "generatedAt": {
+                      "type": "string"
+                    },
+                    "users": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer"
+                        },
+                        "new24h": {
+                          "type": "integer"
+                        },
+                        "new7d": {
+                          "type": "integer"
+                        },
+                        "bound": {
+                          "type": "integer"
+                        },
+                        "aiActive24h": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "new24h",
+                        "new7d",
+                        "bound",
+                        "aiActive24h"
+                      ]
+                    },
+                    "ai24h": {
+                      "type": "object",
+                      "properties": {
+                        "requests": {
+                          "type": "integer"
+                        },
+                        "ok": {
+                          "type": "integer"
+                        },
+                        "errors": {
+                          "type": "integer"
+                        },
+                        "timeouts": {
+                          "type": "integer"
+                        },
+                        "quotaRefused": {
+                          "type": "integer"
+                        },
+                        "errorRate": {
+                          "type": "number"
+                        },
+                        "inputTokens": {
+                          "type": "integer"
+                        },
+                        "outputTokens": {
+                          "type": "integer"
+                        },
+                        "chargedTokens": {
+                          "type": "integer"
+                        },
+                        "p95LatencyMs": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "bySource": {
+                          "type": "object",
+                          "properties": {
+                            "system": {
+                              "type": "integer"
+                            },
+                            "own": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "system",
+                            "own"
+                          ]
+                        },
+                        "byFeature": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "feature": {
+                                "type": "string"
+                              },
+                              "requests": {
+                                "type": "integer"
+                              },
+                              "errors": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "feature",
+                              "requests",
+                              "errors"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "requests",
+                        "ok",
+                        "errors",
+                        "timeouts",
+                        "quotaRefused",
+                        "errorRate",
+                        "inputTokens",
+                        "outputTokens",
+                        "chargedTokens",
+                        "p95LatencyMs",
+                        "bySource",
+                        "byFeature"
+                      ]
+                    },
+                    "quota": {
+                      "type": "object",
+                      "properties": {
+                        "period": {
+                          "type": "string"
+                        },
+                        "monthUsed": {
+                          "type": "integer"
+                        },
+                        "monthLimit": {
+                          "type": "integer"
+                        },
+                        "day": {
+                          "type": "string"
+                        },
+                        "dayUsed": {
+                          "type": "integer"
+                        },
+                        "dayLimit": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "period",
+                        "monthUsed",
+                        "monthLimit",
+                        "day",
+                        "dayUsed",
+                        "dayLimit"
+                      ]
+                    },
+                    "topAiUsers24h": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "userId": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "requests": {
+                            "type": "integer"
+                          },
+                          "tokens": {
+                            "type": "integer"
+                          },
+                          "errors": {
+                            "type": "integer"
+                          },
+                          "quotaRefused": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "userId",
+                          "username",
+                          "requests",
+                          "tokens",
+                          "errors",
+                          "quotaRefused"
+                        ]
+                      }
+                    },
+                    "security24h": {
+                      "type": "object",
+                      "properties": {
+                        "signinFailed": {
+                          "type": "integer"
+                        },
+                        "signinLocked": {
+                          "type": "integer"
+                        },
+                        "registrations": {
+                          "type": "integer"
+                        },
+                        "signupIpLimited": {
+                          "type": "integer"
+                        },
+                        "accountsDeleted": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "signinFailed",
+                        "signinLocked",
+                        "registrations",
+                        "signupIpLimited",
+                        "accountsDeleted"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "generatedAt",
+                    "users",
+                    "ai24h",
+                    "quota",
+                    "topAiUsers24h",
+                    "security24h"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not on the admin allow-list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Audit log (admin)",
+        "operationId": "getV1AdminAudit",
+        "description": "Security-relevant events (sign-in, sign-up, password and identity changes, account deletion, AI key changes, admin quota actions), newest first, kept for LUMO_AUDIT_RETENTION_DAYS (default 180). Filter by event name or prefix, account, or IP; page with `before` = the previous `nextCursor`.",
+        "parameters": [
+          {
+            "name": "event",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "ts": {
+                            "type": "string"
+                          },
+                          "event": {
+                            "type": "string"
+                          },
+                          "userId": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "username": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "targetUserId": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "ip": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "requestId": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "details": {
+                            "type": "object",
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "ts",
+                          "event",
+                          "userId",
+                          "username",
+                          "targetUserId",
+                          "ip",
+                          "requestId",
+                          "details"
+                        ]
+                      }
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "retentionDays": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "nextCursor",
+                    "retentionDays"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not on the admin allow-list",
             "content": {
               "application/json": {
                 "schema": {
@@ -9178,7 +9929,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9332,7 +10085,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9443,7 +10198,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9549,7 +10306,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -9755,7 +10514,9 @@
                       "type": "string",
                       "enum": [
                         "user",
-                        "global"
+                        "global",
+                        "user_day",
+                        "global_day"
                       ]
                     }
                   },
@@ -10830,6 +11591,1458 @@
           },
           "404": {
             "description": "Resource not found, or not owned by the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/oauth-protected-resource": {
+      "get": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "Protected resource metadata for the MCP endpoint (RFC 9728)",
+        "operationId": "getWellKnownOauthProtectedResource",
+        "responses": {
+          "200": {
+            "description": "Where to get a token for /mcp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "resource": {
+                      "type": "string"
+                    },
+                    "authorization_servers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "scopes_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "bearer_methods_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "resource_name": {
+                      "type": "string"
+                    },
+                    "resource_documentation": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resource",
+                    "authorization_servers",
+                    "scopes_supported",
+                    "bearer_methods_supported",
+                    "resource_name"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/oauth-protected-resource/mcp": {
+      "get": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "Protected resource metadata, path-suffixed form (RFC 9728 §3.1)",
+        "operationId": "getWellKnownOauthProtectedResourceMcp",
+        "description": "Same document as /.well-known/oauth-protected-resource; clients try this one first.",
+        "responses": {
+          "200": {
+            "description": "Where to get a token for /mcp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "resource": {
+                      "type": "string"
+                    },
+                    "authorization_servers": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "scopes_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "bearer_methods_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "resource_name": {
+                      "type": "string"
+                    },
+                    "resource_documentation": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resource",
+                    "authorization_servers",
+                    "scopes_supported",
+                    "bearer_methods_supported",
+                    "resource_name"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/oauth-authorization-server": {
+      "get": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "Authorization server metadata (RFC 8414)",
+        "operationId": "getWellKnownOauthAuthorizationServer",
+        "responses": {
+          "200": {
+            "description": "Endpoints and capabilities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "issuer": {
+                      "type": "string"
+                    },
+                    "authorization_endpoint": {
+                      "type": "string"
+                    },
+                    "token_endpoint": {
+                      "type": "string"
+                    },
+                    "registration_endpoint": {
+                      "type": "string"
+                    },
+                    "revocation_endpoint": {
+                      "type": "string"
+                    },
+                    "scopes_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "response_types_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "response_modes_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "grant_types_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "code_challenge_methods_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "token_endpoint_auth_methods_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "revocation_endpoint_auth_methods_supported": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "authorization_response_iss_parameter_supported": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "service_documentation": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "issuer",
+                    "authorization_endpoint",
+                    "token_endpoint",
+                    "registration_endpoint",
+                    "revocation_endpoint",
+                    "scopes_supported",
+                    "response_types_supported",
+                    "response_modes_supported",
+                    "grant_types_supported",
+                    "code_challenge_methods_supported",
+                    "token_endpoint_auth_methods_supported",
+                    "revocation_endpoint_auth_methods_supported",
+                    "authorization_response_iss_parameter_supported"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/register": {
+      "post": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "Register an AI app (Dynamic Client Registration, RFC 7591)",
+        "operationId": "postOauthRegister",
+        "description": "Open registration, as MCP clients expect. Redirect URIs must be https, or http on a loopback host for local tools. Rate limited per IP; a client never used for 30 days is removed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "redirect_uris": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "client_name": {
+                    "type": "string"
+                  },
+                  "client_uri": {
+                    "type": "string"
+                  },
+                  "logo_uri": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "grant_types": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "response_types": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "token_endpoint_auth_method": {
+                    "type": "string"
+                  },
+                  "software_id": {
+                    "type": "string"
+                  },
+                  "software_version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "redirect_uris"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Client registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "client_id": {
+                      "type": "string"
+                    },
+                    "client_secret": {
+                      "type": "string"
+                    },
+                    "client_id_issued_at": {
+                      "type": "integer"
+                    },
+                    "client_secret_expires_at": {
+                      "type": "integer"
+                    },
+                    "client_name": {
+                      "type": "string"
+                    },
+                    "redirect_uris": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "grant_types": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "response_types": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "token_endpoint_auth_method": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "client_id",
+                    "client_id_issued_at",
+                    "redirect_uris",
+                    "grant_types",
+                    "response_types",
+                    "token_endpoint_auth_method",
+                    "scope"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_redirect_uri or invalid_client_metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many registrations from this IP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/authorize": {
+      "get": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "Start an authorization (PKCE S256 required)",
+        "operationId": "getOauthAuthorize",
+        "description": "Checks the client and redirect URI, stores the request for 10 minutes and sends the browser to the web app's consent page. Errors about the client or redirect URI are shown as a page; any other error goes back to the redirect URI as `error=`.",
+        "parameters": [
+          {
+            "name": "response_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "redirect_uri",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code_challenge_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "To the consent page, or back to the client with an error"
+          },
+          "400": {
+            "description": "Unknown client or redirect URI (HTML page)",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/token": {
+      "post": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "Exchange a code, or refresh, for tokens",
+        "operationId": "postOauthToken",
+        "description": "grant_type `authorization_code` (with code_verifier) or `refresh_token`. Refresh tokens rotate: each one works once, and presenting a used one ends the whole grant.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "grant_type": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "redirect_uri": {
+                    "type": "string"
+                  },
+                  "code_verifier": {
+                    "type": "string"
+                  },
+                  "refresh_token": {
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "type": "string"
+                  },
+                  "resource": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "grant_type"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tokens issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "access_token": {
+                      "type": "string"
+                    },
+                    "token_type": {
+                      "type": "string",
+                      "enum": [
+                        "Bearer"
+                      ]
+                    },
+                    "expires_in": {
+                      "type": "integer"
+                    },
+                    "refresh_token": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "access_token",
+                    "token_type",
+                    "expires_in",
+                    "refresh_token",
+                    "scope"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request, invalid_grant, unsupported_grant_type or invalid_target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "invalid_client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many token requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/revoke": {
+      "post": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "Revoke a token (RFC 7009)",
+        "operationId": "postOauthRevoke",
+        "description": "Revoking either token of a grant ends the grant. Unknown tokens are answered 200 too.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string"
+                  },
+                  "token_type_hint": {
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "client_secret": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Revoked (or nothing to revoke)"
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth/requests/{id}": {
+      "get": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "Read a pending authorization for the consent page",
+        "operationId": "getV1OauthRequestsId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The app and the access it asks for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "client": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "redirectHost": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "redirectHost"
+                      ]
+                    },
+                    "requestedAccess": {
+                      "type": "string",
+                      "enum": [
+                        "read",
+                        "write"
+                      ]
+                    },
+                    "expiresAt": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "client",
+                    "requestedAccess",
+                    "expiresAt"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown, expired or already answered request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth/requests/{id}/decision": {
+      "post": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "Approve or deny a pending authorization",
+        "operationId": "postV1OauthRequestsIdDecision",
+        "description": "Approving creates the grant for the signed-in account and returns the app's redirect URI with a one-time code (valid 1 minute); denying returns it with error=access_denied.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  },
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "write"
+                    ]
+                  }
+                },
+                "required": [
+                  "approve"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where to send the browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "redirectTo": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "redirectTo"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ACCESS_EXCEEDS_REQUEST: more access than the app asked for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown, expired or already answered request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth/grants": {
+      "get": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "List the AI apps connected to this account",
+        "operationId": "getV1OauthGrants",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Connected apps, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "grants": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "client": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "redirectHost": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "redirectHost"
+                            ]
+                          },
+                          "access": {
+                            "type": "string",
+                            "enum": [
+                              "read",
+                              "write"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "lastUsedAt": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "client",
+                          "access",
+                          "createdAt",
+                          "lastUsedAt"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "grants"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oauth/grants/{id}": {
+      "delete": {
+        "tags": [
+          "AI apps (OAuth)"
+        ],
+        "summary": "Disconnect an AI app",
+        "operationId": "deleteV1OauthGrantsId",
+        "description": "Its tokens stop working at once.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Disconnected"
+          },
+          "401": {
+            "description": "Missing, malformed, or expired bearer token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found, or not owned by the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/mcp": {
+      "post": {
+        "tags": [
+          "AI apps (MCP)"
+        ],
+        "summary": "Send one MCP JSON-RPC message",
+        "operationId": "postMcp",
+        "description": "Methods: initialize, ping, tools/list, tools/call (and the notifications/* a client sends, answered 202). A token granted read only sees and can call only the read tools. Without a valid token the answer is 401 with `WWW-Authenticate: Bearer resource_metadata=…` pointing at /.well-known/oauth-protected-resource/mcp. Rate limited per connection.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jsonrpc": {
+                    "type": "string",
+                    "enum": [
+                      "2.0"
+                    ]
+                  },
+                  "id": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "nullable": true
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON-RPC response (also used for JSON-RPC errors)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "jsonrpc": {
+                          "type": "string",
+                          "enum": [
+                            "2.0"
+                          ]
+                        },
+                        "id": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ]
+                        },
+                        "result": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "jsonrpc",
+                        "id",
+                        "result"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "jsonrpc": {
+                          "type": "string",
+                          "enum": [
+                            "2.0"
+                          ]
+                        },
+                        "id": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "nullable": true
+                        },
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "data": {}
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "jsonrpc",
+                        "id",
+                        "error"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Notification accepted"
+          },
+          "400": {
+            "description": "Unsupported MCP-Protocol-Version header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "jsonrpc": {
+                          "type": "string",
+                          "enum": [
+                            "2.0"
+                          ]
+                        },
+                        "id": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ]
+                        },
+                        "result": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": [
+                        "jsonrpc",
+                        "id",
+                        "result"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "jsonrpc": {
+                          "type": "string",
+                          "enum": [
+                            "2.0"
+                          ]
+                        },
+                        "id": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "nullable": true
+                        },
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "data": {}
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "jsonrpc",
+                        "id",
+                        "error"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid access token for /mcp",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many calls on this connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "AI apps (MCP)"
+        ],
+        "summary": "Server-sent event stream (not offered)",
+        "operationId": "getMcp",
+        "description": "The server sends no messages of its own, so there is no stream: always 405.",
+        "responses": {
+          "405": {
+            "description": "No event stream; use POST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unhandled server fault. The response carries a `requestId` that appears in the server logs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "AI apps (MCP)"
+        ],
+        "summary": "End a session (not used)",
+        "operationId": "deleteMcp",
+        "description": "The endpoint is stateless and issues no session id: always 405.",
+        "responses": {
+          "405": {
+            "description": "No sessions; nothing to end",
             "content": {
               "application/json": {
                 "schema": {

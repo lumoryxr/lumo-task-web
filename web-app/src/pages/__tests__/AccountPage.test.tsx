@@ -13,6 +13,11 @@ vi.mock("@/components/DogEvolutionBadge", () => ({
   DogEvolutionBadge: () => null,
 }));
 
+// Has its own tests (components/__tests__/ConnectedAiApps.test.tsx).
+vi.mock("@/components/ConnectedAiApps", () => ({
+  ConnectedAiApps: () => null,
+}));
+
 // The a11y hook wires focus-trapping side effects we don't need under jsdom.
 vi.mock("@/hooks/useModalA11y", () => ({
   useModalA11y: () => ({ current: null }),
@@ -43,10 +48,14 @@ const mockFinishGithubLink = vi.fn();
 const mockSetPassword = vi.fn();
 const mockGetGithubConfig = vi.fn();
 const mockGetIdentities = vi.fn();
+const mockSendReauthCode = vi.fn();
+const mockStartGithubReauth = vi.fn();
 vi.mock("@/api/client", () => ({
   api: {
     getGithubConfig: (...a: unknown[]) => mockGetGithubConfig(...a),
     getIdentities: (...a: unknown[]) => mockGetIdentities(...a),
+    sendReauthCode: (...a: unknown[]) => mockSendReauthCode(...a),
+    startGithubReauth: (...a: unknown[]) => mockStartGithubReauth(...a),
   },
 }));
 const mockRegenerate = vi.fn();
@@ -191,7 +200,7 @@ describe("AccountPage — data & danger zone", () => {
     expect(mockToastSuccess).not.toHaveBeenCalled();
   });
 
-  it("gates deletion behind typing the exact email, then deletes and navigates away", async () => {
+  it("gates deletion behind typing the exact email and the password, then deletes and navigates away", async () => {
     mockDeleteAccount.mockResolvedValue(undefined);
     render(<AccountPage />);
 
@@ -209,12 +218,17 @@ describe("AccountPage — data & danger zone", () => {
     fireEvent.change(input, { target: { value: "someone-else@example.com" } });
     expect(confirmBtn).toBeDisabled();
 
-    // Exact match (case-insensitive) unlocks it.
+    // Exact match (case-insensitive) is not enough on its own: the password is also required.
     fireEvent.change(input, { target: { value: "ADA@example.com" } });
+    expect(confirmBtn).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("account.delete.reauth.password"), {
+      target: { value: "hunter22" },
+    });
     expect(confirmBtn).not.toBeDisabled();
 
     fireEvent.click(confirmBtn);
-    await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalledWith({ password: "hunter22" }));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/today"));
     expect(mockToastSuccess).toHaveBeenCalledWith("account.delete.success");
   });
@@ -226,9 +240,81 @@ describe("AccountPage — data & danger zone", () => {
     fireEvent.change(screen.getByPlaceholderText("ada@example.com"), {
       target: { value: "ada@example.com" },
     });
+    fireEvent.change(screen.getByLabelText("account.delete.reauth.password"), {
+      target: { value: "hunter22" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "account.delete.modal.cta" }));
     await waitFor(() => expect(mockPresentError).toHaveBeenCalledWith(expect.any(Error), "account.delete.err"));
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("shows a wrong password inline and keeps the account", async () => {
+    const { ApiError } = await import("@/api/ApiError");
+    mockDeleteAccount.mockRejectedValueOnce(new ApiError("nope", { code: "REAUTH_FAILED", status: 403 }));
+    render(<AccountPage />);
+    fireEvent.click(screen.getByRole("button", { name: "account.delete.btn" }));
+    fireEvent.change(screen.getByPlaceholderText("ada@example.com"), { target: { value: "ada@example.com" } });
+    fireEvent.change(screen.getByLabelText("account.delete.reauth.password"), { target: { value: "wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "account.delete.modal.cta" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("account.delete.reauth.err.password");
+    expect(mockPresentError).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("asks a passwordless account with a verified email for an emailed code", async () => {
+    currentUser = { ...USER, passwordSet: false };
+    mockSendReauthCode.mockResolvedValue({ sent: true });
+    mockDeleteAccount.mockResolvedValue(undefined);
+    render(<AccountPage />);
+    fireEvent.click(screen.getByRole("button", { name: "account.delete.btn" }));
+    expect(screen.queryByLabelText("account.delete.reauth.password")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "account.delete.reauth.send" }));
+    await waitFor(() => expect(mockSendReauthCode).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(screen.getByPlaceholderText("ada@example.com"), { target: { value: "ada@example.com" } });
+    const confirmBtn = screen.getByRole("button", { name: "account.delete.modal.cta" });
+    fireEvent.change(screen.getByLabelText("account.delete.reauth.code"), { target: { value: "12 34" } });
+    expect(confirmBtn).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("account.delete.reauth.code"), { target: { value: "123456" } });
+    expect(confirmBtn).not.toBeDisabled();
+    fireEvent.click(confirmBtn);
+    await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalledWith({ code: "123456" }));
+  });
+
+  it("sends a GitHub-only account through GitHub, then reopens the dialog with the code it brings back", async () => {
+    currentUser = { ...USER, email: null, emailVerified: false, passwordSet: false, githubLinked: true };
+    mockStartGithubReauth.mockResolvedValue({ url: "https://github.com/login/oauth/authorize?x=1" });
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { ...original, assign } });
+    try {
+      const { unmount } = render(<AccountPage />);
+      fireEvent.click(screen.getByRole("button", { name: "account.delete.btn" }));
+      fireEvent.click(screen.getByRole("button", { name: "account.delete.reauth.github" }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("https://github.com/login/oauth/authorize?x=1"));
+      unmount();
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: original });
+    }
+
+    // Back from GitHub: the dialog opens on its own, holding the one-time code.
+    mockDeleteAccount.mockResolvedValue(undefined);
+    searchParams = new URLSearchParams("githubReauth=gh-code-1");
+    render(<AccountPage />);
+    expect(await screen.findByText("account.delete.reauth.githubDone")).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText("ada"), { target: { value: "ada" } });
+    fireEvent.click(screen.getByRole("button", { name: "account.delete.modal.cta" }));
+    await waitFor(() => expect(mockDeleteAccount).toHaveBeenCalledWith({ github_code: "gh-code-1" }));
+  });
+
+  it("tells a GitHub-only account in the desktop app to delete on the web", () => {
+    (window as any).electronAPI = { isElectron: true };
+    currentUser = { ...USER, email: null, emailVerified: false, passwordSet: false, githubLinked: true };
+    render(<AccountPage />);
+    fireEvent.click(screen.getByRole("button", { name: "account.delete.btn" }));
+    expect(screen.getByText("account.delete.reauth.githubDesktop")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "account.delete.reauth.github" })).not.toBeInTheDocument();
   });
 });
 

@@ -2,14 +2,18 @@ import { Hono } from "hono";
 import { validate } from "../lib/validate.js";
 import { SettingsPatchBodySchema } from "@lumo/contracts";
 import { z } from "zod";
-import { queryOne, execute, dbMode } from "../db/client.js";
+import { queryOne, execute } from "../db/client.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { httpError } from "../lib/errors.js";
 import type { Variables } from "../env.js";
 import type { SettingsRow } from "../db/rows.js";
 import { encryptSecret } from "../lib/crypto.js";
 import { assertSafeOutboundUrl, SsrfError } from "../lib/ssrf.js";
+import { allowPrivateOutbound } from "../lib/deployMode.js";
 import { getQuotaStatus, systemAiConfig } from "../lib/aiQuota.js";
+import { audit } from "../lib/audit.js";
+import { safeUrlForLog } from "../lib/secretScrub.js";
+import { getClientIp } from "../lib/clientIp.js";
 
 const app = new Hono<{ Variables: Variables }>();
 app.use("/*", authMiddleware);
@@ -105,6 +109,11 @@ app.patch("/", validate("json", SettingsPatchBodySchema), async (c) => {
 
   const updates: string[] = [];
   const params: Record<string, string | number | null> = { uid: userId };
+  // What changed about the AI setup, for the audit log (no key material).
+  const aiEvents: Array<[string, Record<string, unknown>]> = [];
+  if (rest.ai_provider !== undefined && rest.ai_provider !== existing.ai_provider) {
+    aiEvents.push(["settings.ai_provider.changed", { from: existing.ai_provider ?? null, to: rest.ai_provider }]);
+  }
 
   for (const [key, val] of Object.entries(rest)) {
     if (val === undefined || !ALLOWED_COLUMNS.has(key)) continue;
@@ -121,12 +130,14 @@ app.patch("/", validate("json", SettingsPatchBodySchema), async (c) => {
     // localhost (self-hosted LLMs like Ollama).
     if (baseUrl) {
       try {
-        await assertSafeOutboundUrl(baseUrl.trim(), dbMode() !== "cloud");
+        await assertSafeOutboundUrl(baseUrl.trim(), allowPrivateOutbound());
       } catch (e) {
         if (e instanceof SsrfError) return httpError(c, 400, "INVALID_BASE_URL", e.message);
         throw e;
       }
     }
+    const hadKey = !!configs[provider].key;
+    const oldBaseUrl = effectiveBaseUrl(provider, configs[provider].baseUrl);
     const newKey = typeof key === "string" ? key.trim() : "";
     if (newKey) {
       configs[provider].key = encryptSecret(newKey);
@@ -143,12 +154,22 @@ app.patch("/", validate("json", SettingsPatchBodySchema), async (c) => {
     }
     if (model !== undefined) configs[provider].model = model?.trim() ?? "";
     if (baseUrl !== undefined) configs[provider].baseUrl = baseUrl?.trim() ?? "";
+    const hasKey = !!configs[provider].key;
+    if (newKey) aiEvents.push(["settings.ai_key.set", { provider, replaced: hadKey }]);
+    else if (hadKey && !hasKey) {
+      aiEvents.push(["settings.ai_key.removed", { provider, reason: key !== undefined ? "deleted" : "base_url_changed" }]);
+    }
+    if (baseUrl !== undefined && effectiveBaseUrl(provider, baseUrl) !== oldBaseUrl) {
+      aiEvents.push(["settings.ai_base_url.changed", { provider, to: baseUrl?.trim() ? safeUrlForLog(baseUrl.trim()) : "default" }]);
+    }
     updates.push("ai_configs = :ai_configs");
     params["ai_configs"] = JSON.stringify(configs);
   }
 
   if (updates.length > 0) {
     await execute(`UPDATE settings SET ${updates.join(", ")} WHERE user_id = :uid`, params);
+    const ip = getClientIp(c);
+    for (const [event, fields] of aiEvents) audit(event, { userId, ...fields, ip });
   }
 
   const row = await queryOne<SettingsRow>("SELECT * FROM settings WHERE user_id = :uid", { uid: userId });

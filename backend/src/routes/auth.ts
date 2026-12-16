@@ -23,7 +23,9 @@ import { appBaseUrl, spaRouteUrl } from "../lib/appBaseUrl.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { httpError } from "../lib/errors.js";
 import { createRateLimiter } from "../lib/rateLimit.js";
+import { clearLoginFailures, loginLockedFor, recordLoginFailure } from "../lib/loginGuard.js";
 import { getClientIp } from "../lib/clientIp.js";
+import { takeSignupSlot } from "../lib/signupLimit.js";
 import { audit } from "../lib/audit.js";
 import type { Context } from "hono";
 import type { Variables } from "../env.js";
@@ -60,6 +62,13 @@ app.post("/register", authRateLimit, validate("json", RegisterBodySchema), async
     { ul: usernameLower },
   );
   if (existing) return httpError(c, 409, "USERNAME_TAKEN", "Username already taken");
+
+  const slot = await takeSignupSlot(getClientIp(c));
+  if (!slot.ok) {
+    audit("auth.register.ip_limited", { ip: clientIp(c) });
+    c.header("Retry-After", String(slot.retryAfterSec));
+    return httpError(c, 429, "SIGNUP_LIMITED", "Too many new accounts from this network today. Try again tomorrow.");
+  }
 
   const id = "u_" + nanoid(10);
   const password_hash = await hashPassword(password);
@@ -100,6 +109,15 @@ app.post("/signin", authRateLimit, validate("json", SigninBodySchema), async (c)
   const { username, password } = c.req.valid("json");
   const usernameLower = username.toLowerCase();
 
+  // Per-username failure limit: stops guesses spread across many IPs.
+  // Checked before the password so a locked account gives no signal either way.
+  const lockedFor = loginLockedFor(usernameLower);
+  if (lockedFor !== null) {
+    audit("auth.signin.locked", { typedUsername: username, ip: clientIp(c) });
+    c.header("Retry-After", String(lockedFor));
+    return httpError(c, 429, "LOGIN_LOCKED", "Too many failed sign-ins for this account. Try again later.");
+  }
+
   const user = await queryOne<UserRow>(
     "SELECT * FROM users WHERE username_lower = :ul",
     { ul: usernameLower },
@@ -107,15 +125,18 @@ app.post("/signin", authRateLimit, validate("json", SigninBodySchema), async (c)
   if (!user) {
     // Spend equivalent bcrypt time so latency can't enumerate registered users.
     await dummyVerify(password);
-    audit("auth.signin.fail", { username, ip: clientIp(c), reason: "no_user" });
+    recordLoginFailure(usernameLower);
+    audit("auth.signin.fail", { typedUsername: username, ip: clientIp(c), reason: "no_user" });
     return httpError(c, 401, "INVALID_CREDENTIALS", "Invalid credentials");
   }
 
   const ok = await verifyPassword(password, user.password_hash);
   if (!ok) {
-    audit("auth.signin.fail", { username, ip: clientIp(c), reason: "bad_password" });
+    recordLoginFailure(usernameLower);
+    audit("auth.signin.fail", { targetUserId: user.id, ip: clientIp(c), reason: "bad_password" });
     return httpError(c, 401, "INVALID_CREDENTIALS", "Invalid credentials");
   }
+  clearLoginFailures(usernameLower);
   audit("auth.signin.ok", { userId: user.id, ip: clientIp(c) });
 
   const stats = await queryOne<{ task_count: number; pomo_count: number }>(`

@@ -1,5 +1,7 @@
-import { dbMode } from "../db/client.js";
 import { safeFetch } from "./ssrf.js";
+import { allowPrivateOutbound } from "./deployMode.js";
+import { log } from "./logger.js";
+import { safeUrlForLog, scrubSecrets } from "./secretScrub.js";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -198,7 +200,7 @@ async function callOpenAICompatWithTools(
 ): Promise<LLMResult> {
   const url = resolveUrl(config);
   const model = resolveModel(config);
-  const allowPrivate = dbMode() !== "cloud";
+  const allowPrivate = allowPrivateOutbound();
 
   const body: Record<string, unknown> = {
     model,
@@ -214,7 +216,8 @@ async function callOpenAICompatWithTools(
     body.tool_choice = "auto";
   }
 
-  console.log(`[LLM] POST ${url} model=${model}`);
+  const logUrl = safeUrlForLog(url);
+  log("debug", { msg: "llm.request", url: logUrl, model });
   const startedAt = Date.now();
   const data = await withTimeout(timeoutMs, async (signal) => {
     // SSRF-safe: validates the URL and every redirect hop before connecting, so
@@ -229,13 +232,16 @@ async function callOpenAICompatWithTools(
     }, allowPrivate);
 
     if (!res.ok) {
-      const text = await res.text().catch(() => res.statusText);
-      console.error(`[LLM] ${res.status} from ${url}: ${text}`);
-      throw new Error(`LLM API error ${res.status} (${url}): ${text}`);
+      // The provider's body can echo the key (or part of it) and the URL can
+      // carry a key in its query, so neither goes into logs or the Error raw.
+      const raw = await res.text().catch(() => res.statusText);
+      const detail = scrubSecrets(raw, [config.apiKey]);
+      log("warn", { msg: "llm.error", status: res.status, url: logUrl, model, detail });
+      throw new Error(`LLM API error ${res.status} (${logUrl}): ${detail}`);
     }
     return await res.json() as any;
   });
-  console.log(`[LLM] done model=${model} ms=${Date.now() - startedAt}`);
+  log("debug", { msg: "llm.done", model, ms: Date.now() - startedAt });
 
   const choice = data?.choices?.[0];
   const message = choice?.message;

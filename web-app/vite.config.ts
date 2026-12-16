@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { resolveBuildInfo } from "./build-info";
+import { cspPlugin } from "./csp";
 
 // Which build this is — release version (git tag vX.Y.Z), commit and build
 // time — resolved once here and baked into the bundle as __BUILD_INFO__
@@ -19,7 +20,7 @@ const buildInfo = resolveBuildInfo({
 });
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), cspPlugin()],
   define: {
     __BUILD_INFO__: JSON.stringify(buildInfo),
   },
@@ -56,7 +57,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.{test,spec}.{ts,tsx}", "build-info.test.ts", "build/*.test.ts"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}", "build-info.test.ts", "csp.test.ts", "build/*.test.ts"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },

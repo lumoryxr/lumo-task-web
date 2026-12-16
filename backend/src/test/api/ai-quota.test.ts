@@ -9,14 +9,18 @@
  */
 import { test, describe, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
-import { req, setupDb, newUserWithToken } from "../helpers/index.js";
+import { req, setupDb, newUserWithToken, uniqueEmail } from "../helpers/index.js";
+import { bindEmail, bindGithub, unbind } from "../../lib/identities.js";
+import { claimKey, settlePendingClaims } from "../../lib/quotaClaims.js";
 import { query, queryOne, execute } from "../../db/client.js";
 import {
   __setModelCallerForTests,
   callModel,
+  currentDay,
   currentPeriod,
   estimateReservation,
   getQuotaStatus,
+  globalDailyLimit,
   periodResetsAt,
   QuotaExceededError,
   reserveTokens,
@@ -24,6 +28,7 @@ import {
   resolveUserLimit,
   settleReservation,
   systemAiConfig,
+  userDailyLimit,
 } from "../../lib/aiQuota.js";
 import { LLMTimeoutError, type LLMResult } from "../../lib/ai-client.js";
 
@@ -48,6 +53,10 @@ beforeEach(() => {
   delete process.env.LUMO_AI_GLOBAL_MONTHLY_TOKENS;
   delete process.env.LUMO_AI_FREE_MONTHLY_TOKENS;
   delete process.env.LUMO_AI_UNVERIFIED_MONTHLY_TOKENS;
+  delete process.env.LUMO_AI_USER_DAILY_PERCENT;
+  // Every test shares today's date, so the site's daily cap is lifted unless a
+  // test is about it.
+  process.env.LUMO_AI_GLOBAL_DAILY_TOKENS = "1000000000000";
 });
 
 let periodSeq = 0;
@@ -78,12 +87,12 @@ describe("system model config", () => {
 });
 
 describe("resolveUserLimit", () => {
-  test("verified accounts get the free limit; unverified get the smaller one", async () => {
+  test("verified accounts get the free limit; unverified get none (bind first)", async () => {
     const { userId } = await newUserWithToken("qverified");
     assert.deepEqual(await resolveUserLimit(userId), { limit: 500_000, verified: true });
 
     await execute("DELETE FROM user_identities WHERE user_id = :uid", { uid: userId });
-    assert.deepEqual(await resolveUserLimit(userId), { limit: 50_000, verified: false });
+    assert.deepEqual(await resolveUserLimit(userId), { limit: 0, verified: false });
   });
 
   test("limits follow the env vars", async () => {
@@ -114,6 +123,96 @@ describe("resolveUserLimit", () => {
     await execute("DELETE FROM ai_quota_overrides WHERE user_id = :uid", { uid: userId });
     await execute("UPDATE users SET plan = 'pro' WHERE id = :uid", { uid: userId });
     assert.equal((await resolveUserLimit(userId)).limit, null);
+  });
+});
+
+describe("free tier follows the identity (额度跟着身份走)", () => {
+  const FREE = { limit: 500_000, verified: true };
+  const SMALL = { limit: 0, verified: false };
+
+  test("an email moved to another account does not unlock the free tier again", async () => {
+    const a = await newUserWithToken("qclaimA");
+    const b = await newUserWithToken("qclaimB");
+    // b's own email would make it verified; take it away so only the moved one counts.
+    await unbind(b.userId, "email");
+
+    assert.deepEqual(await resolveUserLimit(a.userId), FREE);
+    await unbind(a.userId, "email");
+    assert.equal((await bindEmail(b.userId, a.email)).ok, true);
+    assert.deepEqual(await resolveUserLimit(b.userId), SMALL, "second account gets the small tier");
+
+    // The first account binds it back and keeps its free tier.
+    await unbind(b.userId, "email");
+    assert.equal((await bindEmail(a.userId, a.email)).ok, true);
+    assert.deepEqual(await resolveUserLimit(a.userId), FREE);
+  });
+
+  test("deleting the account and registering again does not unlock it again", async () => {
+    const a = await newUserWithToken("qclaimDel");
+    assert.deepEqual(await resolveUserLimit(a.userId), FREE);
+    const del = await req("DELETE", "/v1/user", { token: a.token, body: { password: "password123" } });
+    assert.equal(del.status, 200);
+
+    const left = await query<{ claimed_by: string }>(
+      "SELECT claimed_by FROM ai_quota_identity_claims WHERE identity_key = :k",
+      { k: claimKey("email", a.email.toLowerCase()) },
+    );
+    assert.deepEqual(left.map((r) => r.claimed_by), ["deleted"], "the claim stays, unlinked from the old account");
+
+    const c = await newUserWithToken("qclaimNew");
+    await unbind(c.userId, "email");
+    assert.equal((await bindEmail(c.userId, a.email.toUpperCase())).ok, true, "case does not matter");
+    assert.deepEqual(await resolveUserLimit(c.userId), SMALL);
+  });
+
+  test("GitHub follows the same rule; any one claimed identity is enough", async () => {
+    const a = await newUserWithToken("qclaimGhA");
+    const b = await newUserWithToken("qclaimGhB");
+    await bindGithub(a.userId, "gh-990001", "octo-a");
+    await unbind(a.userId, "github");
+    await bindGithub(b.userId, "gh-990001", "octo-a");
+    assert.deepEqual(await resolveUserLimit(b.userId), FREE, "b still has its own first-claimed email");
+    await unbind(b.userId, "email");
+    assert.deepEqual(await resolveUserLimit(b.userId), SMALL, "the moved GitHub alone does not count");
+  });
+
+  test("a brand-new email still unlocks the free tier", async () => {
+    const a = await newUserWithToken("qclaimFresh");
+    await unbind(a.userId, "email");
+    assert.deepEqual(await resolveUserLimit(a.userId), SMALL);
+    await bindEmail(a.userId, uniqueEmail("qclaimFresh2"));
+    assert.deepEqual(await resolveUserLimit(a.userId), FREE);
+  });
+
+  test("rows written before claims existed are decided on first use, and claims keep no readable address", async () => {
+    const a = await newUserWithToken("qclaimOld");
+    const b = await newUserWithToken("qclaimYoung");
+    await unbind(a.userId, "email");
+    await unbind(b.userId, "email");
+    // A legacy row (quota_eligible NULL = undecided), as left by older code.
+    await execute(
+      `INSERT INTO user_identities (id, user_id, provider, provider_uid, verified_at, created_at)
+       VALUES ('idn_old_' || :u, :u, 'legacy', 'shared-990777', '2020-01-01', '2020-01-01')`,
+      { u: a.userId },
+    );
+    await settlePendingClaims(); // what the migration runs at start-up
+    assert.deepEqual(await resolveUserLimit(a.userId), FREE);
+
+    // The same identity later shows up, undecided, on another account.
+    await execute("DELETE FROM user_identities WHERE user_id = :u AND provider = 'legacy'", { u: a.userId });
+    await execute(
+      `INSERT INTO user_identities (id, user_id, provider, provider_uid, verified_at, created_at)
+       VALUES ('idn_new_' || :v, :v, 'legacy', 'shared-990777', '2021-01-01', '2021-01-01')`,
+      { v: b.userId },
+    );
+    assert.deepEqual(await resolveUserLimit(b.userId), SMALL, "decided lazily, against the earlier claim");
+
+    const rows = await query<{ identity_key: string }>(
+      "SELECT identity_key FROM ai_quota_identity_claims WHERE identity_key = :k",
+      { k: claimKey("email", a.email.toLowerCase()) },
+    );
+    assert.equal(rows.length, 1);
+    assert.doesNotMatch(rows[0].identity_key, /@/);
   });
 });
 
@@ -180,6 +279,89 @@ describe("reserve / settle — hard caps", () => {
   });
 });
 
+describe("daily caps (每日上限)", () => {
+  async function globalTodayInUse(): Promise<number> {
+    const r = await queryOne<{ t: number | null; h: number | null }>(
+      `SELECT (SELECT tokens FROM ai_usage_global_daily WHERE day = :d) AS t,
+              (SELECT SUM(tokens) FROM ai_reservations WHERE day = :d) AS h`,
+      { d: currentDay() },
+    );
+    return Number(r?.t ?? 0) + Number(r?.h ?? 0);
+  }
+
+  test("an account's daily share is 20% of its monthly limit, never below 20,000", () => {
+    assert.equal(userDailyLimit(500_000), 100_000);
+    assert.equal(userDailyLimit(50_000), 20_000);
+    assert.equal(userDailyLimit(10_000), 10_000, "a small monthly limit is usable in one day");
+    assert.equal(userDailyLimit(0), 0);
+    assert.equal(userDailyLimit(null), null, "unlimited accounts have no daily cap");
+    process.env.LUMO_AI_USER_DAILY_PERCENT = "50";
+    assert.equal(userDailyLimit(500_000), 250_000);
+  });
+
+  test("the site's daily cap is 1/15 of its monthly cap unless set", () => {
+    delete process.env.LUMO_AI_GLOBAL_DAILY_TOKENS;
+    assert.equal(globalDailyLimit(), Math.ceil(20_000_000 / 15));
+    process.env.LUMO_AI_GLOBAL_DAILY_TOKENS = "777";
+    assert.equal(globalDailyLimit(), 777);
+  });
+
+  test("an account can't spend more than its daily share in one day", async () => {
+    const { userId } = await newUserWithToken("qday");
+    const p = freshPeriod();
+    const a = await reserveTokens(userId, 60_000, 500_000, p);
+    await assert.rejects(reserveTokens(userId, 60_000, 500_000, p), (err: unknown) => {
+      assert.ok(err instanceof QuotaExceededError);
+      assert.equal(err.scope, "user_day");
+      return true;
+    });
+    await settleReservation(a, 30_000);
+    const d = await queryOne<{ tokens: number }>(
+      "SELECT tokens FROM ai_usage_daily WHERE user_id = :uid AND day = :d",
+      { uid: userId, d: currentDay() },
+    );
+    assert.equal(Number(d?.tokens), 30_000, "settling records today's usage");
+    await reserveTokens(userId, 60_000, 500_000, p);
+    await assert.rejects(reserveTokens(userId, 20_000, 500_000, p), QuotaExceededError);
+  });
+
+  test("parallel requests cannot push an account past its daily share", async () => {
+    const { userId } = await newUserWithToken("qdaypar");
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, () => reserveTokens(userId, 30_000, 500_000, freshPeriod())),
+    );
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 3, "three 30k holds fit in 100k a day");
+  });
+
+  test("the site's daily cap holds across accounts", async () => {
+    process.env.LUMO_AI_GLOBAL_DAILY_TOKENS = String((await globalTodayInUse()) + 9000);
+    const users = await Promise.all([1, 2, 3].map((i) => newUserWithToken(`qgday${i}`)));
+    const results = await Promise.allSettled(users.map((u) => reserveTokens(u.userId, 4000, null, freshPeriod())));
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 2);
+    const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    assert.equal((refused.reason as QuotaExceededError).scope, "global_day");
+  });
+
+  test("quota status reports today's use and says when today's share is gone", async () => {
+    const { userId, token } = await newUserWithToken("qdaystatus");
+    const res = await reserveTokens(userId, 99_000, 500_000);
+    await settleReservation(res, 99_000);
+    const q = await req("GET", "/v1/ai/quota", { token });
+    assert.equal(q.status, 200);
+    assert.equal(q.body.day_used, 99_000);
+    assert.equal(q.body.day_limit, 100_000);
+    assert.equal(q.body.exhausted, "user_day");
+
+    const chat = await req("POST", "/v1/ai/chat", {
+      token,
+      body: { messages: [{ role: "user", content: "tell me a joke" }], context: { locale: "zh" } },
+    });
+    assert.equal(chat.body.quotaExhausted, "user_day");
+    assert.match(chat.body.reply, /今天的免费 AI 额度/);
+    assert.equal(calls, 0);
+  });
+});
+
 describe("callModel", () => {
   test("system model: usage is charged from the provider's report", async () => {
     const { userId } = await newUserWithToken("qcall");
@@ -188,6 +370,31 @@ describe("callModel", () => {
     await callModel(session!, [{ role: "user", content: "hi" }]);
     assert.equal(calls, 1);
     assert.equal(await systemUsed(userId), 150);
+  });
+
+  test("an account with nothing bound is asked to bind first, before any model call", async () => {
+    const { userId } = await newUserWithToken("qnobind");
+    await execute("DELETE FROM user_identities WHERE user_id = :uid", { uid: userId });
+    const session = await resolveAiSession(userId);
+    assert.equal(session?.source, "system");
+    await assert.rejects(callModel(session!, [{ role: "user", content: "hi" }]), (err: unknown) => {
+      assert.ok(err instanceof QuotaExceededError);
+      assert.equal(err.scope, "user");
+      assert.equal(err.needsBinding, true);
+      return true;
+    });
+    assert.equal(calls, 0);
+    const held = await query("SELECT id FROM ai_reservations WHERE user_id = :uid", { uid: userId });
+    assert.equal(held.length, 0, "nothing is reserved");
+  });
+
+  test("a non-zero unverified tier set by env still lets an unbound account in", async () => {
+    const { userId } = await newUserWithToken("qnobindgrant");
+    await execute("DELETE FROM user_identities WHERE user_id = :uid", { uid: userId });
+    process.env.LUMO_AI_UNVERIFIED_MONTHLY_TOKENS = "5000";
+    const session = await resolveAiSession(userId);
+    await callModel(session!, [{ role: "user", content: "hi" }]);
+    assert.equal(calls, 1);
   });
 
   test("a used-up quota never reaches the model", async () => {
@@ -321,6 +528,24 @@ describe("routes", () => {
     assert.equal(body.fallback, true);
     assert.match(body.reply, /额度/);
     assert.equal(calls, 0);
+  });
+
+  test("nothing bound: chat asks to bind an email or GitHub", async () => {
+    const { token, userId } = await newUserWithToken("qchatbind");
+    await execute("DELETE FROM user_identities WHERE user_id = :uid", { uid: userId });
+    const { status, body } = await req("POST", "/v1/ai/chat", {
+      token,
+      body: { messages: [{ role: "user", content: "tell me a joke" }], context: { locale: "zh" } },
+    });
+    assert.equal(status, 200);
+    assert.equal(body.quotaExhausted, "user");
+    assert.match(body.reply, /绑定一个邮箱或 GitHub/);
+    assert.equal(calls, 0);
+
+    const q = await req("GET", "/v1/ai/quota", { token });
+    assert.equal(q.status, 200);
+    assert.equal(q.body.limit, 0);
+    assert.equal(q.body.verified, false);
   });
 
   test("site-wide cap used up: chat says so", async () => {

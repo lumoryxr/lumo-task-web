@@ -4,25 +4,26 @@
  * SPA.
  *
  * Resolution order:
- *   1. `LUMO_APP_BASE_URL` when set — the authoritative source, REQUIRED for a
- *      split-origin deployment where the SPA is served from a different origin
- *      than the API (e.g. a static frontend + separate API host). Set it to the
- *      public SPA origin, no trailing slash.
- *   2. Otherwise derive the origin from the (reverse-proxied) request itself —
+ *   1. `LUMO_APP_BASE_URL` when set — an explicit override. No trailing slash.
+ *   2. Otherwise the first web origin in `LUMO_ALLOWED_ORIGINS` — the origins
+ *      the web app may call the API from. A split-origin deployment (static
+ *      frontend + separate API host) must list its SPA origin there anyway, so
+ *      moving the web app to a new domain is one edit: that list.
+ *   3. Otherwise derive the origin from the (reverse-proxied) request itself —
  *      correct for a single-origin deployment where the API serves the SPA
  *      same-origin behind a proxy (the VPS image behind Caddy).
  *
  * Trust model — identical to lib/clientIp. `X-Forwarded-*` is a chain where each
  * proxy APPENDS what it received, so the LEFT-most entry is attacker-controlled.
  * We therefore read the entry our own infrastructure inserted: the N-th from the
- * right, where N = trustedProxyHops(). Picking the left-most instead would let a
+ * right, where N = trustedProxyHopCount(). Picking the left-most instead would let a
  * client send `X-Forwarded-Host: attacker.com` and poison a password-reset link
- * (host-header injection → reset-token theft). Explicit config (1) always wins,
- * so a deployment that cannot trust its inbound headers must set
- * LUMO_APP_BASE_URL rather than rely on this derivation.
+ * (host-header injection → reset-token theft). Configuration (1, 2) always
+ * wins, so a deployment that cannot trust its inbound headers must set one of
+ * them rather than rely on this derivation.
  */
 import type { Context } from "hono";
-import { trustedProxyHops } from "./clientIp.js";
+import { trustedProxyHopCount } from "./clientIp.js";
 
 /** Minimal shape we need from a request — keeps the helper unit-testable. */
 interface HeaderSource {
@@ -38,7 +39,7 @@ function trustedToken(value: string | undefined): string | undefined {
   if (!value) return undefined;
   const parts = value.split(",").map((s) => s.trim()).filter(Boolean);
   if (parts.length === 0) return undefined;
-  const idx = Math.max(0, parts.length - trustedProxyHops());
+  const idx = Math.max(0, parts.length - trustedProxyHopCount());
   return parts[idx];
 }
 
@@ -70,11 +71,40 @@ export function requestOrigin(c: Context | { req: HeaderSource }): string {
   return `${proto}://${host}`.replace(/\/+$/, "");
 }
 
+/**
+ * The entry as a bare web origin (`https://host[:port]`), or "" when it is a
+ * suffix pattern (`.example.com`), not a URL, not http(s), or carries a path.
+ */
+function asWebOrigin(entry: string): string {
+  const trimmed = entry.trim().replace(/\/+$/, "");
+  if (!trimmed || trimmed.startsWith(".")) return "";
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return "";
+    return u.origin === trimmed ? trimmed : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The web app's address from configuration alone (steps 1–2 of the module
+ * docs), or "" when neither LUMO_APP_BASE_URL nor a web origin in
+ * LUMO_ALLOWED_ORIGINS is set. No trailing slash.
+ */
+export function configuredWebOrigin(env: NodeJS.ProcessEnv = process.env): string {
+  const explicit = env.LUMO_APP_BASE_URL?.trim();
+  if (explicit) return explicit.replace(/\/+$/, "");
+  for (const entry of (env.LUMO_ALLOWED_ORIGINS ?? "").split(",")) {
+    const origin = asWebOrigin(entry);
+    if (origin) return origin;
+  }
+  return "";
+}
+
 /** Absolute base URL of the web app (see module docs for resolution order). */
 export function appBaseUrl(c: Context | { req: HeaderSource }): string {
-  const configured = process.env.LUMO_APP_BASE_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, "");
-  return requestOrigin(c);
+  return configuredWebOrigin() || requestOrigin(c);
 }
 
 /**

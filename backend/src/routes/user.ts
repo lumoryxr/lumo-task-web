@@ -8,6 +8,12 @@ import { createRateLimiter } from "../lib/rateLimit.js";
 import type { UserRow } from "../db/rows.js";
 import { dbMode } from "../db/client.js";
 import type { UserProfileWire, DataExportWire } from "@lumo/contracts";
+import { DELETED_ACCOUNT } from "../lib/quotaClaims.js";
+import { ReauthBodySchema } from "@lumo/contracts";
+import { validate } from "../lib/validate.js";
+import { audit } from "../lib/audit.js";
+import { getClientIp } from "../lib/clientIp.js";
+import { verifyReauth } from "../lib/reauth.js";
 
 const app = new Hono<{ Variables: Variables }>();
 
@@ -15,6 +21,17 @@ const app = new Hono<{ Variables: Variables }>();
 // cascade delete), so they are rate-limited more tightly than ordinary reads.
 const exportLimit = createRateLimiter<{ Variables: Variables }>(5, 60_000, (c) => c.get("userId") as string);
 const deleteLimit = createRateLimiter<{ Variables: Variables }>(5, 60_000, (c) => c.get("userId") as string);
+
+// Tables with a `user_id` column that account deletion deliberately leaves in
+// place, with the reason. Keep this short: each entry is a privacy decision.
+export const RETAINED_AFTER_DELETION: Readonly<Record<string, string>> = {
+  // Security record (who signed in, from where, what an admin changed). It must
+  // outlive the account, or deleting an account would erase the trace of an
+  // attack on it, including the `account.deleted` event itself. Holds only the
+  // random account id, the IP and redacted fields (email as a keyed hash), and
+  // is deleted after LUMO_AUDIT_RETENTION_DAYS (default 180).
+  audit_events: "security audit trail, pruned after the retention period",
+};
 
 // Every table that carries the user's data, keyed by `user_id`. This is the
 // single list that both the GDPR export and the account-deletion cascade walk,
@@ -41,9 +58,14 @@ export const USER_SCOPED_TABLES = [
   "oauth_states",
   "github_link_handoffs",
   "ai_usage_monthly",
+  "ai_requests",
+  "ai_usage_daily",
   "ai_reservations",
   "ai_quota_overrides",
   "ai_quota_grants",
+  "mcp_oauth_codes",
+  "mcp_oauth_grants",
+  "mcp_oauth_tokens",
 ] as const;
 
 app.get("/", authMiddleware, async (c) => {
@@ -170,20 +192,35 @@ app.get("/export", authMiddleware, exportLimit, async (c) => {
  * gone, the auth middleware's session lookup fails, so any outstanding access
  * token is rejected on its next use, and the refresh tokens are deleted here.
  */
-app.delete("/", authMiddleware, deleteLimit, async (c) => {
+app.delete("/", authMiddleware, deleteLimit, validate("json", ReauthBodySchema), async (c) => {
   const uid = c.get("userId") as string;
   try {
     const user = await queryOne<{ id: string }>("SELECT id FROM users WHERE id = :id", { id: uid });
     if (!user) return httpError(c, 404, "NOT_FOUND", "Not found");
+
+    // A session alone can't erase the account: prove it's the owner first.
+    const proof = await verifyReauth(uid, c.req.valid("json"));
+    if (!proof.ok) {
+      audit("account.delete.reauth_failed", { userId: uid, ip: getClientIp(c) });
+      return httpError(c, proof.status, proof.code, proof.message);
+    }
 
     const stmts = [
       ...USER_SCOPED_TABLES.map((table) => ({
         sql: `DELETE FROM ${table} WHERE user_id = :uid`,
         args: { uid },
       })),
+      // Free AI quota claims outlive the account, so its email or GitHub can't
+      // unlock the free tier again on a new account. Only the link to this
+      // account is dropped; a claim holds a keyed hash, never the address.
+      {
+        sql: "UPDATE ai_quota_identity_claims SET claimed_by = :deleted WHERE claimed_by = :uid",
+        args: { uid, deleted: DELETED_ACCOUNT },
+      },
       { sql: "DELETE FROM users WHERE id = :uid", args: { uid } },
     ];
     await batch(stmts);
+    audit("account.deleted", { userId: uid, method: proof.method, ip: getClientIp(c) });
 
     return c.json({ ok: true } as const);
   } catch (err) {

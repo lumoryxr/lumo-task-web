@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { habitApi } from "@/api/client";
+import { isConnectionError } from "@/lib/connection";
 import type { Habit, HabitColor, HabitFrequency, HabitLog } from "@/types/task";
 import { toast } from "@/store/useToastStore";
 import { t } from "@/i18n/useT";
@@ -100,7 +101,7 @@ export const useHabitsStore = create<HabitsState>((set) => ({
       }
       set({ habits, logs });
     } catch (e) {
-      toast.error(t("habit.error.load"), e instanceof Error ? e.message : String(e));
+      if (!isConnectionError(e)) toast.error(t("habit.error.load"), e instanceof Error ? e.message : String(e));
     }
     } finally {
       // Mark hydrated on every exit path (local shortcut, migration-fallback

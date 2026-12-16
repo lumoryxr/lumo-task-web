@@ -31,10 +31,11 @@ import { createRateLimiter } from "../lib/rateLimit.js";
 import { getClientIp } from "../lib/clientIp.js";
 import { audit } from "../lib/audit.js";
 import { sendEmail } from "../lib/email.js";
-import { codeEmail, emailReplacedNotice } from "../lib/emailTemplates.js";
+import { codeEmail, emailReplacedNotice, reauthCodeEmail } from "../lib/emailTemplates.js";
 import { CODE_TTL_MS, discardCode, issueCode, verifyCode } from "../lib/verificationCode.js";
 import { bindEmail, bindGithub, findOwner, getIdentity, listIdentities, normalizeEmail, unbind } from "../lib/identities.js";
 import { githubOauth } from "../lib/githubOauth.js";
+import { isDisposableEmail } from "../lib/disposableEmail.js";
 import { hashPassword } from "../lib/password.js";
 import type { Variables } from "../env.js";
 import type { UserRow } from "../db/rows.js";
@@ -80,6 +81,10 @@ app.post("/email/send-code", authMiddleware, sendLimit, validate("json", SendEma
   const current = await getIdentity(userId, "email");
   if (current?.provider_uid === target) {
     return httpError(c, 409, "EMAIL_UNCHANGED", "That address is already your bound email.");
+  }
+  if (isDisposableEmail(target)) {
+    audit("account.email_code.disposable", { userId, ip: getClientIp(c) });
+    return httpError(c, 422, "EMAIL_DISPOSABLE", "Throwaway email addresses can't be used. Use an address you keep.");
   }
   const owner = await findOwner("email", target);
   if (owner && owner !== userId) {
@@ -192,14 +197,14 @@ app.post(
       httpError(c, 400, "OAUTH_STATE_INVALID", "This GitHub link request is invalid or has expired. Try again.");
 
     const row = await queryOne<{
-      user_id: string; github_id: string; github_login: string; created_at: string; used_at: string | null;
+      user_id: string; github_id: string; github_login: string; created_at: string; used_at: string | null; purpose: string;
     }>(
-      "SELECT user_id, github_id, github_login, created_at, used_at FROM github_link_handoffs WHERE code = :code",
+      "SELECT user_id, github_id, github_login, created_at, used_at, purpose FROM github_link_handoffs WHERE code = :code",
       { code },
     );
     // Only the account that started the link may claim it: a link someone else
     // started and that finished in this browser binds nothing.
-    if (!row || row.used_at || row.user_id !== userId) {
+    if (!row || row.purpose !== "link" || row.used_at || row.user_id !== userId) {
       audit("account.github.link_invalid", { userId, ip: getClientIp(c) });
       return invalid();
     }
@@ -219,6 +224,48 @@ app.post(
     return c.json(await identitiesWire(userId));
   },
 );
+
+// ── Re-authentication for irreversible actions ───────────────────────────────
+
+app.post("/reauth/send-code", authMiddleware, sendLimit, async (c) => {
+  const userId = c.get("userId") as string;
+  const email = await getIdentity(userId, "email");
+  if (!email) {
+    return httpError(c, 409, "NOT_ENABLED", "This account has no verified email to send a code to.");
+  }
+  const issued = await issueCode({ userId, purpose: "step_up", channel: "email", target: email.provider_uid });
+  if (!issued.ok) {
+    audit("account.reauth_code.limited", { userId, reason: issued.reason, ip: getClientIp(c) });
+    c.header("Retry-After", String(issued.retryAfter));
+    return httpError(c, 429, "CODE_SEND_LIMITED", `Too many codes requested. Try again in ${issued.retryAfter} seconds.`);
+  }
+  const msg = reauthCodeEmail(issued.code, Math.round(CODE_TTL_MS / 60_000));
+  const sent = await sendEmail({ to: email.provider_uid, ...msg });
+  if (!sent) {
+    await discardCode(issued.id);
+    audit("account.reauth_code.undelivered", { userId, ip: getClientIp(c) });
+    return httpError(c, 503, "EMAIL_UNAVAILABLE", "The code email could not be sent. Try again later.");
+  }
+  audit("account.reauth_code.sent", { userId, ip: getClientIp(c) });
+  return c.json({ ok: true as const, expiresIn: issued.expiresIn, resendAfter: issued.resendAfter });
+});
+
+app.post("/reauth/github-start", authMiddleware, writeLimit, async (c) => {
+  const userId = c.get("userId") as string;
+  if (!githubOauth.isConfigured()) {
+    return httpError(c, 501, "OAUTH_NOT_CONFIGURED", "GitHub login is not enabled on this server.");
+  }
+  if (!(await getIdentity(userId, "github"))) {
+    return httpError(c, 409, "NOT_ENABLED", "This account has no GitHub bound.");
+  }
+  const state = nanoid(32);
+  await execute(
+    "INSERT INTO oauth_states (state, created_at, purpose, user_id) VALUES (:state, :now, 'reauth', :uid)",
+    { state, now: new Date().toISOString(), uid: userId },
+  );
+  audit("account.github.reauth_start", { userId, ip: getClientIp(c) });
+  return c.json({ url: githubOauth.buildAuthorizeUrl(state) });
+});
 
 app.post("/password/set", authMiddleware, writeLimit, validate("json", SetPasswordBodySchema), async (c) => {
   const userId = c.get("userId") as string;

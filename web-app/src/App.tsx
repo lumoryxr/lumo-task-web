@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { lazy, Suspense, useCallback, useEffect } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Shell } from "@/components/Shell";
 import { RouteFallback } from "@/components/RouteFallback";
 import { guardRedirect } from "@/lib/routeGuard";
+import { CONSENT_PATH, rememberConsent, takePendingConsent } from "@/lib/pendingConsent";
 
 // Route-level code splitting: each page ships as its own chunk, loaded on
 // demand, so the initial bundle no longer carries every screen's code. Pages
@@ -18,6 +19,9 @@ const SettingsPage = lazy(() =>
 );
 const OnboardingPage = lazy(() =>
   import("@/pages/OnboardingPage").then((m) => ({ default: m.OnboardingPage }))
+);
+const OAuthConsentPage = lazy(() =>
+  import("@/pages/OAuthConsentPage").then((m) => ({ default: m.OAuthConsentPage }))
 );
 const LoginPage = lazy(() =>
   import("@/pages/LoginPage").then((m) => ({ default: m.LoginPage }))
@@ -75,6 +79,11 @@ import { useHabitsStore } from "@/store/useHabitsStore";
 import { selectIsSignedIn, useAuthStore } from "@/store/useAuthStore";
 import { useSyncEngine } from "@/hooks/useSyncEngine";
 import { useBackendHeartbeat } from "@/hooks/useBackendHeartbeat";
+import { useConnectionMonitor } from "@/hooks/useConnectionMonitor";
+import { useConnectionStore } from "@/lib/connection";
+import { ConnectionBanner } from "@/components/ConnectionBanner";
+import { ConnectingScreen } from "@/components/ConnectingScreen";
+import { useIdleSignOut } from "@/hooks/useIdleSignOut";
 import { useDocumentLang } from "@/hooks/useDocumentLang";
 import { ToastStack } from "@/components/ToastStack";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -107,6 +116,7 @@ export default function App() {
   const userId = useAuthStore((s) => s.user.id);
   const forceSignOut = useAuthStore((s) => s.forceSignOut);
   const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     applyAccentTheme(accent);
@@ -140,6 +150,37 @@ export default function App() {
 
   useSyncEngine();
   useBackendHeartbeat();
+  useIdleSignOut();
+
+  // Backend back after being unreachable: reload what may have failed, so the
+  // user never has to refresh the page themselves.
+  const reloadAfterReconnect = useCallback(() => {
+    if (!selectIsSignedIn(useAuthStore.getState())) return;
+    loadTasks();
+    loadPeople();
+    loadCountdowns(userId);
+    loadHabits(userId);
+    loadProjects();
+    loadAppearance();
+  }, [userId, loadTasks, loadPeople, loadCountdowns, loadHabits, loadProjects, loadAppearance]);
+  useConnectionMonitor(reloadAfterReconnect);
+  const connecting = useConnectionStore((s) => s.status === "connecting");
+  const tasksLoadedOnce = useTasksStore((s) => s.loadedOnce);
+
+  // An AI app's connection request (/oauth/consent) needs a signed-in user.
+  // When the guard sends a visitor to sign in first, keep the request and come
+  // back to it once they land on /today (where every sign-in path ends).
+  useEffect(() => {
+    const ready = onboarded && isSignedIn;
+    if (location.pathname === CONSENT_PATH) {
+      if (!ready) rememberConsent(location.search);
+      return;
+    }
+    if (ready && location.pathname === "/today") {
+      const resume = takePendingConsent();
+      if (resume) navigate(resume, { replace: true });
+    }
+  }, [location.pathname, location.search, onboarded, isSignedIn, navigate]);
 
   // Access policy (onboarding gate + mandatory-login gate). Login is required:
   // there is no "continue without an account" path. Public routes (auth,
@@ -153,6 +194,8 @@ export default function App() {
   return (
     <ErrorBoundary>
     <ToastStack />
+    <ConnectionBanner />
+    {isSignedIn && connecting && !tasksLoadedOnce && <ConnectingScreen />}
     <Suspense fallback={<RouteFallback />}>
     <Routes>
       {/* Stand-alone full-screen pages (own layout, no Shell) */}
@@ -163,6 +206,7 @@ export default function App() {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/oauth/github" element={<OAuthGithubPage />} />
+      <Route path={CONSENT_PATH} element={<OAuthConsentPage />} />
       <Route path="/legal/privacy" element={<PrivacyPage />} />
       <Route path="/legal/terms" element={<TermsPage />} />
 
