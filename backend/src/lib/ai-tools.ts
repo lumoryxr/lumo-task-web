@@ -1,6 +1,8 @@
 import type { ToolDefinition, ToolCall } from "./ai-client.js";
 import { selectTodayPlan, planTaskMinutes, effectiveBudgetHours } from "./planner.js";
 import { pickPriorityTask } from "./chatIntent.js";
+import { createInternalClient } from "./internalApi.js";
+import type { TaskCreateInput, TaskUpdateInput } from "@lumo/contracts";
 
 // ── Tool definitions ──────────────────────────────────────────────────────────
 //
@@ -267,69 +269,47 @@ export const TASK_TOOLS: ToolDefinition[] = [
 ];
 
 // ── Tool executor ─────────────────────────────────────────────────────────────
+//
+// Every tool acts through the backend's own REST routes, dispatched in-process
+// with the caller's bearer token (lib/internalApi) — never the database — so
+// ownership checks, validation and sync bookkeeping stay in the routes. Answers
+// come back parsed by their @lumo/contracts schemas.
+
+type LocalizedTitle = { en: string; zh?: string | null } | string | null | undefined;
 
 export async function executeTool(
   tool: ToolCall,
   jwt: string,
   locale: string,
 ): Promise<string> {
-  // Read the port at call time (not module load) so the loopback target tracks
-  // the actually-bound port — the real server uses PORT; tests set LUMO_PORT.
-  const port = process.env.PORT ?? process.env.LUMO_PORT ?? "47291";
-  const base = `http://127.0.0.1:${port}/v1`;
-  const headers: Record<string, string> = {
-    "Authorization": `Bearer ${jwt}`,
-    "Content-Type": "application/json",
-  };
+  const api = createInternalClient(jwt);
 
-  async function api(method: string, path: string, body?: unknown): Promise<unknown> {
-    const res = await fetch(`${base}${path}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    if (res.status === 204) return null;
-    let data: unknown;
-    try { data = await res.json(); } catch { data = null; }
-    if (!res.ok) throw new Error(`API ${method} ${path} → ${res.status}: ${JSON.stringify(data)}`);
-    return data;
+  function titleOf(title: LocalizedTitle): string {
+    if (typeof title === "string") return title;
+    if (!title) return "?";
+    return (locale === "zh" ? title.zh : undefined) || title.en || title.zh || "?";
+  }
+  function localized(text: unknown): { en: string; zh?: string } {
+    const s = String(text);
+    return { en: s, ...(locale === "zh" ? { zh: s } : {}) };
   }
 
-  function taskTitle(t: any): string {
-    return t.title?.[locale] ?? t.title?.en ?? (typeof t.title === "string" ? t.title : "?");
-  }
-
-  // GET /tasks is keyset-paginated ({ items, nextCursor }); page through to
-  // assemble the full task set the AI tools reason over (heavy users span
-  // multiple pages). Bounded per request; hard page cap guards a runaway loop.
-  async function listAllTasks(): Promise<any[]> {
-    const base = "/tasks?limit=200";
-    const out: any[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < 1000; page++) {
-      const path = cursor ? `${base}&cursor=${encodeURIComponent(cursor)}` : base;
-      const res = (await api("GET", path)) as { items: any[]; nextCursor: string | null };
-      out.push(...res.items);
-      if (res.nextCursor == null) return out;
-      cursor = res.nextCursor;
-    }
-    return out;
-  }
-
-  const a = tool.args;
+  // The model sends every argument as a string (see TASK_TOOLS); read them
+  // through these helpers so a stray type never reaches a route.
+  const a = tool.args as Record<string, any>;
 
   switch (tool.name) {
 
     // ── Tasks ──────────────────────────────────────────────────────────────
 
     case "list_tasks": {
-      const tasks = await listAllTasks();
+      const tasks = await api.listAllTasks();
       let filtered = tasks;
       if (a.quadrant) filtered = filtered.filter((t) => t.quadrant === a.quadrant);
       if (a.today_only === "true") filtered = filtered.filter((t) => t.today);
       return JSON.stringify(filtered.map((t) => ({
         id: t.id,
-        title: taskTitle(t),
+        title: titleOf(t.title),
         quadrant: t.quadrant,
         today: t.today,
         due: t.due ?? null,
@@ -339,47 +319,47 @@ export async function executeTool(
     }
 
     case "create_task": {
-      const body: Record<string, unknown> = {
-        title: { en: String(a.title), ...(locale === "zh" ? { zh: String(a.title) } : {}) },
-        quadrant: (a.quadrant as string) || "Q2",
+      const body: TaskCreateInput = {
+        title: localized(a.title),
+        quadrant: (a.quadrant as TaskCreateInput["quadrant"]) || "Q2",
         today: a.today === "true",
       };
       if (a.due) body.due = String(a.due);
       if (a.duration) body.duration = Math.max(0, parseInt(String(a.duration), 10) || 0);
       if (a.recurrence) body.recurrence = a.recurrence;
-      const result = await api("POST", "/tasks", body) as any;
-      return JSON.stringify({ created: true, id: result.id, title: taskTitle(result) });
+      const result = await api.createTask(body);
+      return JSON.stringify({ created: true, id: result.id, title: titleOf(result.title) });
     }
 
     case "update_task": {
-      const patch: Record<string, unknown> = {};
-      if (a.title !== undefined)      patch.title    = { en: String(a.title), ...(locale === "zh" ? { zh: String(a.title) } : {}) };
+      const patch: TaskUpdateInput = {};
+      if (a.title !== undefined)      patch.title    = localized(a.title);
       if (a.quadrant !== undefined)   patch.quadrant = a.quadrant;
       if (a.today !== undefined)      patch.today    = a.today === "true";
       if (a.due !== undefined)        patch.due      = a.due || null;
       if (a.duration !== undefined)   patch.duration = Math.max(0, parseInt(String(a.duration), 10) || 0);
       if (a.recurrence !== undefined) patch.recurrence = a.recurrence;
-      const result = await api("PATCH", `/tasks/${a.id}`, patch) as any;
-      return JSON.stringify({ updated: true, id: result.id, title: taskTitle(result) });
+      const result = await api.updateTask(String(a.id), patch);
+      return JSON.stringify({ updated: true, id: result.id, title: titleOf(result.title) });
     }
 
     case "complete_task": {
-      await api("POST", `/tasks/${a.id}/complete`, {});
+      await api.completeTask(String(a.id));
       return JSON.stringify({ completed: true, id: a.id });
     }
 
     case "delete_task": {
-      await api("DELETE", `/tasks/${a.id}`);
+      await api.deleteTask(String(a.id));
       return JSON.stringify({ deleted: true, id: a.id });
     }
 
     case "list_completed": {
       const limit = Math.min(50, parseInt(String(a.limit ?? "10"), 10) || 10);
-      const entries = await api("GET", "/completed") as any[];
+      const page = await api.listCompletedPage({ limit });
       return JSON.stringify(
-        entries.slice(0, limit).map((e) => ({
+        page.items.map((e) => ({
           log_id: e.id,
-          title: e.title?.[locale] ?? e.title?.en ?? e.title,
+          title: titleOf(e.title),
           completed_at: e.completedAt,
           duration: e.duration,
           quadrant: e.quadrant,
@@ -388,36 +368,26 @@ export async function executeTool(
     }
 
     case "uncomplete_task": {
-      await api("POST", `/completed/${a.log_id}/reopen`);
+      await api.reopenCompleted(String(a.log_id));
       return JSON.stringify({ reopened: true, log_id: a.log_id });
     }
 
     // ── People ─────────────────────────────────────────────────────────────
 
     case "list_people": {
-      // GET /people is keyset-paginated ({ items, nextCursor }); page through.
-      const people: any[] = [];
-      let cursor: string | null = null;
-      for (let page = 0; page < 1000; page++) {
-        const path = cursor ? `/people?limit=200&cursor=${encodeURIComponent(cursor)}` : "/people?limit=200";
-        const res = (await api("GET", path)) as { items: any[]; nextCursor: string | null };
-        people.push(...res.items);
-        if (res.nextCursor == null) break;
-        cursor = res.nextCursor;
-      }
+      const people = await api.listAllPeople();
       return JSON.stringify(people.map((p) => ({
         id: p.id, name: p.name, initials: p.initials, color: p.color, email: p.email,
       })));
     }
 
     case "create_person": {
-      const body = {
+      const result = await api.createPerson({
         name: String(a.name),
         initials: String(a.initials).slice(0, 3).toUpperCase(),
-        color: a.color ?? "#6366f1",
-        email: a.email ?? null,
-      };
-      const result = await api("POST", "/people", body) as any;
+        color: a.color ? String(a.color) : "#6366f1",
+        email: a.email ? String(a.email) : null,
+      });
       return JSON.stringify({ created: true, id: result.id, name: result.name });
     }
 
@@ -427,12 +397,12 @@ export async function executeTool(
       if (a.initials !== undefined) patch.initials = String(a.initials).slice(0, 3).toUpperCase();
       if (a.color !== undefined)    patch.color    = a.color;
       if (a.email !== undefined)    patch.email    = a.email;
-      const result = await api("PATCH", `/people/${a.id}`, patch) as any;
+      const result = await api.updatePerson(String(a.id), patch);
       return JSON.stringify({ updated: true, id: result.id, name: result.name });
     }
 
     case "delete_person": {
-      await api("DELETE", `/people/${a.id}`);
+      await api.deletePerson(String(a.id));
       return JSON.stringify({ deleted: true, id: a.id });
     }
 
@@ -440,45 +410,29 @@ export async function executeTool(
 
     case "get_focus_stats": {
       const today = new Date().toISOString().slice(0, 10);
-      const weekStart = new Date(); weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-      // GET /completed (no date) is keyset-paginated newest first and returns
-      // { items, nextCursor }; read pages only until we pass the start of the week.
-      const listRecentCompleted = async (): Promise<any[]> => {
-        const out: any[] = [];
-        let cursor: string | null = null;
-        for (let page = 0; page < 50; page++) {
-          const path = cursor ? `/completed?limit=200&cursor=${encodeURIComponent(cursor)}` : "/completed?limit=200";
-          const res = (await api("GET", path)) as { items: any[]; nextCursor: string | null } | any[];
-          const items = Array.isArray(res) ? res : res.items ?? [];
-          out.push(...items);
-          const oldest = items[items.length - 1];
-          const next = Array.isArray(res) ? null : res.nextCursor;
-          if (next == null || !oldest || new Date(oldest.completedAt) < weekStart) return out;
-          cursor = next;
-        }
-        return out;
-      };
-      const [allEntries, allTasks] = await Promise.all([
-        listRecentCompleted(),
-        listAllTasks(),
+      const weekStart = new Date();
+      weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+      weekStart.setHours(0, 0, 0, 0);
+      const [weekEntries, allTasks] = await Promise.all([
+        api.listCompletedSince(weekStart),
+        api.listAllTasks(),
       ]);
-      const todayEntries = allEntries.filter((e) => (e.completedAt ?? "").startsWith(today));
-      const weekEntries = allEntries.filter((e) => new Date(e.completedAt) >= weekStart);
-      const focusMinWeek = weekEntries.reduce((s: number, e: any) => s + (e.duration ?? 0), 0);
+      const todayEntries = weekEntries.filter((e) => e.completedAt.startsWith(today));
+      const focusMinWeek = weekEntries.reduce((s, e) => s + (e.duration ?? 0), 0);
       return JSON.stringify({
         today_completed: todayEntries.length,
         week_completed: weekEntries.length,
         week_focus_minutes: focusMinWeek,
-        active_tasks: (allTasks as any[]).length,
-        q1_active: (allTasks as any[]).filter((t: any) => t.quadrant === "Q1").length,
+        active_tasks: allTasks.length,
+        q1_active: allTasks.filter((t) => t.quadrant === "Q1").length,
       });
     }
 
     // ── AI helpers ─────────────────────────────────────────────────────────
 
     case "classify_tasks": {
-      const result = await api("POST", "/ai/classify") as any;
-      return JSON.stringify({ classified: (result?.suggestions ?? []).length, suggestions: result?.suggestions ?? [] });
+      const result = await api.classify();
+      return JSON.stringify({ classified: result.suggestions.length, suggestions: result.suggestions });
     }
 
     case "get_recommended_task": {
@@ -486,12 +440,12 @@ export async function executeTool(
       // endpoint makes its own LLM call, which nested a third sequential model
       // round inside a chat turn and pushed "what's my priority?" past the
       // client timeout. The chat model still explains the pick to the user.
-      const tasks = await listAllTasks();
+      const tasks = await api.listAllTasks();
       const today = new Date().toISOString().slice(0, 10);
       const pick = pickPriorityTask(tasks, today);
       if (!pick) return JSON.stringify({ task: null, message: "No open tasks" });
       return JSON.stringify({
-        task: { id: pick.id, title: taskTitle(pick), quadrant: pick.quadrant, today: !!pick.today, due: pick.due ?? null },
+        task: { id: pick.id, title: titleOf(pick.title), quadrant: pick.quadrant, today: !!pick.today, due: pick.due ?? null },
       });
     }
 
@@ -501,15 +455,15 @@ export async function executeTool(
       const items = Array.isArray(a.tasks) ? a.tasks : [];
       const created: { id: string; title: string }[] = [];
       for (const item of items.slice(0, 20)) {
-        if (!item.title) continue;
-        const body: Record<string, unknown> = {
-          title: { en: String(item.title), ...(locale === "zh" ? { zh: String(item.title) } : {}) },
-          quadrant: (item.quadrant as string) || "Q2",
+        if (!item?.title) continue;
+        const body: TaskCreateInput = {
+          title: localized(item.title),
+          quadrant: (item.quadrant as TaskCreateInput["quadrant"]) || "Q2",
           today: item.today === "true",
         };
         if (item.due) body.due = String(item.due);
-        const result = await api("POST", "/tasks", body) as any;
-        created.push({ id: result.id, title: taskTitle(result) });
+        const result = await api.createTask(body);
+        created.push({ id: result.id, title: titleOf(result.title) });
       }
       return JSON.stringify({ created: created.length, tasks: created });
     }
@@ -517,27 +471,21 @@ export async function executeTool(
     case "search_tasks": {
       const query = String(a.query ?? "").toLowerCase().trim();
       if (!query) return JSON.stringify({ results: [] });
-      const allTasks = await listAllTasks();
-      const results = allTasks.filter((t) => {
-        const title = taskTitle(t).toLowerCase();
-        return title.includes(query);
-      }).slice(0, 10).map((t) => ({
-        id: t.id,
-        title: taskTitle(t),
-        quadrant: t.quadrant,
-        today: t.today,
-        due: t.due ?? null,
-      }));
-      if (a.include_completed === "true") {
-        const completed = await api("GET", "/completed") as any[];
-        const compResults = completed.filter((e) => {
-          const title = (e.title?.[locale] ?? e.title?.en ?? e.title ?? "").toLowerCase();
-          return title.includes(query);
-        }).slice(0, 5).map((e) => ({
-          log_id: e.id,
-          title: e.title?.[locale] ?? e.title?.en ?? e.title,
-          completed_at: e.completedAt,
+      const allTasks = await api.listAllTasks();
+      const results = allTasks.filter((t) => titleOf(t.title).toLowerCase().includes(query))
+        .slice(0, 10).map((t) => ({
+          id: t.id,
+          title: titleOf(t.title),
+          quadrant: t.quadrant,
+          today: t.today,
+          due: t.due ?? null,
         }));
+      if (a.include_completed === "true") {
+        const recent = await api.listCompletedPage({ limit: 200 });
+        const compResults = recent.items
+          .filter((e) => titleOf(e.title).toLowerCase().includes(query))
+          .slice(0, 5)
+          .map((e) => ({ log_id: e.id, title: titleOf(e.title), completed_at: e.completedAt }));
         return JSON.stringify({ results, recently_completed: compResults });
       }
       return JSON.stringify({ results });
@@ -555,7 +503,7 @@ export async function executeTool(
       const busyHours = Number.isFinite(rawBusy) && rawBusy > 0 ? rawBusy : 0;
       const effective = effectiveBudgetHours(availableHours, busyHours);
 
-      const allTasks = await listAllTasks();
+      const allTasks = await api.listAllTasks();
       const notToday = allTasks.filter((t) => !t.today && !t.completed);
       // effective === 0 means the day is fully booked → plan nothing (passing 0 to
       // selectTodayPlan would read as "no budget" and wrongly pick top-N).
@@ -565,9 +513,9 @@ export async function executeTool(
       const added: { id: string; title: string; quadrant: string }[] = [];
       let plannedMinutes = 0;
       for (const task of toAdd) {
-        await api("PATCH", `/tasks/${task.id}`, { today: true });
+        await api.updateTask(task.id, { today: true });
         plannedMinutes += planTaskMinutes(task);
-        added.push({ id: task.id, title: taskTitle(task), quadrant: task.quadrant });
+        added.push({ id: task.id, title: titleOf(task.title), quadrant: task.quadrant });
       }
       return JSON.stringify({
         added: added.length,
@@ -587,8 +535,8 @@ export async function executeTool(
       const changes = Array.isArray(a.changes) ? a.changes : [];
       const updated: { id: string; new_quadrant: string }[] = [];
       for (const change of changes.slice(0, 50)) {
-        if (!change.id || !change.new_quadrant) continue;
-        await api("PATCH", `/tasks/${change.id}`, { quadrant: change.new_quadrant });
+        if (!change?.id || !change?.new_quadrant) continue;
+        await api.updateTask(String(change.id), { quadrant: change.new_quadrant });
         updated.push({ id: change.id, new_quadrant: change.new_quadrant });
       }
       return JSON.stringify({ updated: updated.length, changes: updated });

@@ -1100,3 +1100,98 @@ input[type="number"] { -moz-appearance: textfield; }
 .progress-composer {
   border-color: var(--border-default);
 }
+
+/* ── Backend connection notice (see ConnectionBanner / ConnectingScreen) ──── */
+.connection-banner {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 7px 8px 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--status-warning);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lifted);
+  font-size: 0.85rem;
+  -webkit-app-region: no-drag;
+}
+.connection-banner--ok {
+  border-color: var(--status-success);
+  padding-right: 14px;
+}
+.connection-banner__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-warning);
+  animation: connectionPulse 1.4s ease-in-out infinite;
+}
+.connection-banner__text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.connection-banner__retry,
+.connecting-screen__retry {
+  flex: none;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+.connection-banner__retry:hover,
+.connecting-screen__retry:hover {
+  border-color: var(--accent-primary);
+}
+.connecting-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 8999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  background: var(--bg-base);
+  color: var(--text-secondary);
+}
+.connecting-screen__title {
+  margin: 6px 0 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.connecting-screen__body {
+  margin: 0;
+  max-width: 360px;
+  line-height: 1.6;
+  font-size: 0.9rem;
+}
+.connecting-screen__waited {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.connecting-screen__retry {
+  margin-top: 6px;
+  padding: 6px 18px;
+}
+@keyframes connectionPulse {
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .connection-banner__dot { animation: none; }
+}

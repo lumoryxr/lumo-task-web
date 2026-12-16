@@ -70,6 +70,12 @@ describe("AI settings — public Lumo AI", () => {
     expect(screen.getByText(/Bind an email or GitHub/)).toBeTruthy();
   });
 
+  it("asks an account with no free tier to bind first, not that it's used up", () => {
+    setup({ quota: { ...baseQuota, verified: false, limit: 0, used: 0, remaining: 0, exhausted: "user" } });
+    expect(screen.getByText(/to get Lumo's free monthly AI quota/)).toBeTruthy();
+    expect(screen.queryByText(/This month's free quota is used up/)).toBeNull();
+  });
+
   it("explains when Lumo AI isn't available on this server", () => {
     setup({ quota: { ...baseQuota, source: "none", system_available: false } });
     expect(screen.getByText(/Lumo AI isn't available here/)).toBeTruthy();
@@ -108,11 +114,17 @@ describe("AI settings — admin", () => {
       defaults: { verified: 500_000, unverified: 50_000, global: 20_000_000 },
       global: { used: 0, requests: 0, limit: 20_000_000 }, users: [],
     });
+    vi.spyOn(api, "adminOpsOverview").mockRejectedValue(new Error("not in this test"));
+    vi.spyOn(api, "adminAudit").mockResolvedValue({ items: [], nextCursor: null, retentionDays: 180 });
     setup({});
     expect(screen.queryByText("Everyone's Lumo AI usage (admin)")).toBeNull();
+    expect(screen.queryByText("Audit log (admin)")).toBeNull();
     expect(api.adminAiUsage).not.toHaveBeenCalled();
+    expect(api.adminAudit).not.toHaveBeenCalled();
     cleanup();
     setup({ quota: { ...baseQuota, is_admin: true } });
     expect(await screen.findByText("Everyone's Lumo AI usage (admin)")).toBeTruthy();
+    expect(await screen.findByText("Operations overview (admin)")).toBeTruthy();
+    expect(await screen.findByText("Audit log (admin)")).toBeTruthy();
   });
 });

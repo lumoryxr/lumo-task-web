@@ -141,16 +141,21 @@ app.post("/:id/reopen", async (c) => {
   // `updated_at` are all LWW/cursor keys → HLC.
   const now = hlcNow();
   const stmts: InStatement[] = [
-    { sql: "UPDATE completed_entries SET deleted_at = :now, updated_at = :now WHERE id = :id", args: { id: entryId, now } },
+    { sql: "UPDATE completed_entries SET deleted_at = :now, updated_at = :now WHERE id = :id AND user_id = :uid", args: { id: entryId, uid: userId, now } },
   ];
 
   if (entry.task_id) {
     // Only reopen the task if it still exists (it may have been deleted separately).
-    const task = await queryOne("SELECT id FROM tasks WHERE id = :id AND deleted_at IS NULL", { id: entry.task_id });
+    // Scoped to the caller: task_id on an entry is client-supplied (sync push),
+    // so it must never let one user reopen another user's task.
+    const task = await queryOne(
+      "SELECT id FROM tasks WHERE id = :id AND user_id = :uid AND deleted_at IS NULL",
+      { id: entry.task_id, uid: userId },
+    );
     if (task) {
       stmts.push({
-        sql: "UPDATE tasks SET completed = 0, today = 1, updated_at = :now WHERE id = :id",
-        args: { id: entry.task_id, now },
+        sql: "UPDATE tasks SET completed = 0, today = 1, updated_at = :now WHERE id = :id AND user_id = :uid",
+        args: { id: entry.task_id, uid: userId, now },
       });
     }
   }

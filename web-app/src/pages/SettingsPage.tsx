@@ -19,6 +19,7 @@ import { VersionInfo } from "@/components/settings/VersionInfo";
 import { getBuildInfo } from "@/lib/buildInfo";
 import { DONATE_URL } from "@/config/app";
 import { AdminAiUsageSection } from "@/components/AdminAiUsageSection";
+import { AdminOpsSection } from "@/components/AdminOpsSection";
 import { formatNumber } from "@/lib/numberFormat";
 import { IconArrowRight } from "@/components/icons";
 import type { SyncStatusResponse } from "@lumo/contracts";
@@ -386,13 +387,19 @@ function LumoQuotaInfo({ t, locale }: { t: (k: string) => string; locale: string
         />
       </div>
       <div className="mt-1.5 text-[11px] text-text-muted">
-        {exhausted === "user"
+        {quota.limit === 0 && !quota.verified
+          ? t("ai.quota.bindFirst")
+          : exhausted === "user"
           ? t("ai.quota.exhausted.user").replace("{date}", resets)
           : exhausted === "global"
             ? t("ai.quota.exhausted.global").replace("{date}", resets)
+          : exhausted === "user_day"
+            ? t("ai.quota.exhausted.userDay")
+          : exhausted === "global_day"
+            ? t("ai.quota.exhausted.globalDay")
             : `${t("ai.quota.hint")} ${t("ai.quota.resets").replace("{date}", resets)}`}
       </div>
-      {!quota.verified && (
+      {!quota.verified && quota.limit !== 0 && (
         <div className="mt-1 text-[11px] text-text-muted">{t("ai.quota.unverified")}</div>
       )}
     </div>
@@ -671,7 +678,12 @@ export function AIConfigPanel({ t, locale }: { t: (k: string) => string; locale:
         onCancel={() => setConfirmDelete(false)}
       />
 
-      {quota?.is_admin && <AdminAiUsageSection t={t} locale={locale} />}
+      {quota?.is_admin && (
+        <>
+          <AdminAiUsageSection t={t} locale={locale} />
+          <AdminOpsSection t={t} locale={locale} />
+        </>
+      )}
     </div>
   );
 }

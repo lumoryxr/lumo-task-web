@@ -46,12 +46,32 @@ app.get("/quota", async (c) => {
  * Friendly reply when the public AI quota is used up. "user" = this account's
  * monthly quota; "global" = the site-wide monthly cap.
  */
-function quotaExhaustedReply(locale: string, scope: AiQuotaScope, toolsUsed: string[] = []): string {
+function quotaExhaustedReply(
+  locale: string,
+  scope: AiQuotaScope,
+  toolsUsed: string[] = [],
+  needsBinding = false,
+): string {
   const zh = locale === "zh";
   const done = [...new Set(toolsUsed)].map((n) => n.replace(/_/g, " ")).join(zh ? "、" : ", ");
   const prefix = done
     ? (zh ? `已经执行了：${done}。` : `I ran ${done}. `)
     : "";
+  if (needsBinding) {
+    return prefix + (zh
+      ? "要用 Lumo 的免费 AI 额度，请先在账号页绑定一个邮箱或 GitHub（没被其他账号用过的）。也可以在设置里填写自己的 AI Key 直接使用。"
+      : "To use Lumo's free AI quota, first bind an email or GitHub account on the Account page (one no other account has used). Or add your own AI key in Settings.");
+  }
+  if (scope === "user_day") {
+    return prefix + (zh
+      ? "今天的免费 AI 额度已经用完了，明天（UTC 0 点）恢复。也可以在设置里填写自己的 AI Key 继续使用。"
+      : "You've used today's share of your free AI quota. It resets at 00:00 UTC, or you can add your own AI key in Settings to keep going.");
+  }
+  if (scope === "global_day") {
+    return prefix + (zh
+      ? "今天的公共 AI 额度已经全部用完了，明天（UTC 0 点）恢复。现在可以在设置里填写自己的 AI Key 继续使用。"
+      : "The shared AI quota for today is used up. It resets at 00:00 UTC; you can add your own AI key in Settings to keep going.");
+  }
   if (scope === "user") {
     return prefix + (zh
       ? "本月的免费 AI 额度已经用完了，下个月 1 日会自动恢复。也可以在设置里填写自己的 AI Key，继续使用。"
@@ -132,7 +152,7 @@ Return ONLY a JSON array, no markdown:
 [{"task_id":"...","quadrant":"Q1|Q2|Q3|Q4","confidence":0.0-1.0,"reason":"one short sentence why"}]`;
 
     try {
-      const result = await callModel(session, [{ role: "user", content: prompt }], []);
+      const result = await callModel(session, [{ role: "user", content: prompt }], [], { feature: "classify" });
       if (result.finish === "text") {
         const m = result.text.match(/\[[\s\S]*\]/);
         const parsed = JSON.parse(m ? m[0] : result.text) as any[];
@@ -219,7 +239,7 @@ Choose the single most critical task to work on RIGHT NOW. Return ONLY valid JSO
 {"task_id":"...","conviction":0.0-1.0,"reason":"one concise sentence why this is most critical right now","next_step":"one concrete action to start immediately"}`;
 
     try {
-      const result = await callModel(session, [{ role: "user", content: prompt }], []);
+      const result = await callModel(session, [{ role: "user", content: prompt }], [], { feature: "recommend" });
       if (result.finish === "text") {
         const m = result.text.match(/\{[\s\S]*\}/);
         const parsed = JSON.parse(m ? m[0] : result.text);
@@ -291,7 +311,7 @@ Quadrants: Q1=urgent+important, Q2=important not urgent, Q3=urgent not important
 Input: "${text}"`;
 
   try {
-    const result = await callModel(session, [{ role: "user", content: prompt }], []);
+    const result = await callModel(session, [{ role: "user", content: prompt }], [], { feature: "parse" });
     if (result.finish === "text") {
       try {
         const m = result.text.match(/\{[\s\S]*\}/);
@@ -633,7 +653,7 @@ Return ONLY a JSON array of strings, no markdown, no explanation:
 ["subtask 1", "subtask 2", "subtask 3"]`;
 
     try {
-      const result = await callModel(session, [{ role: "user", content: prompt }], []);
+      const result = await callModel(session, [{ role: "user", content: prompt }], [], { feature: "breakdown" });
 
       if (result.finish !== "text") {
         return httpError(c, 502, "AI_UNAVAILABLE", "AI service returned unexpected result");
@@ -755,7 +775,7 @@ app.post("/chat", chatRateLimit, validate("json", ChatRequestSchema), async (c) 
   const toolsSeen: string[] = [];
   try {
     const outcome = await runChatLoop(initialMessages, {
-      callLLM: (msgs, { timeoutMs }) => callModel(session, msgs, TASK_TOOLS, { timeoutMs }),
+      callLLM: (msgs, { timeoutMs }) => callModel(session, msgs, TASK_TOOLS, { timeoutMs, feature: "chat" }),
       // Remember which tools already ran, so a quota stop mid-turn can say so.
       runTool: (call) => { toolsSeen.push(call.name); return executeTool(call, jwt, locale); },
       // Tool results go back in the format of the provider actually answering.
@@ -815,7 +835,7 @@ app.post("/chat", chatRateLimit, validate("json", ChatRequestSchema), async (c) 
         } catch {}
       }
       return c.json({
-        reply: quotaExhaustedReply(locale, err.scope, toolsSeen),
+        reply: quotaExhaustedReply(locale, err.scope, toolsSeen, err.needsBinding),
         mood: "idle",
         fallback: true,
         toolsUsed: toolsSeen,

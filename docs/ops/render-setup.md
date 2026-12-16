@@ -16,7 +16,7 @@
   **拒绝启动**（`src/lib/email-policy.ts` 的启动守卫）。所以 provider 也不能给默认值。
 
 因此 `render.yaml` 里这些键都是 `sync: false`：Blueprint 创建时会列出来让你填，
-不填就是功能关闭，应用照常可用。AI 额度的三个数不填时用代码里的默认值
+不填就是功能关闭，应用照常可用。AI 额度的各个数字不填时用代码里的默认值
 （见下文「三、公共 AI 额度」）。
 
 下文用 `<后端域名>` / `<前端域名>` 指代 Render 分配的实际地址（服务页面顶部可见）。
@@ -40,7 +40,7 @@ LUMO_AI_KEY=
 LUMO_AI_BASE_URL=
 LUMO_AI_MODEL=
 LUMO_AI_FREE_MONTHLY_TOKENS=500000
-LUMO_AI_UNVERIFIED_MONTHLY_TOKENS=50000
+LUMO_AI_UNVERIFIED_MONTHLY_TOKENS=0
 LUMO_AI_GLOBAL_MONTHLY_TOKENS=20000000
 LUMO_ADMIN_EMAILS=
 ```
@@ -82,7 +82,7 @@ LUMO_ADMIN_EMAILS=
    | `LUMO_GITHUB_CLIENT_SECRET` | Client Secret | 是 |
    | `LUMO_GITHUB_CALLBACK_URL` | `https://<后端域名>/v1/auth/github/callback`（与第 1 步一字不差） | 否 |
 
-   同时确认 `LUMO_APP_BASE_URL = https://<前端域名>`，登录成功后靠它跳回前端。
+   同时确认网页版地址：`LUMO_ALLOWED_ORIGINS` 的第一个就是 `https://<前端域名>`（`LUMO_APP_BASE_URL` 留空即可，设了就必须是同一个地址，不能是官网）。登录成功、AI 应用授权页和邮件链接都靠它跳回前端。换域名时只改 `LUMO_ALLOWED_ORIGINS`。
 
 4. 验证：浏览器打开 `https://<后端域名>/v1/auth/github/config`，应返回
    `"githubEnabled":true`；登录页出现 GitHub 按钮，授权后回到前端并进入应用。
@@ -145,12 +145,25 @@ AI 对话会直接告诉用户"本月额度已用完"，不会报错。
 | `LUMO_AI_MODEL` | 该接口上的模型名，例如 `qwen3-vl-8b` | 否 |
 | `LUMO_AI_PROVIDER` | 可选，`openai` 或 `claude`；填了 `LUMO_AI_BASE_URL` 时默认 `openai` | 否 |
 | `LUMO_AI_FREE_MONTHLY_TOKENS` | 绑定了邮箱或 GitHub 的账号每月额度，默认 `500000` | 否 |
-| `LUMO_AI_UNVERIFIED_MONTHLY_TOKENS` | 什么都没绑定的账号每月额度，默认 `50000` | 否 |
+| `LUMO_AI_UNVERIFIED_MONTHLY_TOKENS` | 什么都没绑定的账号每月额度，默认 `0`（先绑定才有免费额度，防批量注册刷额度） | 否 |
+| `LUMO_BLOCKED_EMAIL_DOMAINS` | 额外禁止绑定的邮箱域名，逗号分隔（内置已有一份一次性邮箱名单） | 否 |
+| `LUMO_SIGNUP_IP_DAILY_LIMIT` | 同一个 IP 每天（UTC）最多注册几个新账号（密码注册和首次 GitHub 登录合计），默认 `10`，`0` 关闭。内网或拿不到的 IP 不限，所以要先设好 `LUMO_CLIENT_IP_HEADER` | 否 |
+| `LUMO_AI_USER_DAILY_PERCENT` | 每个账号每天（UTC）最多用掉月额度的百分之几，默认 `20`（不少于 2 万或月额度） | 否 |
+| `LUMO_AI_GLOBAL_DAILY_TOKENS` | 全站每天（UTC）最多用多少 token，默认月上限的 1/15 | 否 |
 | `LUMO_AI_GLOBAL_MONTHLY_TOKENS` | 全站每月总额度，默认 `20000000`；按预算 ÷ 每 token 价格来定 | 否 |
 | `LUMO_AI_CHAT_BUDGET_MS` | 可选。一次 AI 对话所有模型轮次的总时限（毫秒），默认 `40000`；超时就回一句"太慢了"而不是报错。要比 App 的 90 秒等待短 | 否 |
 
-改了数字保存后，Render 会重启服务，新额度立即生效。Pro 账号不限额。旧的
-`LUMO_AI_CLOUD_GLOBAL_CAP`（按次数）已不再使用，可以删掉。
+另外两项安全设置（一般不用改）：
+
+| 变量 | 值 | 机密 |
+|---|---|---|
+| `LUMO_LOGIN_FAIL_LIMIT` | 同一用户名 15 分钟内允许登录失败几次，超过就锁到这 15 分钟结束，默认 `10`；`0` 关闭 | 否 |
+| `LUMO_ALLOW_PRIVATE_OUTBOUND` | 服务器上**不要设**。只给桌面版用（允许连本机模型）；生产环境设成 `1` 会在启动日志里告警 | 否 |
+| `LUMO_AUDIT_RETENTION_DAYS` | 审计日志（`audit_events` 表，管理员可在 `GET /v1/admin/audit` 查看）保留几天，默认 `180` | 否 |
+| `LUMO_AI_REQUEST_RETENTION_DAYS` | AI 调用记录（`ai_requests` 表，只有用量和耗时、不含对话内容，管理员在 `GET /v1/admin/ops/overview` 看汇总）保留几天，默认 `90` | 否 |
+| `LUMO_METRICS_TOKEN` | 打开 Prometheus 指标接口 `GET /metrics`，值是一串随机字符，抓取时带 `Authorization: Bearer <这串字符>`。不设时这个接口返回 404，不对外开放。告警在 Prometheus 里配，后端不发告警邮件 | 否 |
+
+改了数字保存后，Render 会重启服务，新额度立即生效。Pro 账号不限额。
 
 ## 四、管理员（可选）
 
@@ -167,5 +180,5 @@ AI 对话会直接告诉用户"本月额度已用完"，不会报错。
 |---|---|---|
 | GitHub 登录 | `LUMO_GITHUB_CLIENT_ID` / `_SECRET` / `_CALLBACK_URL` | 一个 GitHub OAuth App |
 | 邮件 | `LUMO_EMAIL_PROVIDER` / `LUMO_EMAIL_FROM` / `LUMO_RESEND_API_KEY`（三项同时） | 一个自有域名 + Resend 账号 |
-| 公共 AI | `LUMO_AI_KEY` + `LUMO_AI_BASE_URL` + `LUMO_AI_MODEL`（额度三项可选） | 一个模型 API Key |
+| 公共 AI | `LUMO_AI_KEY` + `LUMO_AI_BASE_URL` + `LUMO_AI_MODEL`（额度和每日上限都可选） | 一个模型 API Key |
 | 反馈和 AI 用量管理 | `LUMO_ADMIN_EMAILS` | 你的邮箱，并在账号里绑定它 |

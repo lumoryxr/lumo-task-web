@@ -12,11 +12,8 @@
  *   3. The route answers the quick chips from the fast path even when an AI
  *      key is configured (the configured provider is never contacted).
  */
-import { test, describe, before, after } from "node:test";
+import { test, describe, before } from "node:test";
 import assert from "node:assert/strict";
-import type { AddressInfo } from "node:net";
-import { serve } from "@hono/node-server";
-import { app } from "../../app.js";
 import { req, setupDb, newUserWithToken } from "../helpers/index.js";
 import { matchReadIntent, normalizeChatText, pickPriorityTask } from "../../lib/chatIntent.js";
 import { runChatLoop } from "../../lib/chatLoop.js";
@@ -192,25 +189,14 @@ describe("runChatLoop", () => {
 
 // ── 3. Route: quick chips never wait on the LLM ───────────────────────────────
 //
-// Tools run over the loopback (executeTool → 127.0.0.1:LUMO_PORT), so this
-// block serves the app on a real port, like the integration suite.
+// Tools dispatch into the app in-process (lib/internalApi), so no port is
+// served here: a tool that still went over the network would fail.
 
 describe("POST /v1/ai/chat — quick chips use the fast path", () => {
-  let server: ReturnType<typeof serve> | null = null;
   let token = "";
 
   before(async () => {
     await setupDb();
-    await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error("server did not start")), 10_000);
-      server = serve({ fetch: app.fetch, port: 0 }, () => {
-        clearTimeout(t);
-        const addr = (server as any).address() as AddressInfo;
-        delete process.env.PORT;
-        process.env.LUMO_PORT = String(addr.port);
-        resolve();
-      });
-    });
 
     ({ token } = await newUserWithToken("aichatfast"));
     // A configured AI key: if the fast path fell through, the route would call
@@ -224,10 +210,6 @@ describe("POST /v1/ai/chat — quick chips use the fast path", () => {
     const today = new Date().toISOString().slice(0, 10);
     await req("POST", "/v1/tasks", { token, body: { title: { en: "Ship the fix" }, quadrant: "Q1", today: true, due: today } });
     await req("POST", "/v1/tasks", { token, body: { title: { en: "Read a book" }, quadrant: "Q4" } });
-  });
-
-  after(() => {
-    try { (server as any)?.close?.(); } catch {}
   });
 
   const chat = (content: string, locale = "en") =>

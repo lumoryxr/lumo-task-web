@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api } from "@/api/client";
+import { isConnectionError } from "@/lib/connection";
 import type { Person } from "@/types/task";
 import { toast } from "@/store/useToastStore";
 import { t } from "@/i18n/useT";
@@ -31,7 +32,7 @@ export const usePeopleStore = create<PeopleState>((set, get) => ({
       set({ people, loading: false });
     } catch (e) {
       set({ loading: false });
-      toast.error(t("error.person.load"), e instanceof Error ? e.message : String(e));
+      if (!isConnectionError(e)) toast.error(t("error.person.load"), e instanceof Error ? e.message : String(e));
     }
   },
 

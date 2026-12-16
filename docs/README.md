@@ -56,6 +56,8 @@ packages/contracts/src/registry.ts      ← the source of truth: every endpoint,
 - [**openapi.json**](api/openapi.json) — generated; **never hand-edit**.
   Regenerate with `npm run gen:openapi -w @lumo/contracts`.
 - Browse it interactively at `/docs` on any running backend.
+- [**mcp.md**](api/mcp.md) — connecting AI apps (Claude, ChatGPT, Cursor,
+  Claude Code) to the MCP endpoint `/mcp`, and how it works.
 
 Changing an endpoint means: edit the schema in `@lumo/contracts` → edit its
 registry entry → implement in the backend → consume in the frontend. In that

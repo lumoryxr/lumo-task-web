@@ -88,20 +88,81 @@ Security-relevant events are logged via `audit(event, fields)`, which emits a
 normal log line tagged `category: "audit"` and `audit: "<event>"` (plus the base
 envelope). Grep/alert on `category:"audit"`.
 
+Every event except `auth.refresh.ok` (one per token refresh, too noisy) is also
+written to the **`audit_events` table** (`backend/src/lib/auditStore.ts`), so it
+outlives the platform's log retention and admins can look it up in the app:
+
+- `GET /v1/admin/audit` (admins only, `LUMO_ADMIN_EMAILS`): newest first, filter
+  by `event` (exact, or a prefix ending in `.` such as `admin.`), `userId` (who
+  did it or, for admin actions, whom it was done to) and `ip`; page with
+  `before=<nextCursor>`, `limit` 1–200 (default 50).
+- Columns: `ts`, `event`, `user_id` (who), `target_user_id` (whom, admin
+  actions), `ip`, `request_id` (matches the request's log lines), and
+  `details_json` (the other fields after key-based redaction, at most 1000
+  characters, else `{"truncated":true}`).
+- **Email addresses are never stored or logged in clear.** An `email` field is
+  replaced by `emailHash`, an HMAC keyed from `LUMO_ENCRYPTION_KEY`
+  (case-insensitive), in both the log line and the table.
+- Kept `LUMO_AUDIT_RETENTION_DAYS` days (default 180); older rows are deleted at
+  boot and once a day. `LUMO_AUDIT_DB=0` turns the table writes off.
+- A write never blocks or fails the request; a failed write logs
+  `audit.persist_failed` at warn.
+
 Current audit events:
 
 | Event                                  | When                                        |
 |----------------------------------------|---------------------------------------------|
 | `auth.register`                        | Account created                             |
 | `auth.signin.ok` / `auth.signin.fail`  | Sign-in success / failure (with reason)     |
+| `auth.signin.locked`                   | Sign-in refused: too many failures for that username (`LUMO_LOGIN_FAIL_LIMIT`) |
 | `auth.signout`                         | Sign-out                                    |
 | `auth.refresh.ok` / `auth.refresh.fail`| Refresh-token rotation success / failure    |
 | `auth.password_change` / `…​.fail`      | Password change success / wrong current pw  |
 | `auth.password_reset.request`          | Reset requested for a known email           |
 | `auth.password_reset.request_unknown`  | Reset requested for an unknown email        |
 | `auth.password_reset.ok` / `…​.fail`    | Reset completed / invalid-or-expired token  |
+| `auth.register.ip_limited` / `auth.github.register_ip_limited` | Sign-up refused: this IP's daily new-account cap |
+| `account.deleted`                      | Account deleted (with the re-auth `method`) |
+| `account.delete.reauth_failed`         | Delete refused: wrong password/code/GitHub  |
+| `account.reauth_code.sent`             | Delete-confirmation code emailed            |
+| `settings.ai_key.set`                  | Own AI key saved (`provider`, `replaced`); never the key |
+| `settings.ai_key.removed`              | Own AI key removed (`reason`: `deleted` or `base_url_changed`) |
+| `settings.ai_base_url.changed`         | AI base URL changed (`to`: origin + path, or `default`) |
+| `settings.ai_provider.changed`         | AI provider switched (`from`, `to`)         |
+| `admin.ai_quota.set` / `.reset` / `.grant` | Admin changed an account's AI quota (`userId` = admin, `targetUserId`) |
+| `admin.feedback.updated`               | Admin changed a feedback item's status or reply |
 
-Pass identifiers only (`userId`, `email`, `ip`) — never secrets.
+Plus the `account.*` email/identity/GitHub events and the `auth.github.*`
+events emitted by `routes/account.ts` and `routes/oauthGithub.ts`.
+
+Pass identifiers only (`userId`, `targetUserId`, `email`, `ip`) — never secrets.
+Avoid field names containing `token`, `key`, `secret` or `password`: the
+redactor masks them (that is why the quota events say `monthlyLimit` and
+`grantAmount`).
+
+## AI request log
+
+Every AI model call made through `callModel` (lib/aiQuota.ts), including the
+ones a quota refused before the model was reached, is recorded by
+`lib/aiRequestLog.ts`: a row in `ai_requests` (user, `source` system/own,
+provider, model, `feature`, `outcome` ok/error/timeout/quota, input/output and
+charged tokens, latency, provider HTTP status on errors, quota scope on
+refusals, request id) and the `lumo_ai_*` Prometheus series (see
+docs/ops/overview.md). **No prompt or answer text is stored.** Rows are kept
+`LUMO_AI_REQUEST_RETENTION_DAYS` (default 90), deleted with the account, and
+summarised for admins by `GET /v1/admin/ops/overview`. `LUMO_AI_REQUEST_LOG=0`
+turns the rows off. A failed write logs `ai_request.persist_failed` at warn.
+
+Old `audit_events` and `ai_requests` rows are deleted at boot and once a day
+(`lib/retention.ts`; logs `retention.pruned` / `retention.prune_failed`).
+
+## Alerts
+
+The app sends no alerts itself. It exposes its numbers on the Prometheus
+`/metrics` endpoint (HTTP, AI calls and tokens, the site's AI quota, accounts,
+and every audit event by name as `lumo_audit_events_total{event}`), and
+alerting is done outside the app with Prometheus/Alertmanager rules. Example
+rules are in docs/ops/overview.md.
 
 ## Configuration
 
@@ -110,6 +171,10 @@ Pass identifiers only (`userId`, `email`, `ip`) — never secrets.
 | `LUMO_LOG_LEVEL`  | `info`         | Minimum level to emit; `silent` = off|
 | `LUMO_VERSION`    | `1.0.0`        | Stamped on every line as `version`   |
 | `LUMO_LOG_FILE`   | *(unset)*      | If set, also append every emitted line to this file |
+| `LUMO_AUDIT_RETENTION_DAYS` | `180` | Days audit events are kept in `audit_events` |
+| `LUMO_AUDIT_DB`   | *(on)*         | `0` = audit events go to the log stream only |
+| `LUMO_AI_REQUEST_RETENTION_DAYS` | `90` | Days AI call rows are kept in `ai_requests` |
+| `LUMO_AI_REQUEST_LOG` | *(on)*     | `0` = no `ai_requests` rows (metrics stay) |
 
 ## Local file sink (self-hosted / VPS)
 
@@ -143,3 +208,19 @@ The process logs to stdout/stderr; the platform collects them:
 - Point your collector at the JSON-lines format and index `level`, `requestId`,
   `route`, `status`, `durationMs`, and `category` for dashboards and alerts.
 ```
+
+## AI provider calls
+
+The AI client logs `llm.request` and `llm.done` at `debug`, and `llm.error` at
+`warn` with the HTTP status, the URL's origin and path (never its query) and the
+provider's error body after `scrubSecrets` (`backend/src/lib/secretScrub.ts`):
+the API key that was sent, its last characters, `sk-…`/`AIza…` shapes, Bearer
+tokens and long token-like runs are replaced with `[REDACTED]`, and the body is
+cut to 300 characters. The same scrubbed text is the Error message that route
+handlers log.
+
+## Startup warnings
+
+With `NODE_ENV=production` the server logs `startup.config_warning` once per boot
+for settings that weaken it without stopping it: `LUMO_APP_BASE_URL` unset, or
+`LUMO_ALLOW_PRIVATE_OUTBOUND=1`.

@@ -15,6 +15,12 @@
  * NEVER log the message body (it can carry a reset link/token); the audit line
  * carries only `to` + `subject`.
  */
+import { maskEmail } from "./emailTemplates.js";
+
+/** A subject safe to log: runs of 4+ digits (one-time codes) become "####". */
+export function subjectForLog(subject: string): string {
+  return subject.replace(/\d{4,}/g, "####");
+}
 
 export interface EmailMessage {
   to: string;
@@ -83,7 +89,9 @@ export async function sendEmail(msg: EmailMessage): Promise<boolean> {
   // actually selects the transport here — otherwise it would silently fall
   // through to the no-op branch and drop the email, defeating the guard.
   const provider = process.env.LUMO_EMAIL_PROVIDER?.trim().toLowerCase();
-  const audit = { ts: new Date().toISOString(), email: true, to: msg.to, subject: msg.subject };
+  // The recipient is masked and digit runs in the subject are hidden: code
+  // emails carry the one-time code in the subject, and the log must not.
+  const audit = { ts: new Date().toISOString(), email: true, to: maskEmail(msg.to), subject: subjectForLog(msg.subject) };
 
   try {
     if (provider === "resend" && process.env.LUMO_RESEND_API_KEY) {

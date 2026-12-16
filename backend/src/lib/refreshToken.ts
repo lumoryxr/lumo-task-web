@@ -16,6 +16,16 @@ import { query, queryOne, execute } from "../db/client.js";
 
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
+/**
+ * Idle sign-out. Every refresh rotates the token, so a token's `created_at` is
+ * the last time this session refreshed. One not used for a day is refused:
+ * nobody has touched the app in that time, so they sign in again. The app
+ * itself signs out after exactly 1 day without use; the extra hour here only
+ * keeps the server from refusing a session the app still treats as active.
+ */
+export const IDLE_SIGN_OUT_MS = 24 * 60 * 60 * 1000;
+const IDLE_GRACE_MS = 60 * 60 * 1000;
+
 interface RefreshRow {
   id: string;
   user_id: string;
@@ -92,6 +102,15 @@ export async function rotateRefreshToken(raw: string): Promise<RotateResult | nu
   }
 
   if (new Date(row.expires_at).getTime() <= Date.now()) return null;
+
+  // Idle past the limit: refuse, and revoke so it cannot be tried again.
+  if (Date.now() - new Date(row.created_at).getTime() > IDLE_SIGN_OUT_MS + IDLE_GRACE_MS) {
+    await execute(
+      "UPDATE refresh_tokens SET revoked_at = :now WHERE id = :id",
+      { now: new Date().toISOString(), id: row.id },
+    );
+    return null;
+  }
 
   const user = await queryOne<{ session_version: number }>(
     "SELECT session_version FROM users WHERE id = :uid",

@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { audit } from "../lib/audit.js";
+import { getClientIp } from "../lib/clientIp.js";
 import { z } from "zod";
 import { nanoid } from "nanoid";
 import { query, queryOne, execute } from "../db/client.js";
@@ -137,6 +139,14 @@ adminFeedbackRoutes.patch(
         id,
       },
     );
+    audit("admin.feedback.updated", {
+      userId: c.get("userId"),
+      targetUserId: existing.user_id,
+      feedbackId: id,
+      status: body.status ?? existing.status,
+      replied: body.response !== undefined && body.response !== null,
+      ip: getClientIp(c),
+    });
 
     const joined = await queryOne<AdminFeedbackJoinRow>(
       `SELECT f.*, u.email AS submitter_email, u.name AS submitter_name

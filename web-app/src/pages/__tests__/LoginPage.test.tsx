@@ -211,6 +211,13 @@ describe("LoginPage", () => {
     expect(mockToastError).toHaveBeenCalledWith("auth.oauth.err");
   });
 
+  it("explains a GitHub sign-up refused by the daily per-network cap (?error=signup_limited)", () => {
+    routerH.search = "error=signup_limited";
+    setup();
+    expect(mockToastError).toHaveBeenCalledWith("auth.oauth.err.signupLimited");
+    expect(mockToastError).not.toHaveBeenCalledWith("auth.oauth.err");
+  });
+
   it("opens the Terms modal from the legal footer link", () => {
     setup();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
