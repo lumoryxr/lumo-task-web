@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useCallback, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Shell } from "@/components/Shell";
 import { RouteFallback } from "@/components/RouteFallback";
@@ -79,6 +79,10 @@ import { useHabitsStore } from "@/store/useHabitsStore";
 import { selectIsSignedIn, useAuthStore } from "@/store/useAuthStore";
 import { useSyncEngine } from "@/hooks/useSyncEngine";
 import { useBackendHeartbeat } from "@/hooks/useBackendHeartbeat";
+import { useConnectionMonitor } from "@/hooks/useConnectionMonitor";
+import { useConnectionStore } from "@/lib/connection";
+import { ConnectionBanner } from "@/components/ConnectionBanner";
+import { ConnectingScreen } from "@/components/ConnectingScreen";
 import { useDocumentLang } from "@/hooks/useDocumentLang";
 import { ToastStack } from "@/components/ToastStack";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -146,6 +150,21 @@ export default function App() {
   useSyncEngine();
   useBackendHeartbeat();
 
+  // Backend back after being unreachable: reload what may have failed, so the
+  // user never has to refresh the page themselves.
+  const reloadAfterReconnect = useCallback(() => {
+    if (!selectIsSignedIn(useAuthStore.getState())) return;
+    loadTasks();
+    loadPeople();
+    loadCountdowns(userId);
+    loadHabits(userId);
+    loadProjects();
+    loadAppearance();
+  }, [userId, loadTasks, loadPeople, loadCountdowns, loadHabits, loadProjects, loadAppearance]);
+  useConnectionMonitor(reloadAfterReconnect);
+  const connecting = useConnectionStore((s) => s.status === "connecting");
+  const tasksLoadedOnce = useTasksStore((s) => s.loadedOnce);
+
   // An AI app's connection request (/oauth/consent) needs a signed-in user.
   // When the guard sends a visitor to sign in first, keep the request and come
   // back to it once they land on /today (where every sign-in path ends).
@@ -173,6 +192,8 @@ export default function App() {
   return (
     <ErrorBoundary>
     <ToastStack />
+    <ConnectionBanner />
+    {isSignedIn && connecting && !tasksLoadedOnce && <ConnectingScreen />}
     <Suspense fallback={<RouteFallback />}>
     <Routes>
       {/* Stand-alone full-screen pages (own layout, no Shell) */}

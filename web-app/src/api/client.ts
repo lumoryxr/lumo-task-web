@@ -10,6 +10,8 @@
  * JWT token is stored in localStorage and attached to every request.
  */
 
+import { GATEWAY_STATUS, markOnline, requestConnectionCheck } from "@/lib/connection";
+export { isConnectionError } from "@/lib/connection";
 import type { AppSettings, BreakdownResponse, CompletedEntry, CountdownEvent, Habit, HabitLog, Person, PetChatMessage, Project, Task, TaskCreateInput, TaskUpdateInput, TaskCompleteResponse, User } from "@/types/task";
 import type {
   SyncStatusResponse,
@@ -181,6 +183,25 @@ export class RequestTimeoutError extends Error {
     this.timeoutMs = timeoutMs;
   }
 }
+
+/**
+ * The request never reached the backend (DNS, refused, offline, CORS-blocked
+ * network error). Same message as before ("无法连接到服务器 …"), now typed.
+ */
+export class ConnectionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConnectionError";
+  }
+}
+
+/**
+ * A normal request still waiting after this long is a hint the backend may be
+ * asleep or gone: ask the connection monitor to probe /health. The probe, not
+ * this hint, decides whether the "connecting" notice shows.
+ */
+const SLOW_REQUEST_HINT_MS = 3_000;
+
 const MAX_RETRIES = 2; // total attempts = 1 + MAX_RETRIES
 const RETRY_BASE_DELAY_MS = 300; // exponential backoff base (300ms, 600ms)
 const RETRYABLE_STATUS = new Set([408, 429, 502, 503, 504]);
@@ -239,9 +260,14 @@ async function req<T>(
   // even for writes (the original never executed → no duplicate).
   let refreshAttempted = false;
 
+  // Long calls (AI chat waits up to 90 s on purpose) are slow by design, so
+  // their slowness and timeouts say nothing about the connection.
+  const watchSlowness = timeoutMs <= REQUEST_TIMEOUT_MS;
+
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const slowHint = watchSlowness ? setTimeout(requestConnectionCheck, SLOW_REQUEST_HINT_MS) : undefined;
 
     let res: Response;
     try {
@@ -253,7 +279,9 @@ async function req<T>(
       });
     } catch (networkErr) {
       clearTimeout(timer);
+      clearTimeout(slowHint);
       const isTimeout = networkErr instanceof Error && networkErr.name === "AbortError";
+      if (!isTimeout || watchSlowness) requestConnectionCheck();
       // Idempotent reads retry on network errors / timeouts; writes never do.
       if (retryable && attempt < MAX_RETRIES) {
         await backoff(attempt + 1);
@@ -263,9 +291,14 @@ async function req<T>(
         throw new RequestTimeoutError(`${base}${path}`, timeoutMs);
       }
       const detail = networkErr instanceof Error ? networkErr.message : String(networkErr);
-      throw new Error(`无法连接到服务器 (${base})：${detail}`);
+      throw new ConnectionError(`无法连接到服务器 (${base})：${detail}`);
     }
     clearTimeout(timer);
+    clearTimeout(slowHint);
+    // Any real answer means the backend is there; a gateway error (Render
+    // restarting or waking) means it is not, so probe.
+    if (GATEWAY_STATUS.has(res.status)) requestConnectionCheck();
+    else markOnline();
 
     if (!res.ok) {
       // Retry transient (gateway/overload) statuses for idempotent reads before
@@ -551,14 +584,22 @@ export const api = {
    * answer and `false` otherwise; never throws, because a missed beat must not
    * surface as an error to the user. Used by `useBackendHeartbeat`.
    */
-  async pingBackend(): Promise<boolean> {
+  async pingBackend(timeoutMs?: number): Promise<boolean> {
+    const controller = timeoutMs ? new AbortController() : undefined;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
     try {
       const base = await getBase();
       const root = base.replace(/\/v1\/?$/, "");
-      const res = await fetch(`${root}/health`, { method: "GET", cache: "no-store" });
+      const res = await fetch(`${root}/health`, {
+        method: "GET",
+        cache: "no-store",
+        ...(controller ? { signal: controller.signal } : {}),
+      });
       return res.ok;
     } catch {
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   },
 
