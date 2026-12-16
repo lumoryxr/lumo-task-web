@@ -12,9 +12,14 @@ import focusRoutes from "./routes/focus.js";
 import settingsRoutes from "./routes/settings.js";
 import aiRoutes from "./routes/ai.js";
 import adminAiRoutes from "./routes/adminAi.js";
+import adminAuditRoutes from "./routes/adminAudit.js";
+import adminOpsRoutes from "./routes/adminOps.js";
 import storageRoutes from "./routes/storage.js";
 import syncRoutes from "./routes/sync.js";
 import docsRoutes from "./routes/docs.js";
+import oauthServerRoutes from "./routes/oauthServer.js";
+import oauthAppsRoutes from "./routes/oauthApps.js";
+import mcpRoutes from "./routes/mcp.js";
 import habitsRoutes from "./routes/habits.js";
 import countdownsRoutes from "./routes/countdowns.js";
 import projectsRoutes from "./routes/projects.js";
@@ -23,8 +28,13 @@ import { queryOne } from "./db/client.js";
 import { log, resolveRequestId, resolveTraceContext, runWithCorrelation } from "./lib/logger.js";
 import { bodySizeLimit } from "./lib/bodyLimit.js";
 import { metricsMiddleware, registerMetricsRoute } from "./lib/metrics.js";
+// Registers the business gauges (AI quota used, users) on /metrics.
+import "./lib/businessMetrics.js";
 import { STATUS_PAGE_HTML } from "./lib/statusPage.js";
 import { checkReadiness } from "./lib/readiness.js";
+import { noteClientIp } from "./lib/clientIp.js";
+import { isIdUniqueViolation } from "./lib/clientId.js";
+import { registerInternalApp } from "./lib/internalApi.js";
 
 const allowedOrigins = (process.env.LUMO_ALLOWED_ORIGINS ?? "")
   .split(",")
@@ -33,6 +43,22 @@ const allowedOrigins = (process.env.LUMO_ALLOWED_ORIGINS ?? "")
 
 const exactOrigins = allowedOrigins.filter((o) => !o.startsWith("."));
 const suffixPatterns = allowedOrigins.filter((o) => o.startsWith("."));
+
+/**
+ * A local dev server origin: plain http on a loopback host, any port. Parsed,
+ * not prefix-matched, so `http://localhost.evil.example` and
+ * `http://localhost@evil.example` are not mistaken for localhost.
+ */
+const LOCAL_DEV_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+function isLocalDevOrigin(origin: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(origin);
+  } catch {
+    return false;
+  }
+  return u.protocol === "http:" && LOCAL_DEV_HOSTS.has(u.hostname) && u.origin === origin;
+}
 
 type AppVariables = { requestId: string; traceId: string; spanId: string };
 export const app = new Hono<{ Variables: AppVariables }>();
@@ -50,6 +76,7 @@ app.use("/*", async (c, next) => {
   c.set("traceId", tc.traceId);
   c.set("spanId", tc.spanId);
   const start = Date.now();
+  if (!QUIET_LOG) noteClientIp(c.req);
   // Run the whole downstream chain inside the correlation scope so every log
   // line it emits (route logs, audit, the error handler) auto-carries trace_id.
   await runWithCorrelation({ requestId, traceId: tc.traceId, spanId: tc.spanId }, () => next());
@@ -92,13 +119,16 @@ app.use(
       // No Origin header → server-to-server / Electron IPC (safe, no ACAO header added)
       // "null" Origin → Electron file:// renderer; return "null" not wildcard "*"
       if (!origin || origin === "null") return origin || null;
-      if (origin.startsWith("http://localhost") || origin.startsWith("http://127.0.0.1")) return origin;
+      if (isLocalDevOrigin(origin)) return origin;
       if (exactOrigins.includes(origin)) return origin;
       if (suffixPatterns.some((p) => origin.endsWith(p))) return origin;
       return null;
     },
-    allowHeaders: ["Content-Type", "Authorization"],
+    // MCP-Protocol-Version: sent by MCP clients on /mcp (browser-based ones need it allowed).
+    allowHeaders: ["Content-Type", "Authorization", "MCP-Protocol-Version"],
     allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    // A browser-based MCP client reads where to sign in from this header on a 401.
+    exposeHeaders: ["WWW-Authenticate"],
   })
 );
 
@@ -125,9 +155,20 @@ v1.route("/projects", projectsRoutes);
 v1.route("/feedback", feedbackRoutes);
 v1.route("/admin/feedback", adminFeedbackRoutes);
 v1.route("/admin", adminAiRoutes);
+v1.route("/admin", adminAuditRoutes);
+v1.route("/admin", adminOpsRoutes);
+v1.route("/oauth", oauthAppsRoutes);
 
 app.route("/v1", v1);
 app.route("/docs", docsRoutes);
+// OAuth 2.1 for AI apps (MCP): /.well-known/*, /oauth/*. See lib/oauthServer.ts.
+app.route("/", oauthServerRoutes);
+// The MCP endpoint AI apps call with those tokens: /mcp. See routes/mcp.ts.
+app.route("/", mcpRoutes);
+
+// Agent tools (built-in AI chat, MCP) call the REST routes in-process through
+// this app instead of over a loopback socket. See lib/internalApi.ts.
+registerInternalApp(app);
 
 // Liveness: is the process up? Kept shallow (no DB call) because this is what
 // Render's healthCheckPath polls — coupling it to the DB would let a transient
@@ -178,6 +219,14 @@ app.onError((err, c) => {
     const code = isBadJson ? "INVALID_JSON" : err.status === 400 ? "BAD_REQUEST" : "HTTP_ERROR";
     const message = isBadJson ? "Malformed JSON body" : err.message;
     return c.json({ error: { code, message } }, err.status);
+  }
+  // Two creates raced with the same client-chosen id: the loser is a client
+  // conflict, not an outage (the normal path answers 409 before inserting).
+  if (isIdUniqueViolation(err)) {
+    return c.json(
+      { error: { code: "ID_TAKEN", message: "This id is already used by another record. Create it without an id, or with a new one." } },
+      409,
+    );
   }
   // Real server fault — log it with the request id (and stack, server-side only)
   // and hand the id back to the caller so a user-reported error is traceable to

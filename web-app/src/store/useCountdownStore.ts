@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { countdownApi } from "@/api/client";
+import { isConnectionError } from "@/lib/connection";
 import type { CountdownCalendar, CountdownColor, CountdownEvent, CountdownRepeat } from "@/types/task";
 import { toast } from "@/store/useToastStore";
 import { t } from "@/i18n/useT";
@@ -81,7 +82,7 @@ export const useCountdownStore = create<CountdownState>((set) => ({
       // (alongside the error toast) rather than trapping the user in a
       // never-ending loading skeleton (mirrors useProjectsStore.load #293).
       set({ loaded: true });
-      toast.error(t("countdown.error.load"), e instanceof Error ? e.message : String(e));
+      if (!isConnectionError(e)) toast.error(t("countdown.error.load"), e instanceof Error ? e.message : String(e));
     }
   },
 

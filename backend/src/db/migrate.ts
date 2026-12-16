@@ -1,4 +1,8 @@
 import { query, execute, execRaw, batch, prepareLocalDatabase } from "./client.js";
+import { settlePendingClaims } from "../lib/quotaClaims.js";
+import { pruneAiRequests } from "../lib/aiRequestLog.js";
+import { pruneAuditEvents } from "../lib/auditStore.js";
+import { pruneOAuthServer } from "../lib/oauthServer.js";
 
 // The backend NEVER seeds any account, in any environment. There is no default
 // or demo user: real users register via POST /v1/auth/register, and test
@@ -936,6 +940,160 @@ export async function runMigrations() {
 
   await migrateAccountIdentities();
   await migrateAiQuota();
+  await migrateQuotaClaims();
+  await migrateAiDailyCaps();
+  await migrateSignupIpDaily();
+  await migrateAuditEvents();
+  await migrateAiRequests();
+  // The in-app hourly email alerts are gone (alerting now lives outside the
+  // app, on the /metrics series); drop the table that de-duplicated them.
+  await execRaw("DROP TABLE IF EXISTS alert_state");
+}
+
+/**
+ * Durable audit log (审计日志). Idempotent. One row per audit event; see
+ * lib/auditStore.ts. No foreign key on user_id: the record outlives the
+ * account. Rows past the retention period are pruned at boot and daily.
+ */
+async function migrateAuditEvents(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS audit_events (
+      id             TEXT PRIMARY KEY,
+      ts             TEXT NOT NULL,
+      event          TEXT NOT NULL,
+      user_id        TEXT,
+      target_user_id TEXT,
+      ip             TEXT,
+      request_id     TEXT,
+      details_json   TEXT NOT NULL DEFAULT '{}'
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_ts ON audit_events(ts)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_user_ts ON audit_events(user_id, ts)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_target_ts ON audit_events(target_user_id, ts)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_event_ts ON audit_events(event, ts)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_audit_events_ip_ts ON audit_events(ip, ts)");
+  await pruneAuditEvents();
+}
+
+/**
+ * One row per AI model call (lib/aiRequestLog.ts). Idempotent. Holds no prompt
+ * or answer text. Deleted with the account; pruned after
+ * LUMO_AI_REQUEST_RETENTION_DAYS (default 90) at boot and daily.
+ */
+async function migrateAiRequests(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_requests (
+      id             TEXT PRIMARY KEY,
+      ts             TEXT NOT NULL,
+      user_id        TEXT NOT NULL,
+      source         TEXT NOT NULL,
+      provider       TEXT NOT NULL,
+      model          TEXT,
+      feature        TEXT NOT NULL,
+      outcome        TEXT NOT NULL,
+      input_tokens   INTEGER NOT NULL DEFAULT 0,
+      output_tokens  INTEGER NOT NULL DEFAULT 0,
+      charged_tokens INTEGER NOT NULL DEFAULT 0,
+      latency_ms     INTEGER,
+      http_status    INTEGER,
+      quota_scope    TEXT,
+      request_id     TEXT
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_ai_requests_ts ON ai_requests(ts)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_ai_requests_user_ts ON ai_requests(user_id, ts)");
+  await pruneAiRequests();
+}
+
+/**
+ * Per-IP daily new-account counter (lib/signupLimit.ts). Idempotent. The IP is
+ * stored only as a keyed hash; rows older than a week are dropped.
+ */
+async function migrateSignupIpDaily(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS signup_ip_daily (
+      ip_hash TEXT NOT NULL,
+      day     TEXT NOT NULL,
+      count   INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (ip_hash, day)
+    )
+  `);
+  await execRaw("DELETE FROM signup_ip_daily WHERE day < date('now', '-7 days')");
+}
+
+/**
+ * Daily AI caps (每日上限). Idempotent.
+ *
+ *   • `ai_usage_daily` — system-model tokens one account used on one UTC day.
+ *   • `ai_usage_global_daily` — system-model tokens the whole site used that day.
+ *   • `ai_reservations.day` — the UTC day a hold counts against. Holds made
+ *     before this column existed have NULL and count only against the month.
+ *
+ * With the monthly caps alone, one account (or a flood of them) could spend a
+ * whole month's allowance in an afternoon; the daily caps spread it out.
+ */
+async function migrateAiDailyCaps(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_usage_daily (
+      user_id TEXT NOT NULL,
+      day     TEXT NOT NULL,
+      tokens  INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, day)
+    )
+  `);
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_usage_global_daily (
+      day    TEXT PRIMARY KEY,
+      tokens INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  const cols = await query<{ name: string }>("PRAGMA table_info(ai_reservations)");
+  if (!cols.some((c) => c.name === "day")) {
+    await execRaw("ALTER TABLE ai_reservations ADD COLUMN day TEXT");
+  }
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_ai_res_day ON ai_reservations(day, created_ms)");
+  // Daily rows are only read for today; keep about two months for the admin view.
+  await execRaw("DELETE FROM ai_usage_daily WHERE day < date('now', '-62 days')");
+  await execRaw("DELETE FROM ai_usage_global_daily WHERE day < date('now', '-62 days')");
+}
+
+/**
+ * Free-quota claims (额度跟着身份走). Idempotent.
+ *
+ *   • `ai_quota_identity_claims` — one row per email / GitHub identity that has
+ *     unlocked the free AI quota tier, keyed by a keyed hash of the identity
+ *     (never the address itself), with the account that claimed it first
+ *     (`claimed_by`, set to 'deleted' when that account is deleted). Rows are
+ *     never deleted, so an identity can't be moved to a fresh account to
+ *     unlock the free tier again.
+ *   • `user_identities.quota_eligible` — 1 when the row's identity holds the
+ *     claim for its account, 0 when another account got there first, NULL when
+ *     not decided yet.
+ *
+ * Existing identities are decided here, oldest first. If that can't run now
+ * (for example LUMO_ENCRYPTION_KEY is missing when migrating by hand), rows stay
+ * NULL and are decided the first time the quota is checked.
+ */
+async function migrateQuotaClaims(): Promise<void> {
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS ai_quota_identity_claims (
+      identity_key TEXT PRIMARY KEY,
+      provider     TEXT NOT NULL,
+      claimed_by   TEXT NOT NULL,
+      claimed_at   TEXT NOT NULL
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_quota_claims_user ON ai_quota_identity_claims(claimed_by)");
+  const cols = await query<{ name: string }>("PRAGMA table_info(user_identities)");
+  if (!cols.some((c) => c.name === "quota_eligible")) {
+    await execRaw("ALTER TABLE user_identities ADD COLUMN quota_eligible INTEGER");
+  }
+  try {
+    await settlePendingClaims();
+  } catch (err) {
+    console.warn("[migrate] free-quota claims deferred:", err instanceof Error ? err.message : String(err));
+  }
 }
 
 /**
@@ -1111,6 +1269,12 @@ async function migrateAccountIdentities(): Promise<void> {
   if (!stateCols.some((c) => c.name === "user_id")) {
     await execRaw("ALTER TABLE oauth_states ADD COLUMN user_id TEXT");
   }
+  // Login CSRF guard: a login state is bound to the browser that started it.
+  // /start stores sha256 of a nonce it also sets as an HttpOnly cookie; the
+  // callback accepts a login state only from a browser holding that cookie.
+  if (!stateCols.some((c) => c.name === "browser_hash")) {
+    await execRaw("ALTER TABLE oauth_states ADD COLUMN browser_hash TEXT");
+  }
   await execRaw(`
     CREATE TABLE IF NOT EXISTS github_link_handoffs (
       code         TEXT PRIMARY KEY,
@@ -1121,7 +1285,89 @@ async function migrateAccountIdentities(): Promise<void> {
       used_at      TEXT
     )
   `);
+  // 'link' = bind this GitHub; 'reauth' = the bound GitHub signed in again to
+  // confirm an irreversible action (deleting the account).
+  const handoffCols = await query<{ name: string }>("PRAGMA table_info(github_link_handoffs)");
+  if (!handoffCols.some((c) => c.name === "purpose")) {
+    await execRaw("ALTER TABLE github_link_handoffs ADD COLUMN purpose TEXT NOT NULL DEFAULT 'link'");
+  }
   await execRaw("DELETE FROM github_link_handoffs WHERE created_at < datetime('now', '-1 days')");
+
+  // ── AI apps over OAuth (MCP) ─────────────────────────────────────────────────
+  // Lumo is the authorization server for AI apps that connect to /mcp. Every
+  // secret (client secret, code, token) is stored only as its SHA-256 hash.
+  // See lib/oauthServer.ts.
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
+      client_id        TEXT PRIMARY KEY,
+      secret_hash      TEXT,
+      name             TEXT,
+      redirect_uris    TEXT NOT NULL,
+      token_auth       TEXT NOT NULL DEFAULT 'none',
+      created_at       TEXT NOT NULL,
+      last_used_at     TEXT
+    )
+  `);
+  // A started authorization waiting for the user on the consent page.
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS mcp_oauth_requests (
+      id               TEXT PRIMARY KEY,
+      client_id        TEXT NOT NULL,
+      redirect_uri     TEXT NOT NULL,
+      code_challenge   TEXT NOT NULL,
+      access           TEXT NOT NULL,
+      state            TEXT,
+      resource         TEXT NOT NULL,
+      created_at       TEXT NOT NULL,
+      expires_at       TEXT NOT NULL,
+      used_at          TEXT
+    )
+  `);
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS mcp_oauth_codes (
+      code_hash        TEXT PRIMARY KEY,
+      client_id        TEXT NOT NULL,
+      user_id          TEXT NOT NULL,
+      access           TEXT NOT NULL,
+      redirect_uri     TEXT NOT NULL,
+      code_challenge   TEXT NOT NULL,
+      resource         TEXT NOT NULL,
+      session_version  INTEGER NOT NULL,
+      expires_at       TEXT NOT NULL,
+      used_at          TEXT,
+      grant_id         TEXT
+    )
+  `);
+  // One row per connected app per account: what the "connected AI apps" list
+  // shows and what disconnecting ends.
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS mcp_oauth_grants (
+      id               TEXT PRIMARY KEY,
+      user_id          TEXT NOT NULL,
+      client_id        TEXT NOT NULL,
+      access           TEXT NOT NULL,
+      resource         TEXT NOT NULL,
+      session_version  INTEGER NOT NULL,
+      created_at       TEXT NOT NULL,
+      last_used_at     TEXT,
+      revoked_at       TEXT
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_mcp_oauth_grants_user ON mcp_oauth_grants(user_id)");
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_mcp_oauth_grants_client ON mcp_oauth_grants(client_id)");
+  await execRaw(`
+    CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
+      token_hash       TEXT PRIMARY KEY,
+      grant_id         TEXT NOT NULL,
+      user_id          TEXT NOT NULL,
+      kind             TEXT NOT NULL,
+      created_at       TEXT NOT NULL,
+      expires_at       TEXT NOT NULL,
+      used_at          TEXT
+    )
+  `);
+  await execRaw("CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_grant ON mcp_oauth_tokens(grant_id)");
+  await pruneOAuthServer();
 }
 
 // When run directly as a script

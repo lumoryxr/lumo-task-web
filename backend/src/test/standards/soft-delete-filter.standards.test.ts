@@ -44,10 +44,14 @@ const EXCLUDE = [
 // sync/engine.ts: the generic pull engine reads `FROM ${entity.table}` and
 // intentionally returns tombstoned rows (deletes must propagate to peers), so it
 // deliberately omits the `deleted_at IS NULL` filter — allowlisted here.
+// lib/clientId.ts: checks whether a client-chosen id is already a primary key.
+// A deleted row still owns its id, so that lookup must see tombstones; the
+// replay read that returns a record to the caller filters deleted_at IS NULL.
 const DYNAMIC_FROM_ALLOWLIST = [
   path.join(SRC_DIR, "routes", "sync.ts"),
   path.join(SRC_DIR, "lib", "gc.ts"),
   path.join(SRC_DIR, "sync", "engine.ts"),
+  path.join(SRC_DIR, "lib", "clientId.ts"),
 ];
 
 /** Collect every .ts source file under backend/src (excluding tests + sync.ts). */

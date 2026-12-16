@@ -77,7 +77,8 @@ export const metricsMiddleware: MiddlewareHandler = async (c, next) => {
     const method = c.req.method;
     const route = routeLabel(c);
     stopTimer({ method, route });
-    httpRequestsTotal.inc({ method, route, status: String(c.res?.status ?? 0) });
+    const status = c.res?.status ?? 0;
+    httpRequestsTotal.inc({ method, route, status: String(status) });
     httpInFlight.dec();
   }
 };

@@ -111,7 +111,7 @@ describe("DELETE /v1/user", () => {
     const u = await newUserWithToken("doomed");
     await seedTask(u.token, { title: { en: "Ephemeral" } });
 
-    const del = await req("DELETE", "/v1/user", { token: u.token });
+    const del = await req("DELETE", "/v1/user", { token: u.token, body: { password: "password123" } });
     assert.equal(del.status, 200);
     assert.deepEqual(del.body, { ok: true });
 
@@ -131,7 +131,7 @@ describe("DELETE /v1/user", () => {
     const b = await newUserWithToken("del-b");
     await seedTask(b.token, { title: { en: "B survives" } });
 
-    const del = await req("DELETE", "/v1/user", { token: a.token });
+    const del = await req("DELETE", "/v1/user", { token: a.token, body: { password: "password123" } });
     assert.equal(del.status, 200);
 
     // B's account and data are untouched.

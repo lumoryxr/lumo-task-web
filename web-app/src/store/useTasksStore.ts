@@ -9,6 +9,7 @@
 
 import { create } from "zustand";
 import { api } from "@/api/client";
+import { isConnectionError } from "@/lib/connection";
 import { clientId } from "@/lib/id";
 import type { CompletedEntry, Subtask, Task, TaskCompleteResponse, TaskCreateInput, TaskProgressNote, TaskUpdateInput } from "@/types/task";
 import { toast } from "@/store/useToastStore";
@@ -32,6 +33,12 @@ interface TasksState {
   completed: CompletedEntry[];
   loading: boolean;
   error: string | null;
+  /**
+   * True once a load has succeeded since sign-in. While false and the backend
+   * cannot be reached, the app shows the full-screen "connecting" view instead
+   * of an empty task list that looks like lost data.
+   */
+  loadedOnce: boolean;
   // transient multi-select state (not persisted / not synced)
   selectMode: boolean;
   selectedIds: string[];
@@ -79,6 +86,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   completed: [],
   loading: false,
   error: null,
+  loadedOnce: false,
   selectMode: false,
   selectedIds: [],
 
@@ -107,16 +115,18 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const [tasks, completed] = await Promise.all([api.listTasks(), api.listCompletedToday()]);
-      set({ tasks, completed, loading: false });
+      set({ tasks, completed, loading: false, loadedOnce: true });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       set({ loading: false, error: msg });
-      toast.error(t("error.task.load"), msg);
+      // The connection notice already tells the user the backend is out of
+      // reach, and the data reloads by itself once it is back.
+      if (!isConnectionError(e)) toast.error(t("error.task.load"), msg);
     }
   },
 
   clear() {
-    set({ tasks: [], completed: [], loading: false, error: null });
+    set({ tasks: [], completed: [], loading: false, error: null, loadedOnce: false });
   },
 
   async create(input) {

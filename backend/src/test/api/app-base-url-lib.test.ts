@@ -7,15 +7,18 @@
  */
 import { test, describe, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { appBaseUrl, requestOrigin } from "../../lib/appBaseUrl.js";
+import { appBaseUrl, requestOrigin, configuredWebOrigin } from "../../lib/appBaseUrl.js";
 
 const ORIG = process.env.LUMO_APP_BASE_URL;
+const ORIG_ORIGINS = process.env.LUMO_ALLOWED_ORIGINS;
 const ORIG_HOPS = process.env.LUMO_TRUSTED_PROXY_HOPS;
 afterEach(() => {
   if (ORIG === undefined) delete process.env.LUMO_APP_BASE_URL;
   else process.env.LUMO_APP_BASE_URL = ORIG;
   if (ORIG_HOPS === undefined) delete process.env.LUMO_TRUSTED_PROXY_HOPS;
   else process.env.LUMO_TRUSTED_PROXY_HOPS = ORIG_HOPS;
+  if (ORIG_ORIGINS === undefined) delete process.env.LUMO_ALLOWED_ORIGINS;
+  else process.env.LUMO_ALLOWED_ORIGINS = ORIG_ORIGINS;
 });
 
 function ctx(headers: Record<string, string>) {
@@ -81,5 +84,39 @@ describe("lib/appBaseUrl", () => {
   test("returns empty origin when no host can be determined (last resort)", () => {
     delete process.env.LUMO_APP_BASE_URL;
     assert.equal(appBaseUrl(ctx({})), "");
+  });
+
+  // The web app's address follows the allowed web origins, so moving the web
+  // app to a new domain means editing LUMO_ALLOWED_ORIGINS only (which a move
+  // needs anyway, or the web app can't call the API).
+  test("no LUMO_APP_BASE_URL → the first web origin in LUMO_ALLOWED_ORIGINS", () => {
+    delete process.env.LUMO_APP_BASE_URL;
+    process.env.LUMO_ALLOWED_ORIGINS = " https://task.example.com/ , https://other.example.com";
+    assert.equal(appBaseUrl(ctx({ host: "api.example.com" })), "https://task.example.com");
+  });
+
+  test("skips suffix patterns and non-URLs in LUMO_ALLOWED_ORIGINS", () => {
+    delete process.env.LUMO_APP_BASE_URL;
+    process.env.LUMO_ALLOWED_ORIGINS = ".pages.dev,not a url,ftp://x.example,https://app.example.com";
+    assert.equal(configuredWebOrigin(), "https://app.example.com");
+  });
+
+  test("an allowed origin with a path is not a web origin", () => {
+    delete process.env.LUMO_APP_BASE_URL;
+    process.env.LUMO_ALLOWED_ORIGINS = "https://app.example.com/app";
+    assert.equal(configuredWebOrigin(), "");
+    assert.equal(appBaseUrl(ctx({ host: "api.example.com" })), "https://api.example.com");
+  });
+
+  test("LUMO_APP_BASE_URL still wins over LUMO_ALLOWED_ORIGINS", () => {
+    process.env.LUMO_APP_BASE_URL = "https://app.example.com";
+    process.env.LUMO_ALLOWED_ORIGINS = "https://other.example.com";
+    assert.equal(appBaseUrl(ctx({})), "https://app.example.com");
+  });
+
+  test("a request header can't override a configured origin", () => {
+    delete process.env.LUMO_APP_BASE_URL;
+    process.env.LUMO_ALLOWED_ORIGINS = "https://task.example.com";
+    assert.equal(appBaseUrl(ctx({ "x-forwarded-host": "attacker.com" })), "https://task.example.com");
   });
 });

@@ -120,6 +120,28 @@ describe("binding an email with a code", () => {
     assert.equal(drainOutbox().length, 0);
   });
 
+  test("a throwaway address is EMAIL_DISPOSABLE, and no mail is sent", async () => {
+    const u = await user("disp");
+    for (const email of ["someone@mailinator.com", "x@Sub.Mailinator.com"]) {
+      const r = await req("POST", "/v1/account/email/send-code", { token: u.token, body: { email } });
+      assert.equal(r.status, 422, email);
+      assert.equal(r.body.error.code, "EMAIL_DISPOSABLE");
+    }
+    assert.equal(drainOutbox().length, 0);
+  });
+
+  test("LUMO_BLOCKED_EMAIL_DOMAINS adds domains to the block list", async () => {
+    const u = await user("dispenv");
+    process.env.LUMO_BLOCKED_EMAIL_DOMAINS = "blocked-by-env.test, @other.test";
+    try {
+      const r = await req("POST", "/v1/account/email/send-code", { token: u.token, body: { email: "a@blocked-by-env.test" } });
+      assert.equal(r.status, 422);
+      assert.equal(r.body.error.code, "EMAIL_DISPOSABLE");
+    } finally {
+      delete process.env.LUMO_BLOCKED_EMAIL_DOMAINS;
+    }
+  });
+
   test("the account's own bound address is EMAIL_UNCHANGED", async () => {
     const u = await user("same");
     const email = uniqueEmail("same");

@@ -8,8 +8,12 @@ import { dbMode } from "./db/client.js";
 import { mountWebStatic } from "./lib/webStatic.js";
 import { log } from "./lib/logger.js";
 import { startKeepAwake } from "./lib/keepAwake.js";
+import { flushAuditWrites } from "./lib/auditStore.js";
+import { flushAiRequestWrites } from "./lib/aiRequestLog.js";
+import { startRetentionPruning } from "./lib/retention.js";
 import { installCrashHandlers } from "./lib/crashHandler.js";
 import { githubOauth } from "./lib/githubOauth.js";
+import { productionConfigWarnings } from "./lib/deployWarnings.js";
 
 // Catch process-level crashes FIRST, before anything else can throw: an
 // unhandled rejection or an uncaught exception would otherwise print a raw
@@ -66,6 +70,12 @@ try {
   process.exit(1);
 }
 
+// Settings that weaken a production server without stopping it: say so loudly
+// at every boot so they show up in the deploy log.
+for (const warning of productionConfigWarnings()) {
+  log("warn", { msg: "startup.config_warning", detail: warning });
+}
+
 // Mount SPA hosting before serving (after routes are registered in app.ts, so
 // the static `/*` middleware never shadows the API). Fails fast if the packaged
 // web root is missing its index.html.
@@ -116,6 +126,10 @@ runMigrations()
     // everywhere else (no RENDER_EXTERNAL_URL); see lib/keepAwake.ts.
     const keepAwake = startKeepAwake();
 
+    // Drop audit events and AI request rows past their retention once a day
+    // (also at boot, in the migration).
+    const retention = startRetentionPruning();
+
     // Graceful shutdown: on a platform stop signal (e.g. Render redeploy), stop
     // accepting new connections and let in-flight requests drain before exit,
     // instead of dropping them mid-flight. A short hard-deadline guarantees the
@@ -126,9 +140,14 @@ runMigrations()
       shuttingDown = true;
       log("info", { msg: "shutting down", signal });
       keepAwake?.stop();
+      retention.stop();
       const deadline = setTimeout(() => process.exit(0), 10_000);
       deadline.unref();
-      server.close(() => process.exit(0));
+      // Let queued audit and AI request rows land before exit (bounded by the
+      // deadline above).
+      server.close(() => {
+        Promise.all([flushAuditWrites(), flushAiRequestWrites()]).finally(() => process.exit(0));
+      });
     };
     process.on("SIGTERM", () => shutdown("SIGTERM"));
     process.on("SIGINT", () => shutdown("SIGINT"));

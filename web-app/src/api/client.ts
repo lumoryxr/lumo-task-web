@@ -10,6 +10,8 @@
  * JWT token is stored in localStorage and attached to every request.
  */
 
+import { GATEWAY_STATUS, markOnline, requestConnectionCheck } from "@/lib/connection";
+export { isConnectionError } from "@/lib/connection";
 import type { AppSettings, BreakdownResponse, CompletedEntry, CountdownEvent, Habit, HabitLog, Person, PetChatMessage, Project, Task, TaskCreateInput, TaskUpdateInput, TaskCompleteResponse, User } from "@/types/task";
 import type {
   SyncStatusResponse,
@@ -18,6 +20,9 @@ import type {
   AiQuota,
   AdminAiUsageResponse,
   AdminAiUserUsage,
+  AdminAuditQuery,
+  AdminAuditResponse,
+  AdminOpsOverview,
 } from "@lumo/contracts";
 import type {
   FeedbackListResponse,
@@ -32,6 +37,13 @@ import type {
   SendEmailCodeResponse,
   IdentityProvider,
   GithubLinkStartResponse,
+  GithubReauthStartResponse,
+  ReauthInput,
+  OAuthAccess,
+  OAuthAuthorizationRequestWire,
+  OAuthDecisionResponse,
+  OAuthGrantWire,
+  OAuthGrantListResponse,
 } from "@lumo/contracts";
 import { ApiError } from "@/api/ApiError";
 
@@ -171,6 +183,25 @@ export class RequestTimeoutError extends Error {
     this.timeoutMs = timeoutMs;
   }
 }
+
+/**
+ * The request never reached the backend (DNS, refused, offline, CORS-blocked
+ * network error). Same message as before ("无法连接到服务器 …"), now typed.
+ */
+export class ConnectionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConnectionError";
+  }
+}
+
+/**
+ * A normal request still waiting after this long is a hint the backend may be
+ * asleep or gone: ask the connection monitor to probe /health. The probe, not
+ * this hint, decides whether the "connecting" notice shows.
+ */
+const SLOW_REQUEST_HINT_MS = 3_000;
+
 const MAX_RETRIES = 2; // total attempts = 1 + MAX_RETRIES
 const RETRY_BASE_DELAY_MS = 300; // exponential backoff base (300ms, 600ms)
 const RETRYABLE_STATUS = new Set([408, 429, 502, 503, 504]);
@@ -229,9 +260,14 @@ async function req<T>(
   // even for writes (the original never executed → no duplicate).
   let refreshAttempted = false;
 
+  // Long calls (AI chat waits up to 90 s on purpose) are slow by design, so
+  // their slowness and timeouts say nothing about the connection.
+  const watchSlowness = timeoutMs <= REQUEST_TIMEOUT_MS;
+
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const slowHint = watchSlowness ? setTimeout(requestConnectionCheck, SLOW_REQUEST_HINT_MS) : undefined;
 
     let res: Response;
     try {
@@ -243,7 +279,9 @@ async function req<T>(
       });
     } catch (networkErr) {
       clearTimeout(timer);
+      clearTimeout(slowHint);
       const isTimeout = networkErr instanceof Error && networkErr.name === "AbortError";
+      if (!isTimeout || watchSlowness) requestConnectionCheck();
       // Idempotent reads retry on network errors / timeouts; writes never do.
       if (retryable && attempt < MAX_RETRIES) {
         await backoff(attempt + 1);
@@ -253,9 +291,14 @@ async function req<T>(
         throw new RequestTimeoutError(`${base}${path}`, timeoutMs);
       }
       const detail = networkErr instanceof Error ? networkErr.message : String(networkErr);
-      throw new Error(`无法连接到服务器 (${base})：${detail}`);
+      throw new ConnectionError(`无法连接到服务器 (${base})：${detail}`);
     }
     clearTimeout(timer);
+    clearTimeout(slowHint);
+    // Any real answer means the backend is there; a gateway error (Render
+    // restarting or waking) means it is not, so probe.
+    if (GATEWAY_STATUS.has(res.status)) requestConnectionCheck();
+    else markOnline();
 
     if (!res.ok) {
       // Retry transient (gateway/overload) statuses for idempotent reads before
@@ -513,8 +556,8 @@ export const api = {
    * the server has erased the user, so the local tokens are now dead — clear
    * them so the client drops to a clean signed-out state.
    */
-  async deleteAccount(): Promise<void> {
-    await req<{ ok: true }>("DELETE", "/user");
+  async deleteAccount(proof: ReauthInput): Promise<void> {
+    await req<{ ok: true }>("DELETE", "/user", proof);
     clearToken();
     clearRefreshToken();
   },
@@ -541,14 +584,22 @@ export const api = {
    * answer and `false` otherwise; never throws, because a missed beat must not
    * surface as an error to the user. Used by `useBackendHeartbeat`.
    */
-  async pingBackend(): Promise<boolean> {
+  async pingBackend(timeoutMs?: number): Promise<boolean> {
+    const controller = timeoutMs ? new AbortController() : undefined;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
     try {
       const base = await getBase();
       const root = base.replace(/\/v1\/?$/, "");
-      const res = await fetch(`${root}/health`, { method: "GET", cache: "no-store" });
+      const res = await fetch(`${root}/health`, {
+        method: "GET",
+        cache: "no-store",
+        ...(controller ? { signal: controller.signal } : {}),
+      });
       return res.ok;
     } catch {
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   },
 
@@ -623,6 +674,16 @@ export const api = {
     return req<AccountIdentitiesWire>("POST", "/account/email/verify", input);
   },
 
+  /** Email a 6-digit code to the bound address, to confirm deleting the account. */
+  async sendReauthCode(): Promise<SendEmailCodeResponse> {
+    return req<SendEmailCodeResponse>("POST", "/account/reauth/send-code");
+  },
+
+  /** Confirm with the bound GitHub: returns GitHub's authorize URL; it comes back with `githubReauth`. */
+  async startGithubReauth(): Promise<GithubReauthStartResponse> {
+    return req<GithubReauthStartResponse>("POST", "/account/reauth/github-start");
+  },
+
   /** Start binding GitHub: returns GitHub's authorize URL to send the browser to. */
   async startGithubLink(): Promise<GithubLinkStartResponse> {
     return req<GithubLinkStartResponse>("POST", "/account/identities/github/link-start");
@@ -640,6 +701,46 @@ export const api = {
   /** Give a password-less (GitHub-made) account its first password. Throws PASSWORD_ALREADY_SET. */
   async setPassword(newPassword: string): Promise<void> {
     await req<{ ok: true }>("POST", "/account/password/set", { new_password: newPassword });
+  },
+
+  /**
+   * The address AI apps connect to (`…/mcp`, next to the API's `/v1`). Lives on
+   * the same server as the API, so it follows VITE_API_BASE / same-origin.
+   */
+  async mcpServerUrl(): Promise<string> {
+    const base = new URL(await getBase(), window.location.href);
+    base.pathname = base.pathname.replace(/\/v1\/?$/, "") + "/mcp";
+    base.search = "";
+    base.hash = "";
+    return base.toString();
+  },
+
+  /** A pending "connect an AI app" request the signed-in user is asked to approve. Throws NOT_FOUND once it expired or was answered. */
+  async getOAuthRequest(id: string): Promise<OAuthAuthorizationRequestWire> {
+    return req<OAuthAuthorizationRequestWire>("GET", `/oauth/requests/${encodeURIComponent(id)}`);
+  },
+
+  /**
+   * Approve (with read or read-and-write access) or deny a connection request.
+   * Returns where the browser goes next: the app's own redirect address.
+   */
+  async decideOAuthRequest(
+    id: string,
+    decision: { approve: true; access: OAuthAccess } | { approve: false },
+  ): Promise<OAuthDecisionResponse> {
+    return req<OAuthDecisionResponse>("POST", `/oauth/requests/${encodeURIComponent(id)}/decision`, decision);
+  },
+
+  /** AI apps (Claude, ChatGPT, ...) currently connected to this account. */
+  async listOAuthGrants(): Promise<OAuthGrantWire[]> {
+    const res = await req<OAuthGrantListResponse>("GET", "/oauth/grants");
+    // An older server (or a proxy page) answers without `grants`: show none rather than break Account.
+    return Array.isArray(res?.grants) ? res.grants : [];
+  },
+
+  /** Disconnect an AI app: its access ends at once. */
+  async revokeOAuthGrant(id: string): Promise<void> {
+    await req<unknown>("DELETE", `/oauth/grants/${encodeURIComponent(id)}`);
   },
 
   /** Unbind the email or the GitHub account. Throws PASSWORD_REQUIRED for a password-less account. */
@@ -682,6 +783,32 @@ export const api = {
   // with code INVALID_RESET_TOKEN when the link is bad/expired/used.
   async resetPassword(input: { token: string; new_password: string }): Promise<void> {
     await req<{ ok: true }>("POST", "/auth/reset-password", input);
+  },
+
+  /**
+   * Sign out at once, without waiting on the network: forget both tokens now,
+   * then ask the server to revoke them in the background (best-effort). Used by
+   * the idle sign-out, which must not leave a half-signed-in app while a
+   * sleeping backend takes a minute to answer.
+   */
+  signOutNow(): void {
+    const token = getToken();
+    const refreshToken = getRefreshToken();
+    clearToken();
+    clearRefreshToken();
+    if (!token) return;
+    void (async () => {
+      try {
+        const base = await getBase();
+        await fetch(`${base}/auth/signout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+        });
+      } catch {
+        // The server also refuses a session idle past a day on its own.
+      }
+    })();
   },
 
   async signOut(): Promise<User> {
@@ -914,7 +1041,7 @@ export const api = {
       locale?: string;
       userName?: string;
     };
-  }): Promise<{ reply: string; mood: "idle" | "happy" | "excited"; fallback: boolean; toolsUsed?: string[]; quotaExhausted?: "user" | "global" }> {
+  }): Promise<{ reply: string; mood: "idle" | "happy" | "excited"; fallback: boolean; toolsUsed?: string[]; quotaExhausted?: "user" | "global" | "user_day" | "global_day" }> {
     return req("POST", "/ai/chat", body, { timeoutMs: AI_CHAT_TIMEOUT_MS });
   },
 
@@ -953,6 +1080,21 @@ export const api = {
       { tokens },
     );
     return r.user;
+  },
+
+  /** Admin: the operations overview (accounts, AI calls and quota, security events). */
+  async adminOpsOverview(): Promise<AdminOpsOverview> {
+    return req<AdminOpsOverview>("GET", "/admin/ops/overview");
+  },
+
+  /** Admin: one page of the audit log, newest first (`before` = previous page's cursor). */
+  async adminAudit(query: AdminAuditQuery = {}): Promise<AdminAuditResponse> {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== "") params.set(k, String(v));
+    }
+    const qs = params.toString();
+    return req<AdminAuditResponse>("GET", `/admin/audit${qs ? `?${qs}` : ""}`);
   },
 
   async storageInfo(): Promise<{ dbPath: string; dbDir: string; dbSize: number; dbName: string }> {

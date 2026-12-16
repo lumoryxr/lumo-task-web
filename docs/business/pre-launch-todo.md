@@ -13,7 +13,7 @@
 - 🔴 §一.4 法律 → 隐私/条款按最佳实践定稿(免费+捐赠+beta 模型、命名子处理方 Render/Turso/Resend/GitHub、GDPR 权利),删除草稿横幅与占位联系方式。
 - 🔴 §一.2 持久化 → web 版已接 Turso(用户完成)。
 - 🟡 §四.1 AI 云配额非原子自增 → 改为单条原子 SQL(含月度滚动)。
-- 🟡 §四.2 共享 AI key 无花费上限 → 新增全局月度计数表 `ai_cloud_global` + `LUMO_AI_CLOUD_GLOBAL_CAP` 上限。
+- 🟡 §四.2 共享 AI key 无花费上限 → 现已改为按 token 计的个人/全站月度和每日硬上限(`LUMO_AI_*_TOKENS`,见 `docs/ops/render-setup.md` 三),旧的按次数计数和 `LUMO_AI_CLOUD_GLOBAL_CAP` 已弃用。
 - 🟡 §五.2 无优雅关闭 → 加 SIGTERM/SIGINT 排空 + 硬超时兜底。
 - 🟡 §三.8 `tasks.project_id` 缺索引 → 已加 `idx_tasks_user_project`。
 - 🟡 §三.9 FK-by-convention → `oauth_handoffs` 补入 `USER_SCOPED_TABLES`,并加 standards 守卫测试(含 `user_id` 的表必须在删除级联清单)。

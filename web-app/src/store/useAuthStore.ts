@@ -10,7 +10,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { api } from "@/api/client";
 import type { User } from "@/types/task";
-import type { DataExportWire } from "@lumo/contracts";
+import type { DataExportWire, ReauthInput } from "@lumo/contracts";
 import { presentError, detailOf } from "@/lib/presentError";
 import { useAIStore } from "@/store/useAIStore";
 import { useAppStore } from "@/store/useAppStore";
@@ -61,8 +61,12 @@ interface AuthState {
   refreshUser: () => Promise<void>;
   /** GDPR/CCPA export — returns the caller's full data bundle for download. */
   exportData: () => Promise<DataExportWire>;
-  /** Irreversibly delete the account, then drop to a clean signed-out state. */
-  deleteAccount: () => Promise<void>;
+  /**
+   * Irreversibly delete the account, then drop to a clean signed-out state.
+   * Needs proof of ownership: the password, an emailed code, or a GitHub
+   * confirmation code.
+   */
+  deleteAccount: (proof: ReauthInput) => Promise<void>;
   signOut: () => Promise<void>;
   /** Force-logout without an API call — used when the server returns 401 (session expired). */
   forceSignOut: () => void;
@@ -220,13 +224,14 @@ export const useAuthStore = create<AuthState>()(
         return api.exportData();
       },
 
-      async deleteAccount() {
-        // Wipe all user-specific client state BEFORE and after the call, the
-        // same way signOut does, so nothing survives the erasure locally.
+      async deleteAccount(proof) {
+        // A wrong password must leave the chat history alone, so the server
+        // call comes first; then wipe all user-specific client state the same
+        // way signOut does, so nothing survives the erasure locally.
+        await api.deleteAccount(proof);
         useAIStore.getState().closeChat();
         useAIStore.getState().clearHistory();
         useAIStore.persist.clearStorage();
-        await api.deleteAccount();
         set({ user: LOCAL_USER, loading: false, error: null });
       },
 

@@ -25,6 +25,7 @@ export const ERROR_CODES = {
   INVALID_ROW: { status: 400, about: "A pushed sync row failed schema validation" },
   MISSING_PARAMS: { status: 400, about: "A required query parameter was absent" },
   WRONG_PASSWORD: { status: 400, about: "Supplied current password was incorrect" },
+  ACCESS_EXCEEDS_REQUEST: { status: 400, about: "Approving an AI app with more access than it asked for" },
   INVALID_RECOVERY_CODE: { status: 400, about: "Recovery code is unknown, malformed, or already used" },
   INVALID_PROJECT: { status: 400, about: "Referenced project does not exist or is not owned by the caller" },
   INVALID_SECTION: { status: 400, about: "Referenced group does not exist in the task's project" },
@@ -48,6 +49,10 @@ export const ERROR_CODES = {
   PAYLOAD_TOO_LARGE: { status: 413, about: "Request body exceeded the size limit" },
   // 400 — OAuth (GitHub, #15)
   OAUTH_STATE_INVALID: { status: 400, about: "OAuth callback `state` was unknown, expired, or already consumed (CSRF guard)" },
+  // 403 — re-authentication for irreversible actions
+  REAUTH_FAILED: { status: 403, about: "The password, code or GitHub confirmation given for this action was wrong, expired or for another account" },
+  // 422 — address refused
+  EMAIL_DISPOSABLE: { status: 422, about: "Throwaway (disposable) email addresses can't be bound; use a long-lived address" },
   // 409 — conflict
   EMAIL_TAKEN: { status: 409, about: "Email is already registered" },
   USERNAME_TAKEN: { status: 409, about: "Username is already registered" },
@@ -56,9 +61,12 @@ export const ERROR_CODES = {
   EMAIL_UNCHANGED: { status: 409, about: "That address is already the account's bound email" },
   PASSWORD_ALREADY_SET: { status: 409, about: "The account already has a password; change it with the current one instead" },
   PASSWORD_REQUIRED: { status: 409, about: "The change would leave the account without a way to sign in or recover; set a password first" },
+  ID_TAKEN: { status: 409, about: "The client-chosen id is already used by another record; create without an id or with a new one" },
   WRITE_CONFLICT: { status: 409, about: "The record kept changing while saving; retry the request" },
   // 429 — too many requests
   CODE_SEND_LIMITED: { status: 429, about: "Too many verification codes requested; see Retry-After" },
+  LOGIN_LOCKED: { status: 429, about: "Too many failed sign-ins for this username; see Retry-After" },
+  SIGNUP_LIMITED: { status: 429, about: "Too many new accounts from this network today; see Retry-After" },
   // 500 — server
   INTERNAL_ERROR: { status: 500, about: "Unspecified server fault" },
   SYNC_FAILED: { status: 500, about: "A sync operation failed server-side" },

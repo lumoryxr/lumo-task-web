@@ -14,7 +14,8 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { nanoid } from "nanoid";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { validate } from "../lib/validate.js";
 import { GithubExchangeBodySchema } from "@lumo/contracts";
 import { query, queryOne, execute, dbMode } from "../db/client.js";
@@ -25,6 +26,7 @@ import { hashPassword } from "../lib/password.js";
 import { httpError } from "../lib/errors.js";
 import { createRateLimiter } from "../lib/rateLimit.js";
 import { getClientIp } from "../lib/clientIp.js";
+import { takeSignupSlot } from "../lib/signupLimit.js";
 import { audit } from "../lib/audit.js";
 import { githubOauth } from "../lib/githubOauth.js";
 import { bindGithub, findOwner, touchIdentity } from "../lib/identities.js";
@@ -48,6 +50,33 @@ const syncOk = () => dbMode() !== "local";
 // seconds after /start and the SPA exchanges the handoff immediately.
 const STATE_TTL_MS = 10 * 60_000;
 const HANDOFF_TTL_MS = 5 * 60_000;
+
+// Login CSRF guard (M6). Without it, an attacker could start a GitHub login,
+// stop before the callback, and send the callback link to a victim, signing
+// the victim's browser into the attacker's account. /start sets this cookie
+// with a random nonce and stores only its hash next to the state; the
+// callback accepts a login state only when the same browser brings the nonce
+// back. SameSite=Lax still sends it on GitHub's top-level redirect back.
+const BROWSER_COOKIE = "lumo_gh_oauth";
+const BROWSER_COOKIE_PATH = "/v1/auth/github";
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function isHttpsRequest(c: Context<{ Variables: Variables }>): boolean {
+  if (new URL(c.req.url).protocol === "https:") return true;
+  const fwd = c.req.header("x-forwarded-proto") ?? "";
+  return fwd.split(",").some((p) => p.trim().toLowerCase() === "https");
+}
+
+/** True only when the browser's cookie nonce hashes to the stored value. */
+function browserMatches(stored: string | null, cookieNonce: string | undefined): boolean {
+  if (!stored || !cookieNonce) return false;
+  const a = Buffer.from(sha256Hex(cookieNonce), "hex");
+  const b = Buffer.from(stored, "hex");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 const RESERVED_USERNAMES = new Set(["admin", "root", "lumo", "support", "system"]);
 
@@ -129,10 +158,18 @@ app.get("/start", oauthRateLimit, async (c) => {
     return httpError(c, 501, "OAUTH_NOT_CONFIGURED", "GitHub login is not enabled on this server.");
   }
   const state = nanoid(32);
+  const nonce = randomBytes(32).toString("base64url");
   await execute(
-    "INSERT INTO oauth_states (state, created_at) VALUES (:state, :now)",
-    { state, now: new Date().toISOString() },
+    "INSERT INTO oauth_states (state, created_at, browser_hash) VALUES (:state, :now, :bh)",
+    { state, now: new Date().toISOString(), bh: sha256Hex(nonce) },
   );
+  setCookie(c, BROWSER_COOKIE, nonce, {
+    path: BROWSER_COOKIE_PATH,
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: isHttpsRequest(c),
+    maxAge: Math.floor(STATE_TTL_MS / 1000),
+  });
   audit("auth.github.start", { ip: clientIp(c) });
   return c.redirect(githubOauth.buildAuthorizeUrl(state), 302);
 });
@@ -143,6 +180,8 @@ interface ConsumedState {
   purpose: string;
   /** The signed-in account that asked to link; null for a login. */
   userId: string | null;
+  /** sha256 of the browser nonce set by /start (login states only). */
+  browserHash: string | null;
 }
 
 /**
@@ -151,8 +190,8 @@ interface ConsumedState {
  * the UPDATE's `changes` count makes the consume atomic against a double-submit.
  */
 async function consumeState(state: string): Promise<ConsumedState | null> {
-  const row = await queryOne<{ created_at: string; used_at: string | null; purpose: string | null; user_id: string | null }>(
-    "SELECT created_at, used_at, purpose, user_id FROM oauth_states WHERE state = :s",
+  const row = await queryOne<{ created_at: string; used_at: string | null; purpose: string | null; user_id: string | null; browser_hash: string | null }>(
+    "SELECT created_at, used_at, purpose, user_id, browser_hash FROM oauth_states WHERE state = :s",
     { s: state },
   );
   if (!row || row.used_at) return null;
@@ -162,7 +201,7 @@ async function consumeState(state: string): Promise<ConsumedState | null> {
     { now: new Date().toISOString(), s: state },
   );
   if (res.changes !== 1) return null;
-  return { purpose: row.purpose ?? "login", userId: row.user_id ?? null };
+  return { purpose: row.purpose ?? "login", userId: row.user_id ?? null, browserHash: row.browser_hash ?? null };
 }
 
 /**
@@ -176,8 +215,10 @@ async function finishLinkCallback(
   c: Context<{ Variables: Variables }>,
   linkUserId: string | null,
   code: string | undefined,
+  purpose: "link" | "reauth" = "link",
 ): Promise<Response> {
-  const back = (q: string) => c.redirect(`${appBaseUrl(c)}/#/account?githubLink=${q}`, 302);
+  const param = purpose === "reauth" ? "githubReauth" : "githubLink";
+  const back = (q: string) => c.redirect(`${appBaseUrl(c)}/#/account?${param}=${q}`, 302);
   if (!linkUserId || !code) {
     audit("auth.github.link_callback_no_code", { ip: clientIp(c) });
     return back("error");
@@ -192,9 +233,9 @@ async function finishLinkCallback(
   }
   const handoff = nanoid(32);
   await execute(
-    `INSERT INTO github_link_handoffs (code, user_id, github_id, github_login, created_at)
-     VALUES (:code, :uid, :gid, :login, :now)`,
-    { code: handoff, uid: linkUserId, gid: ghUser.id, login: ghUser.login, now: new Date().toISOString() },
+    `INSERT INTO github_link_handoffs (code, user_id, github_id, github_login, created_at, purpose)
+     VALUES (:code, :uid, :gid, :login, :now, :purpose)`,
+    { code: handoff, uid: linkUserId, gid: ghUser.id, login: ghUser.login, now: new Date().toISOString(), purpose },
   );
   return back(encodeURIComponent(handoff));
 }
@@ -218,13 +259,23 @@ app.get("/callback", oauthRateLimit, async (c) => {
     audit("auth.github.state_invalid", { ip: clientIp(c) });
     return c.redirect(`${appBaseUrl(c)}/#/login?error=oauth`, 302);
   }
-  if (consumed.purpose === "link") {
+  if (consumed.purpose === "link" || consumed.purpose === "reauth") {
+    const purpose = consumed.purpose;
     try {
-      return await finishLinkCallback(c, consumed.userId, code);
+      return await finishLinkCallback(c, consumed.userId, code, purpose);
     } catch {
-      audit("auth.github.link_callback_failed", { ip: clientIp(c) });
-      return c.redirect(`${appBaseUrl(c)}/#/account?githubLink=error`, 302);
+      audit("auth.github.link_callback_failed", { purpose, ip: clientIp(c) });
+      const param = purpose === "reauth" ? "githubReauth" : "githubLink";
+      return c.redirect(`${appBaseUrl(c)}/#/account?${param}=error`, 302);
     }
+  }
+  // Login state: it must come back to the browser that started it. The state
+  // is already consumed, so a mismatched callback link is dead for everyone.
+  const browserNonce = getCookie(c, BROWSER_COOKIE);
+  deleteCookie(c, BROWSER_COOKIE, { path: BROWSER_COOKIE_PATH, secure: isHttpsRequest(c) });
+  if (!browserMatches(consumed.browserHash, browserNonce)) {
+    audit("auth.github.state_browser_mismatch", { ip: clientIp(c), cookie: browserNonce ? "other" : "missing" });
+    return c.redirect(`${appBaseUrl(c)}/#/login?error=oauth`, 302);
   }
   if (!code) {
     // User denied / GitHub error — no code to exchange. Back to login.
@@ -260,6 +311,13 @@ app.get("/callback", oauthRateLimit, async (c) => {
     } else {
       // …otherwise create a NEW username-only account. GitHub email is NOT
       // auto-trusted: email stays NULL / unverified until the user binds it.
+      // A new account counts toward this IP's daily new-account cap; signing
+      // in to an existing one never does.
+      const slot = await takeSignupSlot(getClientIp(c));
+      if (!slot.ok) {
+        audit("auth.github.register_ip_limited", { ip: clientIp(c) });
+        return c.redirect(`${appBaseUrl(c)}/#/login?error=signup_limited`, 302);
+      }
       const username = await deriveUniqueUsername(ghUser.login);
       const usernameLower = username.toLowerCase();
       userId = "u_" + nanoid(10);

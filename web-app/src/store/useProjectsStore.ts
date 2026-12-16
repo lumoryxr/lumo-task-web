@@ -7,6 +7,7 @@
  */
 import { create } from "zustand";
 import { api, projectApi, type ProjectCreateInput, type ProjectUpdateInput } from "@/api/client";
+import { isConnectionError } from "@/lib/connection";
 import type { CompletedEntry, Project } from "@/types/task";
 import { toast } from "@/store/useToastStore";
 import { t } from "@/i18n/useT";
@@ -50,7 +51,7 @@ export const useProjectsStore = create<ProjectsState>((set, get) => ({
       // (alongside the error toast) rather than trapping the user in a
       // never-ending loading skeleton.
       set({ loaded: true });
-      toast.error(t("project.error.load"), e instanceof Error ? e.message : String(e));
+      if (!isConnectionError(e)) toast.error(t("project.error.load"), e instanceof Error ? e.message : String(e));
     }
   },
 
