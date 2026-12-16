@@ -5,6 +5,7 @@ import App from "@/App";
 import { captureAttribution } from "@/utils/attribution";
 import { purgeRetiredStorage } from "@/lib/retiredStorage";
 import { registerServiceWorker } from "@/lib/registerServiceWorker";
+import { signOutIfIdle } from "@/lib/idleSession";
 import "@/index.css";
 
 // Record which channel this visitor arrived from (share-card QR, a post, …)
@@ -18,6 +19,10 @@ purgeRetiredStorage();
 
 // Offline support on the web (never in the desktop app).
 registerServiceWorker();
+
+// Unused for over a day: end the session before anything renders or loads,
+// so the app opens on the login page (which explains why).
+signOutIfIdle();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

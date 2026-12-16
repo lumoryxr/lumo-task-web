@@ -785,6 +785,32 @@ export const api = {
     await req<{ ok: true }>("POST", "/auth/reset-password", input);
   },
 
+  /**
+   * Sign out at once, without waiting on the network: forget both tokens now,
+   * then ask the server to revoke them in the background (best-effort). Used by
+   * the idle sign-out, which must not leave a half-signed-in app while a
+   * sleeping backend takes a minute to answer.
+   */
+  signOutNow(): void {
+    const token = getToken();
+    const refreshToken = getRefreshToken();
+    clearToken();
+    clearRefreshToken();
+    if (!token) return;
+    void (async () => {
+      try {
+        const base = await getBase();
+        await fetch(`${base}/auth/signout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+        });
+      } catch {
+        // The server also refuses a session idle past a day on its own.
+      }
+    })();
+  },
+
   async signOut(): Promise<User> {
     // Send the refresh token so the server can revoke it (best-effort).
     const refreshToken = getRefreshToken() ?? undefined;

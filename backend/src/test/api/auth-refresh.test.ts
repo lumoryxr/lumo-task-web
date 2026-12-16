@@ -4,7 +4,17 @@
  */
 import { test, describe, before } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { req, setupDb, uniqueUsername } from "../helpers/index.js";
+import { execute } from "../../db/client.js";
+
+/** Pretend this refresh token was issued `hoursAgo` hours ago. */
+async function ageRefreshToken(raw: string, hoursAgo: number): Promise<void> {
+  await execute("UPDATE refresh_tokens SET created_at = :at WHERE token_hash = :hash", {
+    at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
+    hash: createHash("sha256").update(raw).digest("hex"),
+  });
+}
 
 const PW = "password123";
 
@@ -57,6 +67,24 @@ describe("POST /v1/auth/refresh", () => {
     // Reuse detection revokes the family, so the otherwise-valid rt2 is dead too.
     const rt2res = await req("POST", "/v1/auth/refresh", { body: { refreshToken: rt2 } });
     assert.equal(rt2res.status, 401, "reuse must revoke the whole token family");
+  });
+
+  test("a session idle for more than a day is refused (idle sign-out)", async () => {
+    const { refreshToken } = await registerFresh();
+    await ageRefreshToken(refreshToken, 26);
+    const { status, body } = await req("POST", "/v1/auth/refresh", { body: { refreshToken } });
+    assert.equal(status, 401);
+    assert.equal(body.error?.code, "INVALID_REFRESH_TOKEN");
+    // Refused for good, not just this once.
+    const again = await req("POST", "/v1/auth/refresh", { body: { refreshToken } });
+    assert.equal(again.status, 401);
+  });
+
+  test("a session used within the day still refreshes", async () => {
+    const { refreshToken } = await registerFresh();
+    await ageRefreshToken(refreshToken, 23);
+    const { status } = await req("POST", "/v1/auth/refresh", { body: { refreshToken } });
+    assert.equal(status, 200);
   });
 
   test("garbage refresh token → 401 INVALID_REFRESH_TOKEN", async () => {
