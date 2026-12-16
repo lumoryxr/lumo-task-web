@@ -11,6 +11,7 @@ import { presentError, fieldErrorsFor } from "@/lib/presentError";
 import { validateSignin } from "@/lib/authValidation";
 import { Spinner } from "@/components/Spinner";
 import type { LegalDocKey } from "@/pages/legal/content";
+import { clearIdleSignOutNotice, wasSignedOutForIdle } from "@/lib/idleSession";
 
 /**
  * Extra waits before asking the server again whether GitHub login is enabled,
@@ -39,6 +40,11 @@ export function LoginPage() {
   const [redirecting, setRedirecting] = useState(false);
   const [searchParams] = useSearchParams();
   const oauthErrorShown = useRef(false);
+  // Shown for this visit only; the flag is cleared once read.
+  const [idleSignedOut] = useState(wasSignedOutForIdle);
+  useEffect(() => {
+    clearIdleSignOutNotice();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -124,6 +130,15 @@ export function LoginPage() {
         <div className="mt-1.5 text-xs text-text-secondary leading-relaxed text-center">
           {t("auth.login.sub")}
         </div>
+
+        {idleSignedOut && (
+          <div
+            role="status"
+            className="mt-4 rounded-md border border-border-default bg-bg-subtle px-3 py-2.5 text-xs leading-relaxed text-text-secondary"
+          >
+            {t("auth.idleSignedOut")}
+          </div>
+        )}
 
         <div className="mt-[22px] flex flex-col gap-3">
           <Field label={t("auth.username")} error={fieldErrors.username}>

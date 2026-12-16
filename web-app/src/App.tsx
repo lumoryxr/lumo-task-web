@@ -83,6 +83,7 @@ import { useConnectionMonitor } from "@/hooks/useConnectionMonitor";
 import { useConnectionStore } from "@/lib/connection";
 import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { ConnectingScreen } from "@/components/ConnectingScreen";
+import { useIdleSignOut } from "@/hooks/useIdleSignOut";
 import { useDocumentLang } from "@/hooks/useDocumentLang";
 import { ToastStack } from "@/components/ToastStack";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -149,6 +150,7 @@ export default function App() {
 
   useSyncEngine();
   useBackendHeartbeat();
+  useIdleSignOut();
 
   // Backend back after being unreachable: reload what may have failed, so the
   // user never has to refresh the page themselves.
